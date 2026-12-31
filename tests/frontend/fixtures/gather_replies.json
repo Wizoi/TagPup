@@ -161,6 +161,18 @@
   },
   "status": 409
  },
+ "finish_taking_in": {
+  "reply": {
+   "error": "1 file a guest sent is being taken in: look at it in the review, then Finish.",
+   "indexing": false,
+   "link_closed": 0,
+   "saved": 0,
+   "success": false,
+   "taking_in": 1,
+   "uploads": 0
+  },
+  "status": 409
+ },
  "folder": {
   "reply": {
    "changed": 0,

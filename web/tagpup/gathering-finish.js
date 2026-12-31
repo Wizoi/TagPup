@@ -27,6 +27,10 @@ export const linkSaid = answer => (answer.link_closed ? ' Its guest link is clos
 
 const said = (text, problem = false) => setStatus(problem ? 'error' : 'ready', text, { transient: !problem });
 
+/** The uploads being sent that a Finish refused for a guest's file removed, said. */
+const unfinishedSaid = count => (!count ? '' : count === 1 ? ' 1 upload still being sent was removed.'
+    : ` ${count.toLocaleString()} uploads still being sent were removed.`);
+
 /** What the finish's answer says: what it saved, that it finished, the link it closed, the index it queued. */
 function finishedSaid(answer, g) {
     const into = isBackfill(g) ? '' : ` to “${g.folder_name}”`;
@@ -62,7 +66,8 @@ function finishPressed() {
             const extra = err.extra || {};
             followSaveReply(g, extra);
             const why = extra.ended ? `This gathering was ${extra.ended} already, perhaps in another tab.`
-                : failureSaid(err, 'The server did not answer: some may have been saved, and it may not be finished. The gathering is read again.');
+                : failureSaid(err, 'The server did not answer: some may have been saved, and it may not be finished. The gathering is read again.')
+                    + linkSaid(extra) + unfinishedSaid(extra.uploads);   // what a refusal for a guest's file still closed
             state.gatherSelect.finishSaid = why;
             said(why, true);
         })).then(() => {

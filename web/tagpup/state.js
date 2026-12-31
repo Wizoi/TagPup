@@ -270,9 +270,9 @@ export const state = {
         acts: 0, decisions: [], sending: [], wanted: new Map(), unmoved: [], waiting: [],
     },
     // A gathering's head (gathering-head.js): `shown` the gathering as /api/gather/one last said it (null: none, or
-    // `problem` why not), `asked` the number of the read whose reply counts, `out` the press whose request is out ('save',
+    // `problem` why not), `fetching` that read's: a fetch or settle of it running or waiting, `asked` the number of the read whose reply counts, `out` the press whose request is out ('save',
     // 'keep', 'dates', 'finish', 'cancel'; '' for none) until the head is read again after it.
-    gatherHead: { shown: null, problem: '', asked: 0, out: '' },
+    gatherHead: { shown: null, fetching: false, problem: '', asked: 0, out: '' },
     // A gathering's Select step (gathering-select.js, gathering-sources.js, gathering-google.js, gathering-onedrive.js, gathering-drop.js), all of the
     // gathering `for` (another shown makes it new): `step` the owner's ('name', 'select', 'approve', 'finish'; '' until its
     // first draw, which takes Select for a gathering holding no candidate), `finishSaid` why step 4's last press did not

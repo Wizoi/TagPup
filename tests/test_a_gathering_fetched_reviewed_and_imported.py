@@ -48,7 +48,7 @@ from tagpup.services import accounts, connected_accounts, gather_fetch, gather_i
 from tagpup.services import https_json  # noqa: E402
 from tagpup.services.clip_makings import Made  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
-from tagpup.services.sources import google_picker, onedrive  # noqa: E402
+from tagpup.services.sources import drop, google_picker, onedrive  # noqa: E402
 from tagpup.store import gather, gather_review  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -747,6 +747,8 @@ class TheReviewPageReadsTheseReplies(AGathering):
         with mock.patch.object(fetch_job.Fetcher, "ask"):   # picked again: started over, its press queued
             held("fetch", "fetch", id=self.gathering, source="google_picker", account=account)
         self.wait()
+        with mock.patch.object(drop, "waiting_in", return_value=1), mock.patch.object(fetch_job.FETCHER, "settle"):
+            held("finish_taking_in", "finish", 409, id=self.gathering)   # a guest's file told "Sent." and waiting
         with mock.patch.object(fetch_job.FETCHER, "fetching", return_value=True):
             held("finish_fetching", "finish", 409, id=self.gathering)
         one = self.get("one", id=self.gathering)["gathering"]

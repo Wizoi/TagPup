@@ -64,14 +64,16 @@ function summary(g) {
         buildElement('span', { className: 'gather-muted', text: `${had.toLocaleString()} already in your library, set aside` })];
 }
 
-/** Read the gathering again in FETCHING_READ_MS while a source of it is fetched and Google's poller is not reading it. */
+/** Read the gathering again in FETCHING_READ_MS while the server says its fetch or settle runs or waits (a guest's file
+ * being taken in among them: no source of `added`) or a source of it is fetched, and Google's poller is not reading it. */
 function readWhileFetched(g) {
     const sel = state.gatherSelect;
     if (sel.picks) {
         clearTimeout(sel.poll);
         sel.poll = null;
     }
-    if (sel.poll || sel.picks || !(g.added || []).some(each => each.state === 'fetching')) return;
+    const fetching = state.gatherHead.fetching || (g.added || []).some(each => each.state === 'fetching');
+    if (sel.poll || sel.picks || !fetching) return;
     sel.poll = setTimeout(() => {
         sel.poll = null;
         if (stillShown(g.id)) reread();
