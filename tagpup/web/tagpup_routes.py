@@ -393,7 +393,7 @@ def folder_membership():
         mark = folder_marks.mark_of(library, folder, state.runtime().index_queues.of(library).active,
                                     own=answer.get("photos_direct"))
     except OSError as e:     # the folder was there; Windows will not list it
-        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or e))
+        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or type(e).__name__))
     return jsonify(dict(answer, mark=mark))
 
 
@@ -679,7 +679,7 @@ def library_folder_children():
         refusal = photo_actions.folder_refusal(folder)
         if refusal is not None:
             return responses.refused(refusal)
-        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or e))
+        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or type(e).__name__))
     if found is None:
         return responses.refused(photo_actions.folder_refusal(folder, "unanswered"))
     return jsonify(found)

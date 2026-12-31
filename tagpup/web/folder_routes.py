@@ -130,7 +130,7 @@ def folder_subfolders():
         entries = photo_actions.subfolders(parent)
     except OSError as e:
         # A folder that is there but will not be listed: Windows refused it (no permission). Not the server's fault.
-        return responses.error(403, "TagPup could not list the folders in %s: %s" % (parent, e.strerror or e))
+        return responses.error(403, "TagPup could not list the folders in %s: %s" % (parent, e.strerror or type(e).__name__))
     if entries is None:
         return responses.refused(photo_actions.folder_refusal(parent, "unanswered"))
     entries = sorted(entries)

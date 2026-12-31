@@ -399,6 +399,11 @@ def rederive_texts(record):
     record["title"], record["caption"] = _texts(record["raw_metadata"])
 
 
+#: What page_copy refuses a photo whose file is not there with: the request named the photo, so its path is not said
+#: back (at a remote door it would name the share and its folders).
+NO_FILE = "The photo's file is not there."
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
@@ -409,7 +414,7 @@ def page_copy(photo_path, max_size=None, upright=True):
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
     if not shares.there(photo_path):
-        raise NotFound("Photo file not found: %s" % photo_path)
+        raise NotFound(NO_FILE)
     if max_size:
         try:
             return images.smaller_copy(photo_path, max_size, upright), "image/jpeg"
