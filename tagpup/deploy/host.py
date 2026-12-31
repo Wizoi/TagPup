@@ -190,7 +190,7 @@ def environment(installed, home, machine, tools, environ=None):
     """The variables a server the host starts has, and no other (the module's doc); `tools` the tools folder."""
     environ = os.environ if environ is None else environ
     given = {name: environ[name] for name in FROM_WINDOWS if name in environ}
-    given.update({"TAGPUP_HOME": home, "TAGPUP_SERVERS": serving.servers_of(installed),
+    given.update({"TAGPUP_HOME": home, "TAGPUP_SERVERS": os.path.join(installed, "servers"),
                   "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1",
                   "TEMP": os.path.join(installed, TEMP), "TMP": os.path.join(installed, TEMP),
                   "GH_CONFIG_DIR": os.path.join(installed, GH_CONFIG)})

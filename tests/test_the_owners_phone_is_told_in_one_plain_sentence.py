@@ -4,8 +4,8 @@ Thirty requests to join arrive in an hour, then a sign-in is locked: the phone h
 last saying that kind is paused, and still hears of the lock, which has a budget of its own; a day of one kind is
 paused at its day's budget. The ntfy server stops answering: nothing that tells waits for it, a full queue drops and
 counts, and a send that raises ends no alert after it. The ntfy server and topic are set at this PC only, by the CLI
-asking the running server of its home, the one writer -- on a service install too, where the host records its server
-in the installed folder, with nothing set -- and appear in no answer and no log line. A job stopped at its ceiling,
+asking the running server of its home, the one writer -- from a checkout install, with nothing set but the home --
+and appear in no answer and no log line. A job stopped at its ceiling,
 left on Needs attention over an install, and stopped again reaches the phone each time it happens; a disk low reaches
 it once a spell, with its free GB alone.
 
@@ -37,7 +37,7 @@ import own_home  # noqa: E402
 import tagpup_cli  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher, resource_records  # noqa: E402
-from tagpup.core import resources, serving  # noqa: E402
+from tagpup.core import processes, resources, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
@@ -255,25 +255,32 @@ class TheSettingsAreSetAtThisPCAlone(Home):
         self.assertFalse(os.path.exists(alerts.file_in(tagpup_config.data_dir())), "nothing written")
 
 
-class TheCLIOnAServiceInstallAsksTheServerOfItsHome(Home):
-    """The owner runs `TagPup CLI.cmd alerts set` on the server the TagPup service runs, with nothing set: the host
-    recorded its server in the installed folder's servers' records (host.environment), not the user's."""
+class TheCLIAsksTheRunningServerOfItsHome(Home):
+    """The owner runs `TagPup CLI.cmd alerts set` from the installed copy of a checkout install: the .cmd sets
+    TAGPUP_HOME and nothing else, so the server and the CLI keep and read the records in the user's own folder."""
     PORT = 8090
 
     def setUp(self):
         super().setUp()
-        self.installed = os.path.join(tagpup_config.home(), "installed")
-        self.enterContext(mock.patch.object(tagpup_config, "CODE_ROOT",
-                                            os.path.join(self.installed, "versions", "20261231-000000-0a1b2c3d4e5f")))
+        self.enterContext(mock.patch.dict(os.environ, {"LOCALAPPDATA": os.path.join(tagpup_config.home(), "user")}))
+        del os.environ[launcher.ENV]   # put back by the patch above
         made = web.create_app(startup=None, runtime=Runtime())
         made.testing = True
         self.client, self.asked = made.test_client(), []
 
-    def recorded(self, where, home, port):
-        """The server of `home` on `port`, recorded in `where` as it records itself (launcher.say_where)."""
-        with mock.patch.dict(os.environ, {launcher.ENV: where, "TAGPUP_HOME": home}):
-            launcher.say_where({"tagpup": port}, "20261231-000000-0a1b2c3d4e5f", "a-token")
-        return os.path.join(where, "%d.json" % port)
+    def recorded(self, port, pid=None, **changes):
+        """This home's server on `port` as it records itself (launcher.say_where), then made another's: of the process
+        `pid`, and each change put in its record, one of None taking that key out."""
+        launcher.say_where({"tagpup": port}, "20261231-000000-0a1b2c3d4e5f", "a-token")
+        path = launcher.record_path(port)
+        with open(path, encoding="utf-8") as handle:
+            found = json.load(handle)
+        if pid:
+            found.update(pid=pid, started=processes.started(pid))
+        found.update(changes)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({key: value for key, value in found.items() if value is not None}, handle)
+        return path
 
     def answered(self, request, timeout=None):
         """The CLI's request to the server, answered by the server's app: its transport alone stood in for."""
@@ -291,8 +298,8 @@ class TheCLIOnAServiceInstallAsksTheServerOfItsHome(Home):
                 mock.patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:9"}):
             return CliRunner().invoke(tagpup_cli.cli, list(args), input=typed)
 
-    def test_a_server_recorded_only_in_the_installed_folder_is_found_with_nothing_set(self):
-        self.recorded(serving.servers_of(self.installed), tagpup_config.home(), self.PORT)
+    def test_a_checkout_installs_cli_finds_its_homes_server_with_nothing_set_but_the_home(self):
+        self.recorded(self.PORT)
         result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n")
         self.assertEqual(0, result.exit_code, result.output)
         self.assertIn("Phone alerts are set.", result.output)
@@ -307,23 +314,19 @@ class TheCLIOnAServiceInstallAsksTheServerOfItsHome(Home):
                          "this PC's server is asked through no proxy HTTP_PROXY names: the topic went over plain http")
 
     def test_a_server_that_died_and_one_of_another_home_are_never_asked(self):
-        """A server recorded itself in the installed folder and died; the user's records hold a server of another home
-        and one of a version from before records named their home: the first record was asked, of whichever home."""
-        mine = self.recorded(serving.servers_of(self.installed), tagpup_config.home(), self.PORT)
-        with open(mine, encoding="utf-8") as handle:
-            died = json.load(handle)
-        with open(mine, "w", encoding="utf-8") as handle:
-            json.dump(dict(died, started=died["started"] - 1), handle)   # its pid another process's now
-        self.recorded(launcher.folder(), os.path.join(os.path.dirname(tagpup_config.home()), "another-home"), 8190)
-        older = self.recorded(launcher.folder(), tagpup_config.home(), 8290)
-        with open(older, encoding="utf-8") as handle:
-            named = json.load(handle)
-        with open(older, "w", encoding="utf-8") as handle:
-            json.dump({key: value for key, value in named.items() if key != "home"}, handle)
-        result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n")
-        self.assertEqual((1, tagpup_cli.NO_SERVER), (result.exit_code, result.output.strip().split("Error: ")[-1]))
-        self.assertEqual(([], "not set"), (self.asked, alerts.shown(tagpup_config.data_dir())), "nothing asked")
-        self.recorded(serving.servers_of(self.installed), tagpup_config.home(), self.PORT)   # started again
+        """A record left by a server that died, one of a version from before records named their home, one of another
+        home: none is asked, and with another home's listed first this home's own still is."""
+        elsewhere = os.path.join(os.path.dirname(tagpup_config.home()), "another-home")
+        for left in ({"started": 1.0}, {"home": None}, {"home": elsewhere}):
+            with self.subTest(left=left):
+                path = self.recorded(self.PORT, **left)
+                result = self.run_cli("alerts", "set", "--server", SERVER, typed=TOPIC + "\n")
+                self.assertEqual((1, tagpup_cli.NO_SERVER),
+                                 (result.exit_code, result.output.strip().split("Error: ")[-1]))
+                self.assertEqual(([], "not set"), (self.asked, alerts.shown(tagpup_config.data_dir())), "nothing asked")
+                os.remove(path)
+        self.recorded(8080, home=elsewhere, pid=os.getppid())   # first by its file's name, and another process
+        self.recorded(self.PORT)
         self.assertEqual(0, self.run_cli("alerts", "remove").exit_code)
         self.assertEqual([self.PORT], self.asked, "its own home's alone")
 

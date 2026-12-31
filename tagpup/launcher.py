@@ -10,11 +10,9 @@ it was, and the owner ended old servers by hand to reach the version installed. 
   TAGPUP_SERVERS), with a token of its own, the launcher's authority to drain it (HEADER),
   and the home it serves. The folder is in the user's own profile, so another user's launcher finds no record; and
   the server takes the token only from this machine (tagpup.web.lifecycle).
-- An entry point asks the server of its own home (`ask_this_homes_server`, the CLI's phone alerts): the record
-  whose home is its own (`of_this_home`), never the first record of another home's; none, and it is not asked. It reads
-  this folder and the servers' records of the installed folder its code runs from (serving.servers_of), where the
-  host records a server the TagPup service started: the CLI run by hand on a service install finds it with nothing
-  set. Only this finder reads that folder: a launcher never drains a server it did not record.
+- An entry point asks the server of its own home (`ask_this_homes_server`, the CLI's phone alerts): the record of
+  this folder whose home is its own (`of_this_home`), never the first record of another home's; none, and it is not
+  asked.
 - A launcher (`make_way`) asks the server answering on its port which version it is
   (GET /api/server). The version being launched: its page is opened. Any other -- older,
   newer, or one run from a checkout (no version) -- is asked to drain with the record's
@@ -212,7 +210,7 @@ def folder():
     """The folder the records are in: the user's own (TAGPUP_SERVERS overrides it)."""
     if not os.environ.get(ENV):
         config.refuse_a_test_run_with_no_home()
-    return os.environ.get(ENV) or serving.servers_of(default_installed())
+    return os.environ.get(ENV) or os.path.join(default_installed(), "servers")
 
 
 def record_path(port):
@@ -267,28 +265,26 @@ def clear_stale():
     return removed
 
 
-def running(where=None):
-    """Every live server with a record in `where` (folder()): [record], one per process."""
+def running():
+    """Every live server with a record: [record], one per process."""
     seen = {}
-    where = folder() if where is None else where
     try:
-        names = sorted(os.listdir(where))
+        names = sorted(os.listdir(folder()))
     except OSError:
         return []
     for name in names:
         if name.endswith(".json"):
-            found = read_json(os.path.join(where, name))
+            found = read_json(os.path.join(folder(), name))
             if processes.recorded_alive(found):
                 seen.setdefault(found["pid"], found)
     return list(seen.values())
 
 
 def of_this_home():
-    """The record of the live server of this process's home (config.home(); the record's "home"), in folder() or the
-    servers' records of the installed folder this code runs from (the module's doc), or None. One of another home's,
-    or of a version from before records named their home, is not it."""
-    home, installed = config.home(), serving.servers_of(serving.installed_of(config.CODE_ROOT))
-    for found in running() + ([] if paths.same(installed, folder()) else running(installed)):
+    """The record of the live server of this process's home (config.home(); the record's "home"), or None. One of
+    another home's, or of a version from before records named their home, is not it."""
+    home = config.home()
+    for found in running():
         if isinstance(found.get("home"), str) and paths.same(found["home"], home):
             return found
     return None

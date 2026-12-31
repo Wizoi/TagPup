@@ -3,8 +3,7 @@
 
 - how a server exits (the table below), which its starter acts on;
 - current.txt, the version an installed folder starts (`read_current`, `write_current`), and the command line of its
-  server (`server_command`); the installed folder a version's code runs from (`installed_of`), and its servers' records
-  (`servers_of`: the host's servers' TAGPUP_SERVERS, the launcher's default, and what its finder reads);
+  server (`server_command`);
 - GET /api/server, which version answers on a port (`ask`, `answering`), and the wait for a server just started to
   answer as its version (`wait_for`), as long as `start_wait` gives from what its --check took;
 - a POST to this PC's server (`post`: the launcher's drain, the CLI's commands the server is the one writer of). Each
@@ -56,16 +55,6 @@ def start_wait(checked):
     """How long to wait for a server to answer, when the check that it starts took `checked`
     seconds: START_MULTIPLE times that, between START_WAIT and START_CEILING."""
     return max(START_WAIT, min(START_CEILING, int(START_MULTIPLE * checked)))
-
-
-def installed_of(code_root):
-    """The installed folder a version's code `code_root` runs from: `<installed>\\versions\\<version>\\`."""
-    return os.path.dirname(os.path.dirname(os.path.abspath(code_root)))
-
-
-def servers_of(installed):
-    """The folder of the installed folder `installed` that its servers' records are in (tagpup.launcher)."""
-    return os.path.join(installed, "servers")
 
 
 def read_current(installed):
