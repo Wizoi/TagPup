@@ -4,15 +4,15 @@ Short on purpose. Every rule here is one that has actually cost time on this pro
 behind each rule, live in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); this is what to do. A rule a guard enforces is one
 line naming its owner and its guard; a rule with no guard keeps its words here. A rule broken twice moves into a guard.
 
-**New code goes where [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) puts it.** That file is a map:
-the layers, what each package owns, the data model on one page, the processes, and where to
-look for each concern. Check it before adding a module, a route or a query.
-**[docs/INVARIANTS.md](docs/INVARIANTS.md)** is one page of the rules whose violation loses data, each with its
-owner and the test that enforces it; review against it. **[docs/DECISIONS.md](docs/DECISIONS.md)** is the
-owner's decisions, dated, not reopened without a new fact. **[docs/history/](docs/history/README.md)** holds the
-design logs (the phases, as built, with measurements) and the closed findings; read it only when asked.
-**Record every review finding in [docs/findings.md](docs/findings.md) before fixing it**: a worker's rows in its own
-file (`tools/add_findings.py --branch-file`), numbered with `--take` in the merge commit (the header of findings.md).
+**New code goes where [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) puts it.** That file is a map: the layers, what each
+package owns, the data model on one page, the processes, and where to look for each concern. Check it before adding a
+module, a route or a query. **[docs/INVARIANTS.md](docs/INVARIANTS.md)** is one page of the rules whose violation loses
+data, each with its owner and the test that enforces it; review against it. **[docs/DECISIONS.md](docs/DECISIONS.md)**
+is the owner's decisions, dated, not reopened without a new fact. **[docs/history/](docs/history/README.md)** holds the
+design logs (the phases, as built, with measurements) and the closed findings; read it only when asked. **Record every
+review finding in [docs/findings.md](docs/findings.md) before fixing it**: a worker's rows in its own file
+(`tools/add_findings.py --branch-file`), numbered by `--take` in the merge; a row is committed with its fix, never alone
+(retro 2026-12-30).
 
 **Imports**: from the package (`from tagpup.store import db`); `scripts/` holds programs, imported only by their tests; a
 module that moves takes every importer with it and leaves nothing at its old name (`tests/test_layers.py`).
@@ -21,7 +21,7 @@ module that moves takes every importer with it and leaves nothing at its old nam
 
 ```
 .venv/Scripts/python.exe tools/run_tests.py --fast      # the fast tier, the loop while editing
-.venv/Scripts/python.exe tools/run_tests.py             # every tier: GitHub's nightly run only, never on this PC
+.venv/Scripts/python.exe tools/run_tests.py             # every tier: once at each stage end, on its merged trunk
 # add --real-exiftool only after an ExifTool version change or a change to code that shapes its commands (owner, 2026-11-24)
 .venv/Scripts/python.exe tools/affected_tests.py        # the test files a change reaches
 .venv/Scripts/python.exe -m unittest discover -s tests -t . -p "test_*.py"
@@ -31,10 +31,9 @@ node --test tests/frontend/*.test.mjs                   # the glob: `node --test
 
 No `pip.exe`, no `Activate.ps1`, no pytest: invoke the interpreter by path. `ruff.toml` selects rules that catch defects;
 one wrong for this codebase is turned off there with a comment saying why, rather than working around it. What a worker
-runs: `.claude/agents/tagpup-worker.md`; a stage ends with one `--fast` + node run on its merged trunk (`tagpup-stage`),
-never beside another run. **The whole suite runs only on GitHub, nightly on the trunk** (owner, 2026-12-11;
-`.github/workflows/tests.yml`): no session runs it on this PC; a nightly failure is read from the run's log and fixed
-like any break. The tiers, the flaky re-run and the logs: docs/DEVELOPMENT.md, "Running things".
+runs: `.claude/agents/tagpup-worker.md`. **A stage ends with one run of the whole suite on its merged trunk, here**,
+never beside another run (owner, 2026-12-30, #6306); GitHub's nightly run of the trunk is the safety net and gates a
+release. The tiers, the flaky re-run and the logs: docs/DEVELOPMENT.md, "Running things".
 
 **The owner runs the apps from an installed copy** (`%LOCALAPPDATA%\TagPup\*.cmd`, made by `scripts/install_app.py`),
 with `TAGPUP_HOME` set to the repository: saving a file here changes nothing they are running, and a merge reaches them
@@ -93,15 +92,13 @@ Each names its one owner and the guard that fails the build when it is broken.
 - Look at real rows before writing a lookup. A fixture seeded through the helper under
   test agrees with the helper, not with the data.
 
-**Never put real names in tests, fixtures, comments or commit messages.** This library
-is photographs of real people, many of them minors. Use fictional names of the same
-shape.
+**Never put real names in tests, fixtures, comments or commit messages.** This library is photographs of real people,
+many of them minors. Use fictional names of the same shape.
 
 ## Before changing behaviour
 
-**Name where each side gets its data.** When two things disagree, find both sources
-before touching either. Adjusting a threshold to make two lists agree hides the fact
-that they were different lists.
+**Name where each side gets its data.** When two things disagree, find both sources before touching either.
+Adjusting a threshold to make two lists agree hides the fact that they were different lists.
 
 **The second fix for one symptom is not a fix** (`add_findings` refuses a third without its guard, #3344); **a decision on where a value is written lists its writers and readers first, and a rule on the value is asked in the one write every writer goes through.**
 
@@ -151,12 +148,11 @@ session relays, answers, runs the workflow and installs.
 - A one-way choice -- a stamp or migration on the live libraries, anything automatic on the owner's data, a new meaning
   for an existing idea -- is the owner's or the main session's, asked before it is built.
 - The agent for the size: `tagpup-worker-small` for a bounded fix, `tagpup-worker` for design and anything touching
-  sync, the journal or writes; `tagpup-reviewer` for a branch's first review, `tagpup-quick-reviewer` for the follow-up;
-  a branch in one domain also gets its owner, `-integration` across two ([docs/OWNERS.md](docs/OWNERS.md)). After any
+  sync, the journal or writes; `tagpup-reviewer` for a branch's first review, `tagpup-quick-reviewer` only after a fix of
+  a `wrong`/`data` row; a branch gets each domain's owner, `-integration` only for its own or across two. After any
   change more than one agent made, a reviewer before committing. A one-file fix is often cheapest done directly.
 - A number told to the owner about their libraries is one counted this session, not relayed.
-- The memory handoff carries the state across sessions; a worker brief is ONE concern, at most three numbered items
-  (`plan-first.mjs` refuses more), names what remains. A retro: each phase end and its triggers, the `retro` skill.
+- A worker brief is ONE concern, at most three numbered items (`plan-first.mjs` refuses more), names what remains.
 - Decide by the rules here and in docs/ARCHITECTURE.md; ask the owner only what they alone can answer. The cheapest
   correct change first: no extra backup, no workaround around the model where the model can be fixed.
 
@@ -178,13 +174,12 @@ reviewed once by each owner: it adds no debt, or it is refused.
 - **One destructive migration in flight at a time**: none new until the last has run on every live library; an additive one that declares its older writer (`schema.Migration`, `tests/test_migrations.py`) rides in any release.
 - **A feature's brief states its live count** (under about 20, a one-off script) **and its plan `Unit:`, which the owner decided** (`plan-first.mjs`).
 - **Each branch removes at least as many concepts, shims or tests as it adds**, or says why.
-- **Test files are named for what they test, never for a review round** (`..._followup`,
-  `..._third_review` are renamed or merged when touched).
+- **Test files are named for what they test, never for a review round** (a `..._followup` is renamed when touched).
 - **A special case needs a real instance** (owner, 2026-10-11). Every fallback, compatibility arm, defensive branch and
   'what if' path cites a live count above zero (counted this session, read-only) or the user action, through the real
   writers, that produces it; with neither, the write that could make it is refused at the source and the branch is not
-  written. A new `low` finding says `live: N` or `user action:`, and `live: 0` closes it `decided` (`tools/add_findings.py`,
-  `tests/test_add_findings.py`).
+  written. A new `low` finding says `live: N` or `user action:` (a review's: `live: N` above 0, or an action in the
+  unit's scenarios; retro 2026-12-30), and `live: 0` closes it `decided` (`tools/add_findings.py`).
 - **Tests answer scenarios, not code** (owner, 2026-10-11). A test is a scenario a person lives through (rapid clicks, a
   crash half way, two libraries, an update while working), grouped by domain owner and named for it; a test that only
   restates what a function does is too granular and misses the scenario between functions. New work adds or lifts a
@@ -200,6 +195,5 @@ reviewed once by each owner: it adds no debt, or it is refused.
 
 - One concern per commit. `git add -A` has lumped two together twice; stage by path.
 - Every fix gets a test, **run against the old code first** to prove it fails.
-- Bulk operations on photos or databases: dry-run by default, `--apply` to write, and
-  back up first.
+- Bulk operations on photos or databases: dry-run by default, `--apply` to write, and back up first.
 - Re-read the diff. The spec tests fail on undocumented routes and schema drift.

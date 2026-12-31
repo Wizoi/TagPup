@@ -80,7 +80,7 @@ function reviewPrompt(u, b, who) {
   return `Review unit ${u.id} of ${A.stage} as ${who}: the plan ${A.plan}, its Unit ${u.id}, and the diff
 \`git -C ${u.worktree} diff ${b.base_sha}..${b.head_sha}\`. You are not shown the builder's report: judge the change, not
 its description. Correctness, data and what the owner sees; not style. Return each finding as a row in docs/findings.md's
-format, \`| ? | <today> ${who} on ${u.id} | <data:/wrong:/low:> ... | open |\`, a low with \`live: N\` or \`user action:\`.
+format, \`| ? | <today> ${who} on ${u.id} | <data:/wrong:/low:> ... | open |\`, a low only with \`live: N\` above 0 or an action in the unit's scenarios (retro 2026-12-30).
 ${TIMES}`
 }
 
