@@ -132,7 +132,44 @@ paragraph on the files that stack them.
 | H5 close the public address, watch it | 1 | DH5a; DH5b and DH11 after DH5a (its route, `public_door.closed`) | DH4 merged |
 | H6 what a person or a guest takes, counted and bounded | 1 | DV4; DN1 | DH4 and DH6a merged |
 | H7 a person's passkeys and links | 1 | DV3; DV5 after DV3 (the sign-out answer) | DH4 merged |
+| H8 the wave's four follow-ups | 2 | DN6; DV8; DH6c; DV5b, side by side | H1-H7 merged |
 | Feature end | last | the whole suite on the trunk's tip, then the release | every stage closed |
+
+### H8, the wave's follow-ups (owner, 2026-12-31: "Build them first", before the release)
+
+| Unit | What | Reviewers | Scenario |
+|---|---|---|---|
+| DN6 | Close and Finish keep every file a guest was told was sent | Integration, Files | I41 (lifted) |
+| DV8 | Usage says what the server sent, each day | Integration, Data | I104 (lifted) |
+| DH6c | A public link's pictures take the decode turns | Integration, security | I111 (lifted) |
+| DV5b | A person other than the admin holds at most 10 live links | security | I105 (lifted) |
+
+Decision for DN6: owner, 2026-12-31: "Finish waits (Recommended)" (offered as: Finish takes in every file the guest was told "Sent." before it closes the link); then, told that Finish lets go of every file not kept, "Tell, then Finish again (Recommended)".
+Decision for DV8: owner, 2026-12-31: "Yes, add it" (offered as: a total sent a day, photos and bytes, at the top of Usage); then "30 days, kept (Recommended)" and, for where, "The usage file (Recommended)".
+Decision for DH6c: owner, 2026-12-31: "Finding + fix (Recommended)".
+Decision for DV5b: owner, 2026-12-31: "Cap: 10 live links (Recommended)" (offered as: a person other than the admin may have at most 10 live links; an 11th is refused until one ends or is revoked).
+
+- DN6: a whole upload (its guest answered "Sent.") is no longer removed by its link's Close: Close still stops every
+  upload at once (DECISIONS 2026-12-18, the one stop), removes the ones being sent, and leaves the whole ones to the fetch
+  job's take-in, which admits a file by its whole mark alone (a note is marked whole only inside a gather write that
+  finds its link still open). Finish, while the gathering holds a whole upload not yet taken in, closes the guest link
+  in that same write (a guest sending every few seconds cannot hold it off), is refused with one sentence giving the
+  count, and asks the take-in; the next Finish ends it once those files are in the review. Cancel and Make a new link
+  remove them as today.
+- DV8: the remote doors' counted answers also add to one total a UTC day: the photos sent whole, the views and the
+  bytes, people and links together, never the admin or this PC (DV4's rule). Each answer counts once, a clip once when
+  its range starts at 0 (later parts add bytes only), a ZIP adds its bytes. Kept in the usage file (version 2, table
+  `sent_days`, one writer), with recording off too; clearing a person's usage leaves it; Usage shows today and the last
+  30 days at its top; days past 90 are deleted.
+- DH6c: a public link's picture made from its photo (share_links' `_made`, photos.public_copy) takes the same decode
+  turn as a page's copy at a remote door (photos.decoding), keyed by its link alone where a page's is keyed by its
+  person; links together take at most one turn fewer than the door has, so signed-in family always keep one; a picture
+  kept from a view before takes none; a ZIP asks again while the door is busy, within a bound, and drops no picture;
+  this PC's preview none.
+- DV5b: link_tokens.may_give, the one rule of a link's limits, also asks how many live links the maker already gives,
+  counted in the write that adds one, so two at once never make an eleventh; `limits()` tells the page the number. A
+  link revoked, expired or whose collection is deleted frees its place at once; a link paused while its maker is away
+  counts; changing a link is not capped; drop links are not counted. The admin and this PC are not capped. Closes #6547.
 
 ## How it fails, across the units
 
