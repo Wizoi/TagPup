@@ -182,12 +182,12 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.after_request(roots_ingress.mark)
     app.before_request(_start_clock)
     app.before_request(_act_as_the_person)
-    app.teardown_request(_done_acting)
     app.after_request(_never_cache_json)
     app.after_request(_gzip_big_json)
     app.after_request(_log_slow)
     app.after_request(_count_what_is_served)
     app.teardown_request(_log_failure)
+    app.teardown_request(_done_acting)   # the last registered, so the first run: no teardown's raising leaves the person on the thread
     app.register_error_handler(500, _api_failure)
     app.register_blueprint(libraries.picker)
     app.register_blueprint(rules_routes.routes)
