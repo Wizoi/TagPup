@@ -562,7 +562,11 @@ def verified(tools, path, source, temp, stop=None, camera=None):
     before the read of the length, which only its own deadline bounds. `camera`: (the original's camera record,
     field_values.camera_held, and the operation's Fields, which reads the temp's, field_values.camera_given): the temp's
     must equal it field for field; None for a copy that carries none. Raises field_values.NotAnswered when the temp's
-    share does not answer the read of its camera: the caller's away, as every other of its operation."""
+    share does not answer the read of its camera: the caller's away, as every other of its operation. The camera is all
+    it compares: the clip reader's five other fields, its three QuickTime header dates (fields.CLIP_HEADER_DATES) and its
+    QuickTime:Title, which ffmpeg rewrites on purpose, and its Windows category (fields.CLIP_CATEGORY), which ffmpeg does
+    not carry, are read back after the carry (services.convert._short_of), and an old format, of which nothing is read
+    (1 .mpeg live, 2026-12-30), is given no record (None), since nothing read is no field lost: widen neither."""
     made = video_frames.streams(tools, temp, VERIFY_SECONDS, stop=stop)
     if made.problem:
         return "its converted copy could not be read back (%s)" % made.problem

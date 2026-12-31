@@ -16,9 +16,10 @@ condition not met is the domain's queue.
 | dance_school | 1,280 | 4 | 4 | 0 | 0 | 0 | 0 | 4 |
 | another library file in `data/` | 1,776 | 159 | 159 | 0 | 0 | 0 | 0 | 159 |
 
-A clip is a row of `photos` with `kind = 'video'`; its row, journal and write door are a photo's. No clip of an old
-format is left in any library (Convert has run). Every clip's row holds a non-empty XMP field. No clip of photo_index,
-ridge-track, harbour_parkrun or dance_school is undated; 2 of the other library file's are. How many a browser cannot play is
+A clip is a row of `photos` with `kind = 'video'`; its row, journal and write door are a photo's. The table is of
+2026-12-09. Counted 2026-12-30 over the eight library files: 3,335 clips, .mp4 2,110, .mov 1,221, .m4v 3 and .mpeg 1,
+a clip of an old format, never read (its row holds no field); 19 rows hold no XMP field (18 .mp4 and the .mpeg). No
+clip of photo_index, ridge-track, harbour_parkrun or dance_school is undated; 2 of the other library file's are. How many a browser cannot play is
 not counted: `clip_plan` asks ffprobe of the file, and the shares do not answer for a count.
 
 ## What the domain answers
@@ -91,8 +92,9 @@ not counted: `clip_plan` asks ffprobe of the file, and the shares do not answer 
    `packet_held` answers the moov the copy carries from the same walk, and `camera_held` / `camera_given` the camera
    record `clip_convert.verified` compares, read back by the conversion's own Fields.
 4. **No concept that could collapse.** Met: a clip is a photo row of another kind, not a second table or write path.
-5. **No branch without an instance.** Met (0 rows of an old format in any library file, counted 2026-12-09 above; on
-   disk, 2026-12-07, walking every root location on this machine: 0 .wmv, .mpg, .mpeg, .avi, .mod, .3gp, .asf, .mts or
+5. **No branch without an instance.** Met (1 row of an old format, a .mpeg never read, counted 2026-12-30 above: the
+   instance of the old-format arm and of the `None` camera record `clip_convert.verified` is given for it; on disk,
+   2026-12-07, before it, walking every root location on this machine: 0 .wmv, .mpg, .mpeg, .avi, .mod, .3gp, .asf, .mts or
    .mkv; 3,255 MOV, MP4 and M4V, .mp4 2,078, .mov 1,174, .m4v 3, the first box of every one ftyp): the old-format arm of
    Convert stays for its user action: a folder holding a .wmv, .mpg, .mpeg, .avi or .mod (`images.VIDEO_TYPES`) added
    to a library, then Convert. The read of such a file is refused (`field_values._own_row` raises `OldFormat`), which
