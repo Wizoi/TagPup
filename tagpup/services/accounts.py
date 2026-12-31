@@ -302,6 +302,12 @@ def _folded(text):
     return text.strip().casefold() if text is not None else None
 
 
+def login_as_kept(login):
+    """A login as typed, the way the accounts file keeps it and a change records its maker (tagpup.core.actor): _folded,
+    the one rule, for a reader that looks a login up somewhere else (tagpup.services.journal.undo_by)."""
+    return _folded(login)
+
+
 def _person(cursor, row):
     if row is None or row["disabled_at"]:
         return None

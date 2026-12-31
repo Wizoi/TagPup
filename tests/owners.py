@@ -103,6 +103,10 @@ SCENARIOS = {
     "D29": ("data", "A contributor sends the group token the admin's page used: History shows the contributor's change as "
             "a line of its own under the contributor's name, the admin's under the admin's, and each line's Undo undoes "
             "its own maker's writes alone."),
+    "D30": ("data", "A contributor's session strips people and tags from many photos in a few bulk edits and takes the "
+            "names off faces, and the admin edits one of them afterwards: one call undoes the contributor's changes "
+            "since then, newest first, the files and faces read back as before, the admin's edit stays and the change "
+            "under it is named as refused; stopped part way, the same call again undoes nothing twice."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -1050,6 +1054,7 @@ _SCENARIO_FILES = {
     "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D28": "test_the_admin_signs_in_while_others_start_passkeys",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
+    "D30": "test_undoing_one_persons_changes_since_a_time",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1593,8 +1598,12 @@ _SIZES = {
         "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
+<<<<<<< HEAD
         "test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time "
         "test_history_keeps_each_makers_changes_apart "
+=======
+        "test_history_keeps_each_makers_changes_apart test_undoing_one_persons_changes_since_a_time "
+>>>>>>> b684f25e3
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
         "test_an_albums_cover_is_picked_for_the_owner "
         "test_a_stranger_opens_a_public_link test_a_stranger_opens_an_albums_link "

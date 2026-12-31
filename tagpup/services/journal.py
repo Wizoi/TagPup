@@ -36,19 +36,26 @@ refused, the rehearsal too, while anything of the library runs, as the change it
 (tagpup.services.roots_location.not_now: `busy()` what the caller's process runs, then the library's job runs and
 batches, any process's); an applied one says so (details["roots_changed"]), and the caller lets go of what it kept of
 the library's roots (tagpup.web.history_routes).
+
+Every change one person made since a time is undone in one call (undo_by), the way back from a session in the wrong
+hands (docs/plans/door-hardening.md, DC2): the same per-change undo for each, newest first, a dry run unless applied,
+the admin's and this PC's alone, recorded as a run of the library's jobs.
 """
 import datetime
+import logging
 import re
 
-from tagpup.core import actor, paths
+from tagpup.core import actor, dates, paths
 from tagpup.core.result import NotFound, Result, Unavailable
 from tagpup.services import (
+    accounts,
     baking,
     bulk_edit,
     convert,
     face_batch,
     face_people,
     file_changes,
+    job_runs,
     retire_photo_vectors,
     roots_location,
     sync,
@@ -60,6 +67,8 @@ from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
 from tagpup.store import accounts as accounts_store
 from tagpup.store import db, file_journal, journal, roots_convert
+
+logger = logging.getLogger(__name__)
 
 #: The retiring of the old detector's faces, by its operation's name with the model key: a kind no code makes any more
 #: (RETIRED), which a face pass's undo still asks of (pass_check).
@@ -615,4 +624,201 @@ def undo(library, change_id, apply=False, fields=None, busy=None):
     if not undone.settled:
         result.fail("the people and dates of the photos it touched",
                     "not rebuilt yet; they are, the next time the library is opened")
+    return result
+
+
+#: The job an undo of one person's changes since a time is a run of (undo_by): its row on the Activity page, counts
+#: only, never a login; one run at a time in a library.
+UNDO_BY = "undo by person"
+
+#: Why undo_by is refused: asked by anyone but the admin and this PC; while a run of it holds the library; a run that
+#: could not be begun (the claim's why: the library being written, or behind this version's schema).
+ADMINS_TO_UNDO_BY = "only the admin can undo a person's changes, at this PC or the private address"
+UNDO_BY_RUNNING = "an undo of a person's changes is under way in this library: let it finish, then ask again"
+UNDO_BY_NOT_BEGUN = "the undo could not be begun (%s): nothing was undone; ask again"
+#: Why undo_by is refused for a login the journal of the library holds no change by, ever, and no account signs in as
+#: (a misspelling): the login as kept (accounts.login_as_kept), the library's name.
+NO_SUCH_LOGIN = ("no account signs in as %s, and no change of %s was ever made by that login: nothing to undo. History "
+                 "names who made each change")
+
+#: What a run of undo_by stopped part-way (Ctrl+C, a hand-over) says as its run's failure.
+UNDO_BY_STOPPED = "stopped before its end: the changes it undid stay undone, and the same undo again undoes the rest"
+
+#: The note of a run of undo_by that ended: how many it undid and refused.
+UNDID = "undid %d, refused %d"
+
+#: What undo_by says of a change it undid but for some of its photo files, which the per-change undo left as they were
+#: (each named, with why: a file changed since by something else): how many, then each.
+PART_LEFT = "%d of its photo file(s) left as they were: %s"
+
+#: What undo_by says of each change: undone by this run, undone before it (an earlier run, a History Undo), refused,
+#: and in a dry run one it would undo.
+UNDONE, UNDONE_BEFORE, REFUSED, WOULD_UNDO = "undone", "undone before", "refused", "would undo"
+
+#: A refusal that undoing the newer change it names does not lift: a later write of the photo's file, which counts
+#: undone or not (tagpup.store.journal._files_since).
+_STAYS = _pattern(re.sub(r"%\((\w+)\)([sd])", r"%\2", journal.FILE_WRITTEN_SINCE))
+
+
+def moment(text):
+    """A time as the journal records a change's (tagpup.core.dates.RECORDED), from `text` as a person types it: a date
+    ("2026-12-30", its start) or a date and time ("2026-12-30 14:05"), by this PC's clock, as changes record theirs; one
+    with its zone ("2026-12-30T14:05Z", an instant as the accounts file spells it: dates.INSTANT) read on this PC's clock.
+    ValueError for a text that is neither."""
+    found = datetime.datetime.fromisoformat(text.strip())
+    if found.tzinfo is not None:
+        found = found.astimezone().replace(tzinfo=None)
+    return found.strftime(dates.RECORDED)
+
+
+def undo_by(library, login, since, apply=False, fields=None, busy=None):
+    """Undo every change the person `login` made in `library` from `since` on (a recorded time: moment), newest first,
+    each through the one per-change undo (`undo`, with `fields` and `busy` as it takes them), in its own transaction:
+    never another person's change, since the journal lists `login`'s alone (_made_since). `login` as typed is read as
+    sign-in reads it (accounts.login_as_kept: "Tern" is tern), and one the journal holds no change by, ever, that no
+    account signs in as either, is refused (NO_SUCH_LOGIN): a misspelling is never told there is nothing since. A person
+    the accounts no longer hold is found by the changes alone. The admin's and this PC's alone (ADMINS_TO_UNDO_BY). A
+    change the undo refuses, or that raises, is named by id with its reason and the loop goes on: a newer change of the
+    same rows or files by someone else (the admin's later edit) refuses the one it follows, and stays.
+
+    A dry run unless `apply`: each change not undone already, WOULD_UNDO or REFUSED by why_not's reason (and, for a
+    change of the library's roots, roots_location.not_now's, as the undo asks it) as it holds once the newer ones it
+    would undo are undone (_holding); nothing written, no run recorded. Its photo files are read when each is undone, not
+    before: a file changed since by something else is left as it is and named then (PART_LEFT). Applied, a run of UNDO_BY
+    (tagpup.services.job_runs.run): one at a time in the library, a second refused (UNDO_BY_RUNNING); its counts and
+    note on the Activity page. Interrupted part-way (Ctrl+C, a hand-over, a crash), each change is as one undo leaves
+    it, and the same call again resumes: it reads the person's changes again and tries only those not undone, so none
+    is undone twice.
+
+    What it says is read back from the journal after the last undo, never what was attempted: details["changes"], newest
+    first, {id, operation, created, status, why}, status one of UNDONE, UNDONE_BEFORE, REFUSED (why: the undo's
+    refusal, or what it raised) or WOULD_UNDO; details["undone"], ["refused"], ["undone_before"] and ["would_undo"] how
+    many; `changed` the changes this run undid, `attempted` those it tried (or would), a refused one among `skipped`;
+    details["login"] the login as kept."""
+    if not actor.sees_all():
+        return Result.refusing(ADMINS_TO_UNDO_BY)
+    login = accounts.login_as_kept(login)
+    listed = _made_since(library, login, since)
+    if not listed and not _anyone(library, login):
+        return Result.refusing(NO_SUCH_LOGIN % (login, library.name))
+    result = Result(details={"dry_run": not apply, "login": login})
+    if not apply:
+        return _counted(result, _would_undo(library, listed, busy))
+    with job_runs.run(library, UNDO_BY, library.name, stopped=UNDO_BY_STOPPED) as run:
+        if not run:
+            return Result.refusing(UNDO_BY_RUNNING if run.why == "running" else UNDO_BY_NOT_BEGUN % run.why)
+        whys = {}
+        for entry in listed:
+            if entry["status"] == "undone":
+                continue
+            try:
+                done = undo(library, entry["id"], apply=True, fields=fields, busy=busy)
+            except Exception as e:
+                logger.error("Undoing change %d of %s, among a person's, stopped: %s", entry["id"], library.name, e,
+                             exc_info=True)
+                whys[entry["id"]] = "%s: %s" % (type(e).__name__, e)
+                continue
+            if done.refused:
+                whys[entry["id"]] = done.refused
+            elif done.errors:
+                whys[entry["id"]] = PART_LEFT % (len(done.errors), "; ".join("%s: %s" % each for each in done.errors))
+        _counted(result, _read_back(library, listed, whys))
+        run.ends(result=result, note=UNDID % (result.details["undone"], result.details["refused"]))
+    return result
+
+
+def _made_since(library, login, since):
+    """Every change `login` made in `library` from the recorded time `since` on, newest first: entries of
+    tagpup.store.journal.history (`by`, `since`), read READ_AT_ONCE at a time."""
+    entries, before = [], None
+    while True:
+        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, by=login, since=since)
+        entries += batch
+        if len(batch) < READ_AT_ONCE:
+            return entries
+        before = batch[-1]["id"]
+
+
+def _anyone(library, login):
+    """Is `login` someone: a maker of any change of `library`'s journal, or a person the home's accounts file holds
+    (_names; one not made yet, or that cannot be read, holds no one)?"""
+    if journal.history(library.path, limit=1, by=login):
+        return True
+    held = accounts.file_in(library.folder)
+    return accounts.is_there(held) and bool(_names(held, {login}))
+
+
+def _said(entry, status, why=None):
+    return {"id": entry["id"], "operation": entry["operation"], "created": entry["created"], "status": status,
+            "why": why}
+
+
+def _would_undo(library, listed, busy=None):
+    """undo_by's dry run of `listed` (newest first): each undone already, or what the undo's account says of it once the
+    newer ones it would undo are (_holding), on one read-only connection: why_not, then for a change of the library's
+    roots roots_location.not_now (`busy()` the caller's process), asked once, as _why_not asks them of each undo."""
+    said, ahead, roots_now = [], set(), []
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        for entry in listed:
+            if entry["status"] == "undone":
+                said.append(_said(entry, UNDONE_BEFORE))
+                continue
+            why = why_not(conn, entry["id"])
+            if why is None and entry["operation"].startswith(ROOTS):
+                if not roots_now:
+                    roots_now.append(roots_location.not_now(library, busy=busy))
+                why = roots_now[0]
+            why = _holding(why, entry["id"], ahead)
+            said.append(_said(entry, REFUSED if why else WOULD_UNDO, why))
+            if not why:
+                ahead.add(entry["id"])
+    finally:
+        conn.close()
+    return said
+
+
+def _holding(why, change_id, ahead):
+    """What of `why` (why_not's for change `change_id`, its reasons joined as _account joins them) still holds once the
+    changes `ahead` (newer ones the same run undoes first) are undone: a reason naming only changes among them, as the
+    journal names a newer change in the way, is lifted -- unless undoing it does not lift it (_STAYS). None when none
+    holds."""
+    if why is None:
+        return None
+    held = []
+    for reason in why.split("; "):
+        named = {int(found) for found in _NAMED_CHANGE.findall(reason)} - {change_id}
+        if not named or not named <= ahead or _STAYS.match(reason):
+            held.append(reason)
+    return "; ".join(held) or None
+
+
+def _read_back(library, listed, whys):
+    """undo_by's report of `listed` (newest first, as read before the run), each change's status read from the journal
+    again now: UNDONE by this run, UNDONE_BEFORE it, else REFUSED with `whys`' reason (by id)."""
+    if not listed:
+        return []
+    now = {entry["id"]: entry["status"]
+           for entry in journal.history(library.path, limit=len(listed), among=[entry["id"] for entry in listed])}
+    said = []
+    for entry in listed:
+        if entry["status"] == "undone":
+            said.append(_said(entry, UNDONE_BEFORE))
+        elif now.get(entry["id"]) == "undone":
+            said.append(_said(entry, UNDONE, whys.get(entry["id"])))
+        else:
+            said.append(_said(entry, REFUSED, whys.get(entry["id"])))
+    return said
+
+
+def _counted(result, said):
+    """`result` holding `said` (undo_by's changes) and its counts."""
+    statuses = [entry["status"] for entry in said]
+    result.details.update(changes=said, undone=statuses.count(UNDONE), refused=statuses.count(REFUSED),
+                          undone_before=statuses.count(UNDONE_BEFORE), would_undo=statuses.count(WOULD_UNDO))
+    result.attempted = len(said) - statuses.count(UNDONE_BEFORE)
+    result.changed = statuses.count(UNDONE)
+    for entry in said:
+        if entry["status"] == REFUSED:
+            result.skip("change %d" % entry["id"], entry["why"])
     return result
