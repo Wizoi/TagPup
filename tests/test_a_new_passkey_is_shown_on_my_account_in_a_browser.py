@@ -58,7 +58,8 @@ class ANewPasskeyOnMyAccount(unittest.TestCase):
                          page.locator("#account-new-passkeys-title").inner_text())
         [named] = page.locator("#account-new-passkeys-list li").all_inner_texts()
         self.assertTrue(named.startswith("Work laptop, added "), named)
-        self.assertIn("Not you? Remove it under Your passkeys", notice.inner_text())
+        self.assertIn("Not you? Remove it under Your passkeys, change your password, then choose Sign out "
+                      "everywhere else.", notice.inner_text(), "whoever added it knew the password")
         box = notice.bounding_box()
         self.assertLessEqual(box["x"] + box["width"], viewport["width"], "the notice inside the screen")
         self.seen(page, label + "-new-passkey")
