@@ -430,7 +430,8 @@ def folder_suggest_status():
 
 @routes.post("/api/folder/suggest-start")
 def folder_suggest_start():
-    """Suggest tags for a folder's photos (tagpup.jobs.suggestions)."""
+    """Suggest tags for a folder's photos (tagpup.jobs.suggestions). 409, nothing started, when the person may not start
+    one now: one of theirs is under way, or the process is busy with others' (suggestions.room_for)."""
     library = state.require()
     body = request.get_json(silent=True) or {}
     folder = body.get("folder_path")
@@ -438,6 +439,11 @@ def folder_suggest_start():
     if refused:
         return refused
     folder = paths.stored(folder)
+    # Asked before the folder is walked; start asks it again as it claims the run's place.
+    try:
+        suggestion_jobs.room_for(library, folder)
+    except responses.ANSWERED as why:
+        return responses.of(why)
     # In a folder the library holds, Suggest keeps what it finds as rows -- faces, vectors,
     # what it offered -- for every photo it looks at. In one it does not hold it only looks:
     # the photos are analysed against what the library holds and what is found stays in
@@ -464,8 +470,11 @@ def folder_suggest_start():
     work = suggestion_jobs.work_for(library, photos, runtime, runtime.index_queues.of(library), looking=looking,
                                     held_now=(lambda: not library_actions.suggest_how(library, folder, ignored)[1])
                                     if looking else None)
-    return jsonify({"success": True, "status": suggestion_jobs.runs_for(library).start(folder, work),
-                    "in_memory": looking})
+    try:
+        status = suggestion_jobs.runs_for(library).start(folder, work)
+    except responses.ANSWERED as why:   # another start took the place since room_for
+        return responses.of(why)
+    return jsonify({"success": True, "status": status, "in_memory": looking})
 
 
 @routes.post("/api/folder/suggest-cancel")

@@ -53,6 +53,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | Vectors and suggestions follow their photo | `tests/test_suggest_then_apply_all.py` (V3, V9), `tests/test_embeddings_follow_their_photo.py`, `tests/test_settling_carries_vectors.py` |
 | The page's rules against the server's (picker, order, counts) | `tests/frontend/navigator.test.mjs`, `tests/frontend/library-view.test.mjs`, `tests/frontend/search-page.test.mjs` (partial; the picker's chip key against the server's reading of a source: `tests/fixtures/chip_keys.json`, `tests/test_chip_keys_follow_the_server.py`; the caps, kinds, orders and term rule library-source.js copies: `tests/fixtures/view_rules.json`, `tests/test_view_rules_follow_the_server.py`) |
 | A view kind added in every layer | none: review only |
+| A person who is not the admin runs one Suggest at a time, none while `SHARED_RUNS` are under way; the admin and this PC are never held to a count; a run's thread acts as who started it | `tests/test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time.py` (V84), `tests/test_jobs_suggestions.py` |
 
 ## Review checklist (ask in this order)
 1. Does every new or changed query on `photos`, `photo_*`, `faces` or `embeddings` have an `EXPLAIN QUERY PLAN` run on `data/photo_index.db` through `db.readonly_uri`, and does the plan test name an index, not a plan string?
@@ -85,7 +86,7 @@ Read `.claude/agents/tagpup-reviewer.md` and review as it says: read-only; name 
 Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong` a wrong result the owner sees, `low`; only the first two block a merge), `file:line`, a concrete failure scenario with concrete inputs, the evidence, and confidence (confirmed, likely, possible); as a row for docs/findings.md with `| ? |`. Say plainly when nothing blocks, and what you checked. At most two rounds; the second asks which single place should own this.
 
 ## Scenarios (tests/owners.py)
-Scenario ids: V1 V2 V3 V4 V5 V6 V7 V8 V9 V11 V12 V13 V14 V17 V18 V20 V21 V22 V23 V24 V25 V26 V27 V28 V29 V30 V31 V32 V33 V34 V36 V37 V38 V39 V40 V41 V42 V43 V44 V45 V46 V47 V48 V49 V50 V51 V52 V53 V55 V56 V58 V59 V60 V61 V62 V63 V64 V65 V66 V67 V68 V69 V70 V71 V72 V73 V74 V75 V76 V77 V78 V79 V80 V81 V82 V83 V85.
+Scenario ids: V1 V2 V3 V4 V5 V6 V7 V8 V9 V11 V12 V13 V14 V17 V18 V20 V21 V22 V23 V24 V25 V26 V27 V28 V29 V30 V31 V32 V33 V34 V36 V37 V38 V39 V40 V41 V42 V43 V44 V45 V46 V47 V48 V49 V50 V51 V52 V53 V55 V56 V58 V59 V60 V61 V62 V63 V64 V65 V66 V67 V68 V69 V70 V71 V72 V73 V74 V75 V76 V77 V78 V79 V80 V81 V82 V83 V84 V85.
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,

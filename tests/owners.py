@@ -520,6 +520,11 @@ SCENARIOS = {
     "V83": ("views", "The admin opens the Faces page on a phone: the library picker, each task tab with its count, and the "
             "Show Matched switch overlap none another and each lies inside the window, the page "
             "does not scroll sideways and the panes fill the rest of the window; at 1440x900 the header stays one row."),
+    "V84": ("views", "A contributor's session starts Suggest on every folder the library holds, one after another, and "
+            "nine bulk edits: their second Suggest and their second batch, running or waiting, are refused with one sentence "
+            "naming no folder, library or person; three people under way leave the admin's slot, the admin's phone at the "
+            "public address counting as one of them; the owner's Suggest still starts, and the owner's bulk edit waits behind "
+            "one of theirs, never nine."),
     "I1": ("apps", "Switching library in the middle of a folder shows no card of the first."),
     "I2": ("apps", "A write through a server update is waited out and not repeated."),
     "I3": ("apps", "An update by a launch and by an install hands one server over to the next without killing its work."),
@@ -1314,6 +1319,7 @@ _SCENARIO_FILES = {
     "V81": "test_the_admin_syncs_a_library_from_its_row_in_a_browser",
     "V82": "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser",
     "V83": "test_the_faces_header_fits_a_phone_in_a_browser",
+    "V84": "test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time",
 }
 
 #: owner -> kind -> the unit, migration and guard files, a .mjs without its ".test.mjs".
@@ -1580,6 +1586,7 @@ _SIZES = {
         "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser "
         "test_recording_what_family_look_at test_the_admin_sees_what_family_look_at "
         "test_a_contributor_undoes_only_their_own test_queued_work_names_who_asked test_the_admin_audits_who_changed_what "
+        "test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time "
         "test_history_keeps_each_makers_changes_apart "
         "test_this_pc_acts_as_its_owner test_a_person_keeps_collections test_family_see_a_published_album "
         "test_an_albums_cover_is_picked_for_the_owner "

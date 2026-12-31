@@ -130,11 +130,10 @@ class AFolderOfPhotosAndAClip(unittest.TestCase):
         self.record_the_clip()
         started = {}
 
-        class Runs:
-            def start(self, folder, work):
-                started["photos"] = sorted(os.path.basename(meta["path"]) for meta in work.photos().values())
-                return "preparing"
-        with mock.patch.object(tagpup_routes.suggestion_jobs, "runs_for", lambda library: Runs()):
+        def start(runs, folder, work):
+            started["photos"] = sorted(os.path.basename(meta["path"]) for meta in work.photos().values())
+            return "preparing"
+        with mock.patch.object(tagpup_routes.suggestion_jobs.SuggestionRuns, "start", start):
             reply = self.client.post("/library/api/folder/suggest-start", json={"folder_path": self.folder})
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertEqual(["dawn.jpg", "dusk.jpg", "dusk.mp4"], started["photos"], "Suggest was not handed the clip")
