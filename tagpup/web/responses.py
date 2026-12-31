@@ -211,7 +211,8 @@ ONE_OF_ID_OR_PATH = "Name the photo by its 'id' or by its 'path': one of the two
 
 def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_of, own_browser, withheld=None):
     """GET /api/photo-file?id=<photo id>|path=<photo>[&size=<pixels>]: a photo for an <img>, or a
-    smaller copy of it (tagpup.services.photos.page_copy). `wanted_id`, `wanted_path` and `size` are
+    smaller copy of it (tagpup.services.photos.page_copy) at one of the sizes the pages ask (photos.page_size; any
+    other size, a number or not, 400). `wanted_id`, `wanted_path` and `size` are
     the request's `id`, `path` and `size`, or None. The photo
     is named by exactly one of `id`, a photo row of the library `library_of()` gives
     (tagpup.services.photos.photo_path), and `path`, any image this PC opens: a photo of a folder no
@@ -229,12 +230,9 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
         abort(400, description=ONE_OF_ID_OR_PATH)
     if wanted_path and not own_browser:
         abort(403, description=BY_ID_ONLY)
-    try:
-        max_size = int(size) if size else None
-    except ValueError:
-        max_size = None   # a size that is not a number gets the photo itself, as it always did
     photo_path = wanted_path   # as Flask decoded it, once (docs/findings.md, #32)
     try:
+        max_size = photo_actions.page_size(size)
         if wanted_id:
             try:
                 photo_id = int(wanted_id)

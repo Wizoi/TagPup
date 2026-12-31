@@ -410,6 +410,31 @@ def rederive_texts(record):
 NO_FILE = "The photo's file is not there."
 
 
+#: The sizes, in pixels on a photo's long side, the pages ask a copy at (web/: a folder's grid 300, the photo panel 800,
+#: the phone's Photo screen 1024, Today's and an album's headers, the slideshow's SIZES, the Faces page's 512 and 1024,
+#: Looked at's 240): a copy is made at these alone (page_size), so the copies a person can have made of a photo are
+#: these few, each the browser keeps a day. tests/test_the_pages_ask_copies_at_the_servers_sizes.py reads the pages'
+#: sizes and holds them equal to this list.
+PAGE_SIZES = frozenset((240, 300, 512, 800, 1024, 1080, 1280, 1600, 2048, 2560, 3200, 3840))
+#: Why a copy at any other size is not made: a 400.
+NOT_A_PAGE_SIZE = "A photo's copy is made only at the sizes the pages show it at."
+
+
+def page_size(asked):
+    """The long side a request's copy of a photo is made at, `asked` as the request sent it: None (no size, or an empty
+    one) for the file itself; else one of PAGE_SIZES, or Refused NOT_A_PAGE_SIZE for anything else (another number, no
+    number at all)."""
+    if not asked:
+        return None
+    try:
+        size = int(asked)
+    except ValueError:
+        raise Refused(NOT_A_PAGE_SIZE) from None
+    if size not in PAGE_SIZES:
+        raise Refused(NOT_A_PAGE_SIZE)
+    return size
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when

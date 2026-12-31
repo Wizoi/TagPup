@@ -51,6 +51,7 @@ TEXT_GUARDS = tuple("""
     test_person_ids_single_owner test_photo_identity test_photo_looks_have_one_owner test_processes_single_owner
     test_recurring_jobs test_roots_ingress_keys_cover_the_routes test_roots_store test_rules_have_one_owner
     test_run_tests_keeps_failures test_signing_in test_store_taxonomy_add_path test_tests_have_homes_of_their_own
+    test_the_pages_ask_copies_at_the_servers_sizes
     test_the_admin_signs_in_while_others_start_passkeys test_the_block_editors_have_one_caller
     test_the_pages_wear_one_theme test_the_remote_door test_the_repository_names_no_real_machine
     test_the_service_is_set_up_for_winsw test_the_test_map test_vocabulary test_what_counts_as_a_photo
