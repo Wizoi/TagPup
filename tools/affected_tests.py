@@ -12,7 +12,8 @@ trust (it failed, wrote nothing, or starts a Python child the map cannot see int
 For any other change, a test is affected when it imports a changed module, directly or through modules that
 import it -- by package name (tagpup.store.db) or by the old names in scripts/ (db), as
 the tests do. Either way a test whose source names a changed file is affected, as the tests that read the
-specs, the pages or config.ini are. Any Python change brings the lint test in. A change
+specs, the pages or config.ini are. Any change, a docs-only one included, brings in the guards that read
+the tree's text (TEXT_GUARDS). A change
 to the pages (web/) or to tests/frontend/ also calls for the frontend
 suite, which this prints the command for, and for the pages' test against the real server.
 
@@ -34,6 +35,26 @@ from tagpup.core import processes  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import test_map  # noqa: E402
 FRONTEND = ("web/", "tests/frontend/")
+
+#: The guards that read the tree's text (by walking it, `git ls-files`, tests/shipped_sources or ruff): no import
+#: reaches what they read, so any change names them. tests/test_the_test_map.py fails for a test file that walks
+#: the tree and is not here.
+TEXT_GUARDS = tuple("""
+    test_a_tree_past_its_ceiling_is_stopped test_background_work_is_waited_for test_batches_go_through_the_model
+    test_bulk_scripts_back_up test_code_tool test_config_single_owner test_database_axis_guard test_dates
+    test_db_access test_derived_writers test_every_change_kind_has_an_undo_check
+    test_every_rail_destination_is_served test_every_test_file_has_its_size test_exiftool_answers_kept_for_tests
+    test_face_values_have_one_owner test_face_writes_go_through_the_assignment test_file_journal
+    test_fixtures_make_photo_rows_like_the_indexer test_github_tests_what_a_server_installs test_gpu_single_owner
+    test_journal_undo_refusals test_keyword_fields test_layers test_lint test_logs
+    test_no_colour_or_corner_outside_the_theme test_no_test_waits_a_fixed_time test_page_module_names
+    test_person_ids_single_owner test_photo_identity test_photo_looks_have_one_owner test_processes_single_owner
+    test_recurring_jobs test_roots_ingress_keys_cover_the_routes test_roots_store test_rules_have_one_owner
+    test_run_tests_keeps_failures test_signing_in test_store_taxonomy_add_path test_tests_have_homes_of_their_own
+    test_the_admin_signs_in_while_others_start_passkeys test_the_block_editors_have_one_caller
+    test_the_pages_wear_one_theme test_the_remote_door test_the_repository_names_no_real_machine
+    test_the_service_is_set_up_for_winsw test_the_test_map test_vocabulary test_what_counts_as_a_photo
+""".split())
 
 #: The Python test that runs the pages against the real server (the node suite skips those describes).
 PAGES_TEST = "tests/test_pages_against_the_real_server.py"
@@ -210,8 +231,10 @@ def affected(changed, since=None, found=None):
             if any(name in source for name in named):
                 tests.add(relative)
                 reached[os.path.splitext(os.path.basename(relative))[0]] = None
-    if any(c.endswith(".py") for c in changed):
-        tests.add("tests/test_lint.py")
+    if changed:
+        for module in TEXT_GUARDS:
+            tests.add("tests/%s.py" % module)
+            reached[module] = None
     frontend = any(c.startswith(FRONTEND) for c in changed)
     if frontend:
         tests.add(PAGES_TEST)

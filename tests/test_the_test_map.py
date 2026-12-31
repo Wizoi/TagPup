@@ -24,6 +24,7 @@ Lifted: test_guard_tests_have_one_owner, test_tiers_name_real_files and test_own
 assertion kept. Mutation: a test file with no entry in owners.py, a tier naming a missing file, and a charter naming a
 missing path each fail the matching test below.
 """
+import ast
 import fnmatch
 import glob
 import os
@@ -35,6 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import owners  # noqa: E402
 import tiers  # noqa: E402
 from shipped_sources import ROOT  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import affected_tests  # noqa: E402
 
 TESTS = os.path.join(ROOT, "tests")
 FRONTEND = os.path.join(TESTS, "frontend")
@@ -187,6 +190,75 @@ class EveryTestFileHasOneOwner(unittest.TestCase):
         lost = frozen - cited(test_files()) - {str(n) for n in owners.RETIRED}
         self.assertEqual([], sorted(lost, key=int), "tests no longer cite these findings; put the number in owners.RETIRED "
                                                     "if its test is truly redundant (and say why in the commit)")
+
+
+#: What a test calls the tree and its folders, and the calls that list one.
+TREE_ROOTS = {"__file__", "ROOT", "WORKSPACE_DIR", "TESTS", "WEB", "SCRIPTS", "FRONTEND", "HERE"}
+TREE_FOLDERS = {"tagpup", "scripts", "tools", "tests", "web", "docs"}
+LISTINGS = {"walk", "listdir", "scandir", "glob", "iglob", "rglob", "iterdir"}
+
+
+def walks_the_tree(source):
+    """Whether a test's source lists a folder of the tree: one built from a TREE_ROOTS name (through any names
+    bound from it) or naming a TREE_FOLDERS folder; by `git ls-files`; or through tests/shipped_sources."""
+    nodes = list(ast.walk(ast.parse(source)))
+    named = set(TREE_ROOTS)
+
+    def of_the_tree(node):
+        return any(getattr(n, "id", None) in named or getattr(n, "attr", None) in TREE_ROOTS for n in ast.walk(node))
+
+    bindings = [(t, n.value) for n in nodes if isinstance(n, ast.Assign) for t in n.targets]
+    bindings += [(n.target, n.iter) for n in nodes if isinstance(n, (ast.For, ast.comprehension))]
+    grew = True
+    while grew:
+        grew = False
+        for target, value in bindings:
+            new = {t.id for t in getattr(target, "elts", [target]) if isinstance(t, ast.Name)} - named
+            if new and of_the_tree(value):
+                named |= new
+                grew = True
+    for node in nodes:
+        if isinstance(node, ast.Constant) and node.value == "ls-files":
+            return True
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "attr", getattr(node.func, "id", None))
+        if name in ("python_sources", "page_source"):
+            return True
+        if name in LISTINGS and getattr(getattr(node.func, "value", None), "id", None) != "ast":
+            spelt = {n.value for a in node.args for n in ast.walk(a) if isinstance(n, ast.Constant)}
+            if of_the_tree(node) or spelt & TREE_FOLDERS:
+                return True
+    return False
+
+
+class AGuardThatReadsTheTreesTextRunsForEveryChange(unittest.TestCase):
+    def test_a_docs_only_change_names_every_guard_once(self):
+        modules, _frontend, reached = affected_tests.affected(["docs/history/a_log.md"])
+        self.assertEqual(set(), set(affected_tests.TEXT_GUARDS) - set(modules))
+        self.assertEqual(len(modules), len(set(modules)))
+        self.assertIsNone(reached["test_the_repository_names_no_real_machine"], "run whole")
+
+    def test_no_change_names_nothing(self):
+        self.assertEqual([], affected_tests.affected([])[0])
+
+    def test_a_new_guard_that_is_not_listed_fails_here(self):
+        walking = set()
+        for name in (n for n in test_files() if n.startswith("test_")):
+            if walks_the_tree(read(os.path.join(TESTS, name + ".py"))):
+                walking.add(name)
+        self.assertEqual(set(), walking - set(affected_tests.TEXT_GUARDS),
+                         "these walk the tree: name them in TEXT_GUARDS of tools/affected_tests.py")
+        self.assertEqual([], [m for m in affected_tests.TEXT_GUARDS
+                              if not os.path.exists(os.path.join(TESTS, m + ".py"))], "listed and gone")
+
+    def test_the_ways_a_guard_reads_the_tree(self):
+        for source in ('for n in os.listdir(os.path.join(ROOT, "x")): pass',
+                       'top = os.path.dirname(__file__)\nfor f, d, n in os.walk(top): pass',
+                       'def f(root):\n    return os.walk(os.path.join(root, "tagpup"))',
+                       'run(["git", "ls-files"])', 'python_sources()'):
+            self.assertTrue(walks_the_tree(source), source)
+        self.assertFalse(walks_the_tree('os.listdir(self.folder)\nfor n in ast.walk(tree): pass'))
 
 
 class TiersNameRealFiles(unittest.TestCase):

@@ -1506,7 +1506,7 @@ _SIZES = {
         "test_segment_edits_choose_what_to_write test_stale_findings test_suggest_status_poll_is_a_snapshot "
         "test_tag_order test_tag_sort_key_edges test_tagpups_models_are_where_their_libraries_keep_them "
         "test_the_block_editors_have_one_caller "
-        "test_the_clip_layouts_hold_no_value_of_a_clip test_the_test_map test_trace_file_per_library "
+        "test_the_clip_layouts_hold_no_value_of_a_clip test_trace_file_per_library "
         "test_vector_index test_view_rules_follow_the_server test_vocabulary test_what_counts_as_a_photo "
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
@@ -1632,7 +1632,7 @@ _SIZES = {
         "test_an_index_reads_a_clips_fields_from_its_boxes test_an_index_reads_the_next_photos_ahead "
         "test_analyse_only_looks_are_kept test_analyse_only_suggest test_answers_carry_their_person "
         "test_batch_strip_replies test_batches test_batches_go_through_the_model test_bulk_delete test_bulk_edits "
-        "test_bulk_faces_and_tags test_bulk_writes_start_from_the_file test_caption_order test_coverage_map "
+        "test_bulk_faces_and_tags test_bulk_writes_start_from_the_file test_caption_order test_coverage_map test_the_test_map "
         "test_database_axis_guard test_database_context_isolation test_delete_a_photo test_derived_file_changes "
         "test_every_file_a_page_links_is_served test_every_file_write_leaves_its_audit_record "
         "test_every_library_keeps_its_saved_suggestions test_every_rail_destination_is_served "
