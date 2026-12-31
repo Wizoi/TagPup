@@ -1,0 +1,32 @@
+# The retro of 2026-12-30's queued actions: nine guards and cuts that make the work cheaper and stop two kinds of loss
+Live count: the retro's metrics this window (docs/retros/2026-12-30-installer-admin-and-cost.md; DECISIONS 2026-12-30,
+"THE RETRO OF 2026-12-30 TAKES THIRTEEN ACTIONS"). R2: 3,335 clips in the eight live libraries (photos.kind =
+'video', counted read-only 2026-12-30; the largest holds 2,935, two hold none).
+Domains: development tooling (hooks, the stage workflow, agent definitions, tools/) for seven units; Media and Files
+(R2); Integration and apps (R5's charter, R8's release gate). The prose actions (R3, R6, R10, R12, R8's words in
+CLAUDE.md) were done in d0a342b2a and are not units here.
+
+Decision for R1, R2, R4, R5, R7, R8, R9, R11, R13: DECISIONS 2026-12-30 (owner, 2026-12-30: "sure, all 3 of those are good"; "lets add these as well. and do all of them.")
+
+| Unit | Mechanism | The ONE place it lives | Its owner | New or existing |
+|---|---|---|---|---|
+| R1 (#6301) | a chain of second fixes is refused | `tools/add_findings.py`, the rule beside SINGLE_PLACE | tooling | existing: one more rule there |
+| R2 (#6302) | Convert and Make smaller keep the original when a field read on it is missing from the copy | `tagpup/services/convert.py`, the verify every Convert and Make smaller goes through (`clip_convert.verified`, given the read of the original); the fields are `tagpup.files.clip_fields`' readers | Media, beside Files | existing: widen the camera check to every field read |
+| R4 (#6303) | a worker stops at its commit point and is relaunched fresh from its handoff; an orchestrator at 150k | `.claude/hooks/context-budget.mjs` (COMMIT_POINT, the stop), `.claude/workflows/tagpup-stage.js` (the relaunch), the worker's and orchestrator's definitions | tooling | existing: advice becomes a stop |
+| R5 (#6304) | the integration owner's charter under 25,000 bytes | `.claude/agents/tagpup-owner-integration.md`; its contract table moved to a doc it opens when a review needs it (`docs/domains/integration.md` unless the worker finds a better single home) | Integration | existing: a move |
+| R7 (#6305) | the main session's no-launch line 250k -> 200k | `plan-first.mjs` LAUNCH_LIMIT, `context-budget.mjs` LIMIT | tooling | existing: two constants |
+| R8 (#6306) | the whole suite at each stage end here; MAX_JOBS raised; GitHub per-push run dropped, nightly kept; a release after a green nightly | `tagpup-stage.js` stage end, `tools/run_tests.py` MAX_JOBS, `.github/workflows/tests.yml` triggers, `.github/workflows/release.yml` gate | tooling + Integration (release) | existing |
+| R9 (#6307) | a merge adding test files net carries `Tests added:` or `Lifted:` | `.claude/hooks/merge-budget.mjs` (run by `.githooks/commit-msg`) | tooling | existing: one more rule there |
+| R11 (#6308) | every agent type named, with its wrong/data yield | `tools/retro_metrics.py` | tooling | existing |
+| R13 (#6309) | the guards that scan the tree's text are always affected | `tools/affected_tests.py`, the guards named in one list | tooling | existing |
+
+Steady state: every unit is a rule in the one place that already owns it, and nothing is run once. No one-offs.
+
+Order (file overlap is a dependency): R4 after R7 (context-budget.mjs) and R8 (tagpup-stage.js,
+tagpup-orchestrator.md, tagpup-worker.md). R7 changes only the two hooks and their tests; R4 writes the 200k and
+150k lines in the orchestrator's definition. Every other unit runs at once. R8 is briefed after the owner's answers on
+its release gate and MAX_JOBS, which its brief quotes word for word.
+
+Taking effect: a hook edited in place acts in the main checkout at its merge. A new hook entry in
+`.claude/settings.json` acts only in a session started after it. R4's stop may reach a worker of this stage that the
+old workflow launched: that worker reports, and the closing run relaunches it from its handoff.
