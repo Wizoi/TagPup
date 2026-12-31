@@ -7,8 +7,10 @@
  * Asking to join, only while someone asks or was turned away (their own Continue with Google,
  * docs/plans/ask-to-join-with-google.md): each headed by their email (the name Google gives beneath it: a name can
  * imitate a relative), when they asked, a role per library (none chosen) and Let in (POST /api/accounts/let-in), Turn
- * away (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first). Those turned away are listed
- * next, with Let in (it undoes the turn away) and Remove.
+ * away (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first); with two or more waiting,
+ * Turn away all waiting (POST /api/accounts/turn-away-waiting, asked first), which sends the newest `asked` listed so a
+ * request that came after the list was read stays. Those turned away are listed next, with Let in (it undoes the turn
+ * away) and Remove. A request unanswered for a week, or turned away a week ago, is no longer listed (the server's).
  *
  * People: a row each -- what they may see, how they sign in, last seen, their state -- narrowed by the filters above it;
  * a row opens the person's own page (person.js), where everything about them is changed; Turn on is on the row of one
@@ -219,6 +221,17 @@ function turnAway(person) {
         });
 }
 
+/** Turn away all waiting, asked first: those listed, by the newest `asked` of them, so one that came after stays. */
+function turnAwayAll(asking) {
+    const through = asking.map(person => person.asked).sort().at(-1);
+    return askYes(`Turn away all ${asking.length} waiting? Each is told the admin hasn't let them in. `
+        + 'A request that came after this list was read stays.', { yes: 'Turn away all' }).then(yes => {
+        if (!yes) return null;
+        return write('away-all', () => ask('/api/accounts/turn-away-waiting', { through }),
+            answer => (answer.changed ? `${answer.changed} turned away.` : 'Nothing to change.'));
+    });
+}
+
 function removeRequest(person) {
     return askYes(`Remove ${person.email}'s request? Their name and email are deleted; asking again is a new request.`,
         { yes: 'Remove' }).then(yes => {
@@ -259,6 +272,8 @@ function askingList(asked, libraries) {
     if (!asked.length) return null;
     return buildElement('section', { className: 'users-asking' }, [
         ...(asking.length ? [buildElement('h3', { text: `Asking to join (${asking.length})` }),
+            asking.length > 1 ? buildElement('div', { className: 'users-actions' }, [button('Turn away all waiting',
+                "Each is told the admin hasn't let them in", () => turnAwayAll(asking), 'btn-secondary', 'away-all')]) : null,
             ...asking.map(person => asker(person, libraries))] : []),
         ...(away.length ? [buildElement('h3', { text: `Turned away (${away.length})` }),
             ...away.map(person => asker(person, libraries))] : []),

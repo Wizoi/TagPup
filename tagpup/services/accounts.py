@@ -791,15 +791,46 @@ def disable(path, person_id, by=None, address=None):
         found = store.person(conn, person_id=person_id)
         if _last_admin(conn, person_id, found["is_admin"], found["disabled_at"]):
             return LAST_ADMIN
-        changed = store.disable(conn, person_id, _text(now))
-        if changed:
-            _ways_in_ended(conn, person_id)
-            store.replace_invites(conn, person_id, None, None, None, store.INVITE)
-            _event(conn, now, person_id, "disabled", address, _by(by))
-        return changed
+        return _turned_off(conn, now, person_id, address, _by(by))
     result = _change(path, person_id, change, by, address)
     if result.changed:
         _connections_ended(path, person_id, by, address, result)
+    return result
+
+
+def _turned_off(conn, now, person_id, address, detail):
+    """The person turned off in the caller's write: their sessions and invite ended, the event `disabled` saying
+    `detail`. What Turn off and Turn away do, one person or every one waiting (turn_away_waiting). Rows changed: 0 when
+    they were off already."""
+    changed = store.disable(conn, person_id, _text(now))
+    if changed:
+        _ways_in_ended(conn, person_id)
+        store.replace_invites(conn, person_id, None, None, None, store.INVITE)
+        _event(conn, now, person_id, "disabled", address, detail)
+    return changed
+
+
+#: Why Turn away all waiting was refused: it names the newest request the page listed.
+TURN_AWAY_WHICH = "Say which requests: \"through\", the newest \"asked\" the list gave."
+
+
+def turn_away_waiting(path, through, by=None, address=None):
+    """Every request to join waiting (store.waiting_through) that asked at `through` or before, the newest `asked` the
+    admin's page listed, turned away in one write, each as Turn away turns one away (_turned_off, its own event); one
+    asked after the page was read stays waiting. One who asks is never an admin, so no connected account is theirs to
+    remove. Refused TURN_AWAY_WHICH for a `through` that is not an instant. Changed: how many (0 when none waits)."""
+    try:
+        _instant(through)
+    except (TypeError, ValueError):
+        return Result.refusing(TURN_AWAY_WHICH)
+    now = _now()
+
+    def run(conn):
+        _expire(conn, now)
+        return sum(_turned_off(conn, now, person_id, address, "%s, with every request waiting" % _by(by))
+                   for person_id in store.waiting_through(conn, _expired_before(now), through))
+    result = Result(attempted=1)
+    result.changed = store.write(path, run)
     return result
 
 

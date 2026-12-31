@@ -109,6 +109,29 @@ class ARequestIsKeptAWeek(RequestsToJoin):
         self.assertEqual("rpike", self.me(browser).get_json()["login"])
 
 
+class TheAdminTurnsAwayEveryoneWaiting(RequestsToJoin):
+    def test_those_listed_are_turned_away_and_a_second_press_changes_nothing(self):
+        for n in range(3):
+            self.at(hours=n)
+            self.said(self.asks("caller%d@example.net" % n, str(n), address="203.0.113.%d" % n), "waiting")
+        listed = [person["asked"] for person in accounts.people(self.accounts) if person["asked"]]
+        self.at(hours=3)
+        self.said(self.asks(self.ROWAN, "41"), "waiting")   # after the page was read
+        here = self.this_pc()
+        for through in (None, "yesterday", 7):
+            with self.subTest(through=through):
+                refused = here.post("/api/accounts/turn-away-waiting", base_url=HERE, json={"through": through})
+                self.assertEqual((400, accounts.TURN_AWAY_WHICH), (refused.status_code, refused.get_json()["error"]))
+        body = {"through": max(listed)}
+        turned = here.post("/api/accounts/turn-away-waiting", base_url=HERE, json=body)
+        self.assertEqual((200, 3), (turned.status_code, turned.get_json()["changed"]))
+        self.assertEqual(0, here.post("/api/accounts/turn-away-waiting", base_url=HERE, json=body).get_json()["changed"])
+        self.assertEqual([self.ROWAN], [p["email"] for p in accounts.people(self.accounts) if p["asked"] and not p["disabled"]])
+        self.said(self.asks("caller1@example.net", "1", address="203.0.113.1"), "turned-away")
+        self.assertEqual(3, len([1 for _at, _who, kind, _a, detail, *_ in accounts.events(self.accounts)
+                                 if kind == "disabled" and detail.endswith("with every request waiting")]))
+
+
 class TwentyThrowawayAccountsAsk(RequestsToJoin):
     """The scenario: a flood of requests is held by the counts, an invite is not, and the week's expiry lets the next
     relative ask."""

@@ -1085,7 +1085,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
-    "D26": "test_requests_to_join_expire_and_are_counted",
+    "D26": "test_requests_to_join_expire_and_are_counted test_the_admin_turns_away_every_waiting_request_in_a_browser",
     "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D28": "test_the_admin_signs_in_while_others_start_passkeys",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
@@ -1655,7 +1655,7 @@ _SIZES = {
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_the_faces_header_fits_a_phone_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
-        "test_the_admin_manages_a_person_in_a_browser "
+        "test_the_admin_manages_a_person_in_a_browser test_the_admin_turns_away_every_waiting_request_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
         "test_an_email_a_person_sets_waits_for_the_admin_in_a_browser "
         "test_the_admin_sees_who_shares_what_in_a_browser "
