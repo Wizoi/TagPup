@@ -887,6 +887,41 @@ class AGuestDrops(RemoteDoor):
         self.assertEqual([("photo", "IMG_1901.jpg", len(photo))], [row[2:] for row in self.candidates()],
                          "taken in once")
 
+    def test_a_note_read_as_it_is_written_over_is_read_again_and_a_pass_goes_on_past_one_it_cannot_read(self):
+        """Every begin and chunk reads every note of the home while a last chunk writes its own over (PermissionError
+        on Windows for that moment): a read that meets it reads again; one that meets it again is told to ask again
+        (503), and the fetch job's pass leaves that file whole and takes in the next."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        fetch_job.FETCHER.stop()   # the files wait whole for the job's pass
+        uploads = []
+        for number in (1, 2):
+            photo = jpeg(20 + number)
+            upload = self.begin(token, guest, "IMG_200%d.jpg" % number, photo)
+            offset = self.send_all_but_the_last(token, upload, photo)
+            self.assertEqual(200, self.chunk(token, upload, offset, photo[offset:])[0])
+            uploads.append(upload)
+        held, real = uploads[0] + drop.META, open
+        refusals = [1]
+
+        def written_over(path, *args, **kwargs):
+            if path.endswith(held) and refusals[0]:
+                refusals[0] -= 1
+                raise PermissionError(13, "Access is denied", path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(drop, "open", written_over, create=True):
+            status, told = self.ask("GET", token, "chunk?upload=" + uploads[0])
+            self.assertEqual((200, True), (status, told.get("taking_in")), "read once more")
+            refusals[0] = 10 ** 6
+            status, told = self.ask("GET", token, "chunk?upload=" + uploads[0])
+            self.assertEqual((503, drop.NOT_KEPT), (status, told.get("error")), "asked again, not a 500")
+            fetch_job.FETCHER.start()
+            with self.assertLogs(drop.logger, "WARNING") as logged:
+                self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False))
+        self.assertIn("left for the next pass", " ".join(logged.output))
+        self.assertEqual([("IMG_2002.jpg",)], [row[3:4] for row in self.candidates()], "the pass went on past it")
+        self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False), "and the next takes it")
+
     def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")

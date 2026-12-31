@@ -540,11 +540,17 @@ def _let_go(upload):
 
 
 def _read_meta(path):
-    try:
-        with open(path, encoding="utf-8") as handle:   # unbounded: the home's own folder, not a photo's
-            return json.load(handle)
-    except FileNotFoundError:
-        return None
+    """The upload note at `path`, None when there is none. A note being written over as it is read (`_write_whole`'s
+    os.replace, PermissionError on Windows for that moment) is read once more, then Unavailable (503: asked again)."""
+    for again in (False, True):
+        try:
+            with open(path, encoding="utf-8") as handle:   # unbounded: the home's own folder, not a photo's
+                return json.load(handle)
+        except FileNotFoundError:
+            return None
+        except PermissionError as problem:
+            if again:
+                raise Unavailable(NOT_KEPT) from problem
 
 
 def _held(part):
@@ -869,18 +875,19 @@ def take_in_whole(data_folder, gathering_id, stopping):
 
 
 def _take_in(data_folder, gathering_id, base):
-    meta = _whole_note(base, gathering_id)
-    if meta is None:   # still being sent, or taken in by a pass before
-        return 0
     part = base + PART
     try:
+        meta = _whole_note(base, gathering_id)
+        if meta is None:   # still being sent, taken in by a pass before, or left without its part
+            return 0
         found = kind_of(part, meta["name"])
         if found is not None:
             with open(part, "rb") as stream:   # unbounded: the home's own folder, not a photo's
                 taken = gather_import.take_in(_gather_path(data_folder), gathering_id, meta["contributor"],
                                               gather_drop.SOURCE, stream, found[1], found[0], late=meta["late"],
                                               admit=lambda conn: _admitted(conn, gathering_id, meta["link"]))
-    except OSError:   # the part or the holding area's write: the whole part stays for the next pass
+    except (OSError, Unavailable):   # its note, its part or the holding area's write: it stays whole for the next
+        # pass, and the pass goes on to the next upload
         logger.warning("A whole drop upload of gathering %d was not taken in just now: left for the next pass",
                        gathering_id, exc_info=True)
         return 0
