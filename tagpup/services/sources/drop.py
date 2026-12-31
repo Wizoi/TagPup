@@ -8,7 +8,8 @@ END"). The routes are tagpup.web.drop_routes'; the guest's page is D2's.
 as its SHA-256 alone, so its address is given once, by `make` (making one again gives a new address and the old one
 opens nothing); its passcode, which every link has (the owner's decision of 2026-12-15), made by `make` and given once
 for the admin to copy, never typed (PASSCODE_CHARACTERS of PASSCODE_ALPHABET; the main session's decision of
-2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it closes, within MOST_DAYS; when it was
+2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it
+closes, within MOST_DAYS (as link_tokens.may_give lets whoever acts give it: the admin alone makes one); when it was
 opened and closed. The admin makes, lists, closes and reopens it (`make`, `listed`, `close`, `reopen`). A token no link
 has is counted against its address by the public links' own count (share_links.unknown); a link closed -- by the
 owner's Close, or by its gathering's end, which closes it (its candidates are wanted by nothing, so a file sent then
@@ -201,16 +202,27 @@ def _now():
     return time.strftime(_INSTANT, time.gmtime())
 
 
+def _instant(text):
+    """The instant `text` (_INSTANT, as the gather file keeps one) names."""
+    return datetime.datetime.strptime(text, _INSTANT).replace(tzinfo=datetime.timezone.utc)
+
+
 def _closing(closes_at):
     """`closes_at` as the gather file keeps an instant, when it is one to come within MOST_DAYS; else Refused(CLOSES)."""
     try:
-        instant = datetime.datetime.strptime(closes_at, _INSTANT).replace(tzinfo=datetime.timezone.utc)
+        instant = _instant(closes_at)
     except (TypeError, ValueError):
         raise Refused(CLOSES) from None
     now = datetime.datetime.now(datetime.timezone.utc)
     if not now < instant <= now + datetime.timedelta(days=MOST_DAYS):
         raise Refused(CLOSES)
     return instant.strftime(_INSTANT)
+
+
+def _given(closes):
+    """Refused past the limits of whoever gives a drop link closing at `closes` (link_tokens.may_give): every drop link
+    has a passcode, and shows no photo."""
+    link_tokens.may_give(_instant(closes), 0, True)
 
 
 def _gathering(gathering_id):
@@ -249,6 +261,7 @@ def make(data_folder, gathering_id, closes_at):
     no such gathering; Refused for a closing instant that cannot be, and Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
     closes = _closing(closes_at)
+    _given(closes)
     passcode = "".join(secrets.choice(PASSCODE_ALPHABET) for _ in range(PASSCODE_CHARACTERS))
     token = secrets.token_urlsafe(TOKEN_BYTES)
     passcode_hash = accounts.hash_password(passcode)
@@ -311,6 +324,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
         until = closes or link[2]
         if _late(until, _now()):
             raise Refused(CLOSED_ALREADY)
+        _given(until)
         return gather_drop.reopen(conn, gathering_id, until, _now())
     return {"changed": gather.write(_gather_path(data_folder), opened)}
 

@@ -26,7 +26,8 @@ listed under "More albums". Drafts are their owner's alone.
 disagree: its photos are the collection's as family see them at each answer, never a frozen list. Back to `family` or to
 a draft (unpublish, by its owner or any admin) revokes it in the same write; a new passcode re-hashes it under the same
 address; a passcode album asks for one (link_tokens.PASSCODE_NEEDED). Its address is shown to its owner, when the admin,
-in `opened` (link_tokens.address). A link visitor is never told who is in it (decision A-2: share_links.about builds what
+in `opened` (link_tokens.address). A link made is told to the owner's phone after the write (alerts.LINK_MADE_PUBLIC,
+the photos it shows: `linked`). A link visitor is never told who is in it (decision A-2: share_links.about builds what
 the link's page is told).
 
 **Picked for you** (`suggest`, cut 3): the album's photos best first for its cover and for its header (one scoring, ranked
@@ -48,7 +49,7 @@ import numpy as np
 from tagpup.core import clustering, validation
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import images
-from tagpup.services import accounts, collections, library_view, link_tokens, photos, selection, thumbnails
+from tagpup.services import accounts, alerts, collections, library_view, link_tokens, photos, selection, thumbnails
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as store
 from tagpup.store import db
@@ -252,10 +253,13 @@ def _save(library, asker, collection_id, changes, publish, withheld, admin):
         album = store.album(conn, key, collection_id)
         if passcode is not link_tokens.KEEP and (album["published_at"] is None or album["visibility"] != "passcode"):
             raise Refused(PASSCODE_AT_PUBLISH)   # nowhere to keep it: refused in the write, never dropped unsaid
-        linked, dropped = _keep_link(conn, library, album, passcode, now)
-        return count + linked, album["published_at"] is not None, dropped
-    changed, published, dropped = store.write(collections.file_of(library), saved)
+        links, dropped, made = _keep_link(conn, library, album, passcode, now)
+        return count + links, album["published_at"] is not None, dropped, made
+    changed, published, dropped, made = store.write(collections.file_of(library), saved)
     link_tokens.forget_pictures(library.folder, dropped)
+    if made is not None:
+        shown = linked(library, collection_id, made)   # None: taken back in another tab since
+        alerts.tell(alerts.LINK_MADE_PUBLIC, len(shown[1]) if shown is not None else None)
     return {"id": collection_id, "changed": changed, "published": published}
 
 
@@ -270,8 +274,9 @@ def _passcode(value):
 
 
 def _keep_link(conn, library, album, passcode, now):
-    """(links changed, the id of one revoked or None): the album's live link made to match it, in its write `conn`:
-    one while it is published and not `family`, behind `passcode` (a hash, or link_tokens.KEEP) when it is `passcode`."""
+    """(links changed, the id of one revoked or None, the id of one made or None): the album's live link made to match
+    it, in its write `conn`: one while it is published and not `family`, behind `passcode` (a hash, or link_tokens.KEEP)
+    when it is `passcode`."""
     collection_id = album["collection_id"]
     held = store.album_link(conn, collection_id)
     wanted = album["published_at"] is not None and album["visibility"] != FAMILY
@@ -280,7 +285,7 @@ def _keep_link(conn, library, album, passcode, now):
         passcode if album["visibility"] == "passcode" else None, now)
     if now_id != held:
         store.set_album_link(conn, collection_id, now_id)
-    return changed, dropped
+    return changed, dropped, now_id if now_id != held else None
 
 
 def _wanted(column, settings, found):
@@ -335,7 +340,8 @@ def unpublish(library, asker, collection_id, admin=False):
         _may(conn, asker, key, collection_id, UNPUBLISH, admin=admin)
         now = _now()
         count = store.set_published(conn, collection_id, None, now)
-        linked, dropped = _keep_link(conn, library, store.album(conn, key, collection_id), link_tokens.KEEP, now)
+        linked, dropped, _made = _keep_link(conn, library, store.album(conn, key, collection_id), link_tokens.KEEP,
+                                            now)   # a draft has no link: none is made
         return count + linked, dropped
     changed, dropped = store.write(collections.file_of(library), drafted)
     link_tokens.forget_pictures(library.folder, dropped)

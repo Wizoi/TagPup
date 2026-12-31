@@ -447,7 +447,7 @@ class WhoMakesALink(PublicLinks):
         self.assertEqual(200, self.allow("wren", True)[0])
         kites = self.made(self.wren, "Kites")
         self.post(self.wren, "/add", {"id": kites, "photos": [self.ids["Garden/rose.jpg"]]})
-        made = self.make(self.wren, collection=kites, base_url=REMOTE, days=None)[1]
+        made = self.make(self.wren, collection=kites, base_url=REMOTE, days=30)[1]   # a sharer's ends within 30 days
         wren = accounts.person_by_identity(self.accounts, login="wren").id
         self.assertEqual(200, self.open(made["path"] + "/i/1").status_code)
         self.assertEqual(1, accounts.set_grant(self.accounts, wren, "library.db", None).changed)
