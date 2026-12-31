@@ -356,7 +356,7 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     is listed only their own changes; the admin and this PC, the changes of the login `by` alone when it is given
     (Usage's "Their changes in History"), and the answer's `by` says whose, {login, name} (None when everyone's). Each
     entry says who made it, `actor` the display name the home's accounts file `accounts` holds (_names) or None (this
-    PC).
+    PC), and an undone one who undid it, `undone_by` (_undone_by: a display name, actor.THIS_PC_NAME, or UNDONE_UNKNOWN).
 
     History's filters (Audit: docs/plans/usage-statistics-and-edit-audit.md, cut 3), each None for all: `kind`, the
     changes of one kind (kind_of: "migration %d: %s" is one); `since` and `until`, dates ("2026-12-12", this PC's
@@ -396,11 +396,13 @@ def lines(library, limit=20, accounts=None, by=None, kind=None, since=None, unti
     members = [entry for line in kept.values() for entry in line]
     reasons = refusals(library, members)
     makers = {login for _, login in made} - {None} if actor.sees_all() else set()
-    names = _names(accounts, ({entry["actor"] for entry in members} | {asked} | makers) - {None})
+    undoers = {entry["undone_by"] for entry in members} - {None, file_journal.UNDONE_HERE}
+    names = _names(accounts, ({entry["actor"] for entry in members} | {asked} | makers | undoers) - {None})
     for entry in members:
         entry["why_not"] = reasons[entry["id"]]
         entry["summary"] = _without_folder(entry["summary"])
         entry["actor"] = names.get(entry["actor"], entry["actor"])
+        entry["undone_by"] = _undone_by(entry, names)
     kinds = sorted(set(kinds_made.values()))
     return {"changes": [_group_line(line) if len(line) > 1 else {**line[0], "latest": line[0]["created"]}
                         for line in kept.values()],
@@ -479,6 +481,22 @@ def _names(path, logins):
     except Unavailable:
         return {}
     return {login: row["display_name"] for login, row in found.items() if row is not None}
+
+
+#: Who undid a change whose undo recorded no one: undone before migration 43, or by the code before it.
+UNDONE_UNKNOWN = "someone not recorded"
+
+
+def _undone_by(entry, names):
+    """Who undid the change of the History entry `entry`, in words: the display name of the login `names` holds (else the
+    login), actor.THIS_PC_NAME for this PC (file_journal.UNDONE_HERE), UNDONE_UNKNOWN for an undo that recorded no one,
+    never a guess; None for a change not undone."""
+    if entry["status"] != "undone":
+        return None
+    undid = entry["undone_by"]
+    if undid is None:
+        return UNDONE_UNKNOWN
+    return actor.THIS_PC_NAME if undid == file_journal.UNDONE_HERE else names.get(undid, undid)
 
 
 def _by_line(entries):

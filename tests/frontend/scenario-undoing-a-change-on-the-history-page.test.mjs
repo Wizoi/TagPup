@@ -131,7 +131,7 @@ describe("undoing a change", () => {
   test("Undo rehearses first, then Confirm undo makes it and the list is read again", async (t) => {
     let listed = CHANGES;
     const ctx = await historyPage(t, { listed: () => listed, undo: (id, apply) => {
-      if (apply) listed = listed.map((c) => (c.id === 12 ? { ...c, status: "undone", why_not: "change 12 is not applied" } : c));
+      if (apply) listed = listed.map((c) => (c.id === 12 ? { ...c, status: "undone", undone_by: "This PC", why_not: "change 12 is not applied" } : c));
       return apply ? UNDONE : REHEARSED;
     } });
     await ctx.press(12);
@@ -140,7 +140,8 @@ describe("undoing a change", () => {
     assert.match(ctx.note(12).textContent, /would put back 2/);
     await ctx.press(12, 8);
     assert.deepEqual(ctx.posted(), [[12, false], [12, true]]);
-    assert.equal(ctx.document.querySelector('.history-change[data-change="12"] .history-status').textContent, "undone");
+    assert.equal(ctx.document.querySelector('.history-change[data-change="12"] .history-status').textContent, "undone by This PC",
+                 "who undid it is said");
     assert.equal(ctx.undoButton(12), null, "an undone change is offered to be undone again");
     assert.match(ctx.status(), /Undone: 2 put back/);
   });

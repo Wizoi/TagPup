@@ -1590,7 +1590,8 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
     changes whose summary's GROUP is one of these tokens, every one of them (no `limit`): History completing a group's
     line (tagpup.services.journal.lines). A scan of `changes`, which holds no BLOB (10,296 rows, 1.1 MB of summaries
     in the largest library, counted 2026-11-16), asked only when a line listed is a group. `actors`: each entry
-    also says who made it (`actor`, a login or None: migration 41), and `by` lists only the changes that login made --
+    also says who made it (`actor`, a login or None: migration 41) and who undid it (`undone_by`, a login,
+    file_journal.UNDONE_HERE, or None: migration 43), and `by` lists only the changes that login made --
     asked by History's page alone, whose library is open and so migrated (the MCP server's look reads one that may not
     be). A scan of `changes` too, 11,771 rows in the largest library (counted 2026-12-11).
 
@@ -1601,7 +1602,7 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
     try:
         internal, params = file_journal.not_internal("operation")
         query = ("SELECT id, operation, status, schema_version, created, applied, undone, summary%s FROM changes"
-                 " WHERE " % (", actor" if actors or by is not None else ", NULL") + internal)
+                 " WHERE " % (", actor, undone_by" if actors or by is not None else ", NULL, NULL") + internal)
         if by is not None:
             query, params = query + " AND actor = ?", params + (by,)
         if operations is not None:
@@ -1624,12 +1625,12 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
             query, params = query + " ORDER BY id DESC LIMIT ?", params + (max(0, limit),)
         found = conn.execute(query + (" ORDER BY id DESC" if groups else ""), params).fetchall()
         entries = []
-        for cid, operation, status, version, created, applied, undone, summary, made_by in found:
+        for cid, operation, status, version, created, applied, undone, summary, made_by, undid in found:
             entries.append({"id": cid, "operation": operation, "status": status, "schema_version": version,
                             "created": created, "applied": applied, "undone": undone,
                             "summary": json.loads(summary) if summary else {}, "rows": {}, "files": {}})
             if actors or by is not None:
-                entries[-1]["actor"] = made_by
+                entries[-1].update(actor=made_by, undone_by=undid)
         by_id = {entry["id"]: entry for entry in entries}
         ids = list(by_id)
         for cid, states in file_journal.counts(conn, ids).items():

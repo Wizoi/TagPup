@@ -240,6 +240,12 @@ function dropRehearsal(but) {
     state.history.confirming = null;
 }
 
+/** A change's status in words: an undone one says who undid it (`undone_by`, the server's words: a name, This PC, or
+ * someone not recorded). */
+function statusWords(change) {
+    return change.status === 'undone' && change.undone_by ? `undone by ${change.undone_by}` : change.status;
+}
+
 function historyRow(change) {
     const grouped = Array.isArray(change.members);
     const when = change.undone || change.applied || change.created || '';
@@ -254,7 +260,7 @@ function historyRow(change) {
             change.library ? buildElement('span', { className: 'history-library', text: change.library }) : null,
             buildElement('span', { className: 'history-who', text: change.actor || 'this PC' }),
             buildElement('span', { className: 'history-counts', text: touchedBy(change) }),
-            buildElement('span', { className: `history-status history-status-${change.status}`, text: change.status }),
+            buildElement('span', { className: `history-status history-status-${change.status}`, text: statusWords(change) }),
         ]),
         note,
     ]);

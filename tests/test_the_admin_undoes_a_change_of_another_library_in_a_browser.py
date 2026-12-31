@@ -2,7 +2,7 @@
 library in the header with the filter still on; then sees what people looked at over both, and one library's whole
 (Integration, I67; docs/plans/admin-redesign.md, AR11). In a real browser at 1440x900 and at 390x844, nothing scrolling
 sideways. What jsdom cannot see: the lists' layout, and the caption gone from the other library after a real undo while the
-page's own library keeps its change.
+page's own library keeps its change, and the row saying who undid it (migration 43; docs/plans/door-hardening.md, DC2).
 
 Chromium (Playwright) loads the page, every request answered by the app through Flask's test client: no port, no thread,
 in a home of its own. With TAGPUP_SCREENSHOTS naming a folder, each step at each width is saved there. Fictional names
@@ -81,6 +81,9 @@ class UndoingAChangeOfAnotherLibrary(activity.TwoLibraries, StatusInABrowser):
                 self.look(page, "rehearsed-" + name)
                 undo.click()
                 row.locator(".history-status-undone").wait_for(timeout=SETTLED_MS)
+                self.assertEqual("undone by Ada Warden", row.locator(".history-status-undone").inner_text(),
+                                 "the row says who undid it: the admin signed in at this PC")
+                self.look(page, "undone-" + name)
                 self.assertEqual([], self.captions("meadow"))
                 self.assertIn("Kites over the sands", self.captions("library"), "the page's own library was undone")
                 self.fits(page, viewport)
