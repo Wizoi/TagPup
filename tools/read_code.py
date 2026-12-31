@@ -38,6 +38,9 @@ MD_SUFFIXES = (".md", ".markdown")
 #: The caps: a cut says so, and how to read the rest.
 MAX_LINES = 300
 MAX_CHARS = 24000
+#: An outline is one short line a definition: the largest module's is read whole in one call, bounded by
+#: MAX_CHARS (tagpup/services/accounts.py held 310 definitions on 2026-12-31).
+OUTLINE_LINES = 600
 LINE_WIDTH = 240
 REFS_DEFAULT = 40
 REFS_MOST = 200
@@ -447,7 +450,7 @@ def main(argv=None, stream=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "outline":
-            outline(resolve(args.file), Output(stream))
+            outline(resolve(args.file), Output(stream, most_lines=OUTLINE_LINES))
         elif args.command == "show":
             show(args.target, Output(stream))
         else:
