@@ -189,7 +189,12 @@ class AGuestDrops(RemoteDoor):
             offset = told["offset"]
         return told
 
+    def taken_in(self):
+        """The fetch job's pass over the files made whole, ended: each takes in on its thread, never the request's."""
+        self.assertTrue(fetch_job.FETCHER.wait(30), "the fetch job's pass ended")
+
     def candidates(self):
+        self.taken_in()
         return gather.read(self.gather_path, lambda cursor: cursor.execute(
             "SELECT c.contributor_id, k.display_name, c.kind, c.original_name, c.size FROM candidates c"
             " JOIN contributors k ON k.id = c.contributor_id WHERE c.gathering_id = ? ORDER BY c.id",
@@ -197,6 +202,7 @@ class AGuestDrops(RemoteDoor):
 
     def lateness(self):
         """[(name sent under, late)] of the gathering's candidates, as the drop's take-in wrote them."""
+        self.taken_in()
         return gather.read(self.gather_path, lambda cursor: cursor.execute(
             "SELECT original_name, late FROM candidates WHERE gathering_id = ? ORDER BY id", (self.gathering,)).fetchall(),
             [])
@@ -217,6 +223,7 @@ class AGuestDrops(RemoteDoor):
         return offset
 
     def unfinished(self):
+        self.taken_in()
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         return sorted(name for name in os.listdir(folder) if name.endswith((drop.PART, drop.META))) \
             if os.path.isdir(folder) else []
@@ -247,9 +254,11 @@ class AGuestDrops(RemoteDoor):
             status, told = self.chunk(token, upload, offset, second[offset:offset + SMALL_CHUNK])
             self.assertEqual(200, status, told)
             offset = told["offset"]
-        self.assertEqual((True, True), (told["done"], told["new"]))
+        self.assertEqual((True, True), (told["done"], told["taking_in"]), "received whole, taken in off the request")
+        self.assertEqual(2, len(self.candidates()))
         status, again = self.chunk(token, upload, len(second), b"")
-        self.assertEqual((200, True, False), (status, again["done"], again["new"]), "a finish asked again is taken once")
+        self.assertEqual((200, True), (status, again["done"]), "a finish asked again is told it is done")
+        self.assertEqual(2, len(self.candidates()), "and taken once")
         self.send(token, guest, "IMG_0103.jpeg", third)
         self.send(token, guest, "clip", clip)
         self.assertEqual([("photo", "IMG_0101.JPG", len(first)), ("photo", "IMG_0102.jpg", len(second)),
@@ -423,9 +432,9 @@ class AGuestDrops(RemoteDoor):
             return real(*args, **kwargs)
         with mock.patch.object(drop.gather_import, "take_in", finish_lands_first):
             status, told = self.chunk(token, upload, offset, photo[offset:])
+            self.taken_in()
         self.assertEqual(1, len(finished))
-        self.assertEqual(410, status, told)
-        self.assertEqual(link_tokens.ENDED, told.get("error"), told)
+        self.assertEqual((200, True), (status, told.get("taking_in")), "received: the take-in is the fetch job's")
         self.assertEqual([], self.candidates(), "a file taken into the finished gathering")
         self.assertEqual([], self.unfinished())
         folder = gather_import.holding_folder(self.gather_path)
@@ -466,8 +475,8 @@ class AGuestDrops(RemoteDoor):
                 status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
                 self.assertEqual(200, status, told)
                 offset = told["offset"]
-            self.assertEqual((True, True), (told["done"], told["new"]))
-            self.assertIs(False, self.send(token, guest, "IMG_5001 again.jpg", first)["new"])
+            self.assertEqual((True, True), (told["done"], told["taking_in"]))
+            self.send(token, guest, "IMG_5001 again.jpg", first)
         self.assertEqual([("IMG_5001.jpg", 0), ("IMG_5002.jpg", 1)], self.lateness())
         self.assertTrue(fetch_job.FETCHER.wait(30))
         queue = self.local.get("/library/api/gather/candidates?id=%d" % self.gathering, base_url=LOCAL,
@@ -573,8 +582,10 @@ class AGuestDrops(RemoteDoor):
                                else mock.patch.object(drop, "_append", append))
                     with patched:
                         status, told = self.chunk(token, upload, offset, photo[offset:offset + SMALL_CHUNK])
+                        self.taken_in()
                     self.assertEqual([True], [bool(changed) for changed in landed])
-                    self.assertEqual((410, link_tokens.ENDED), (status, told.get("error")), told)
+                    self.assertEqual((200, True) if during == "take_in" else (410, link_tokens.ENDED),
+                                     (status, told.get("taking_in") if during == "take_in" else told.get("error")), told)
                     self.assertEqual([], self.lateness(), "a file taken in after the owner's %s" % how)
                     self.assertEqual([], self.unfinished(), "the refused file's part left behind")
                     self.assertEqual(held, (holding.held_names(folder), os.listdir(os.path.join(folder, holding.PARTS))),
@@ -603,20 +614,20 @@ class AGuestDrops(RemoteDoor):
     def test_a_file_named_jpg_that_is_no_photo_is_refused_and_a_png_named_jpg_is_taken_as_a_png(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
-        for name, data in (("beach.jpg", b"MZ\x90\x00 this is a program " * 50), ("IMG_5001.HEIC", heic()),
-                           ("IMG_5002.jpg", jpeg(5)[:200])):
+        for name, data, refused in (("beach.jpg", b"MZ\x90\x00 this is a program " * 50, True),
+                                    ("IMG_5001.HEIC", heic(), True), ("IMG_5002.jpg", jpeg(5)[:200], False)):
             upload = self.begin(token, guest, name, data)
             status, told = self.chunk(token, upload, 0, data)
-            self.assertEqual((400, drop.NOT_TAKEN), (status, told["error"]), name)
-            self.assertEqual([], self.unfinished(), "a refused file is removed")
+            self.assertEqual((400, drop.NOT_TAKEN) if refused else (200, None), (status, told.get("error")), name)
+            self.assertEqual([], self.unfinished(), "a refused file is removed, by the request or the fetch job")
         self.assertEqual([], self.candidates())
         self.send(token, guest, "sunset.jpg", png())
         self.assertEqual([("photo", "sunset.png")], [row[2:4] for row in self.candidates()],
                          "its kind and name are its bytes', never its name's or its Content-Type's")
 
     def test_a_file_is_taken_by_a_header_that_decodes_and_refused_by_one_that_does_not(self):
-        """The reviewer's files: each is refused with NOT_TAKEN and removed; a photo, a PNG, a TIFF sent as .tif, a MOV
-        and an MP4 whole are taken."""
+        """The reviewer's files: each is refused and removed, by the last chunk's first look (NOT_TAKEN) or, once
+        received, by the fetch job's decode; a photo, a PNG, a TIFF sent as .tif, a MOV and an MP4 whole are taken."""
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
@@ -656,6 +667,8 @@ class AGuestDrops(RemoteDoor):
             "zip.mp4": b"PK\x03\x04" + bytes(200),
             "one byte.jpg": b"\xff",
         }
+        first_look = {"raw over a tiff.cr2", "heic.heic", "heic with a movie.heic", "heif sequence.mp4", "program.jpg",
+                      "zip.mp4", "one byte.jpg"}
         for name, data in refused.items():
             upload = self.begin(token, guest, name, data)
             status, told = self.chunk(token, upload, 0, data[:SMALL_CHUNK])
@@ -663,7 +676,8 @@ class AGuestDrops(RemoteDoor):
             while status == 200 and offset < len(data):
                 status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
                 offset = told.get("offset")
-            self.assertEqual((400, drop.NOT_TAKEN), (status, told.get("error")), name)
+            self.assertEqual((400, drop.NOT_TAKEN) if name in first_look else (200, None), (status, told.get("error")),
+                             name)
         self.assertEqual([], self.unfinished(), "a refused file is removed")
         self.assertEqual([], self.candidates())
         out = io.BytesIO()
@@ -808,6 +822,32 @@ class AGuestDrops(RemoteDoor):
             drop.sweep(self.home.data)
         self.assertEqual([], self.unfinished(), "the sweep removes it once the program lets go")
 
+    def test_a_file_received_whole_as_the_server_drains_is_taken_in_by_the_next_servers_pass(self):
+        """The guest's last chunk lands as an update drains the server: they are told it was received, and nothing is
+        taken in by the request. The file waits whole, past the sweep's quarter hour, and the next server's start takes
+        it in."""
+        token = self.link()
+        guest = self.guest(token, "Marta Quillfeather")
+        photo = jpeg(18)
+        fetch_job.FETCHER.stop()
+        upload = self.begin(token, guest, "IMG_1801.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual((200, True), (status, told.get("taking_in")), told)
+        self.assertEqual((200, True), (self.ask("GET", token, "chunk?upload=" + upload)[0],
+                                       self.ask("GET", token, "chunk?upload=" + upload)[1].get("taking_in")))
+        self.assertEqual([], self.candidates(), "nothing taken in on the request")
+        folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
+        idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
+        for name in os.listdir(folder):
+            os.utime(os.path.join(folder, name), (idle, idle))
+        drop.sweep(self.home.data)
+        self.assertEqual(sorted([upload + drop.META, upload + drop.PART]), self.unfinished(), "a whole file is never swept")
+        fetch_job.FETCHER.start()   # the next server
+        fetch_job.FETCHER.settle_left(self.home.data, self.library)
+        self.assertEqual([("photo", "IMG_1801.jpg", len(photo))], [row[2:] for row in self.candidates()])
+        self.assertEqual([], self.unfinished())
+
     def test_the_sweep_removes_an_upload_left_idle(self):
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
@@ -815,6 +855,7 @@ class AGuestDrops(RemoteDoor):
         left = self.begin(token, guest, "IMG_1601.jpg", photo)
         self.assertEqual(200, self.chunk(token, left, 0, photo[:SMALL_CHUNK])[0])
         self.send(token, guest, "IMG_1602.jpg", jpeg(17))
+        self.taken_in()
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
         for name in os.listdir(folder):

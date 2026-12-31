@@ -10,7 +10,7 @@ a link stays open, each file it takes marked late, until the owner closes it or 
 401 a request without the link's pass (every link has a passcode) or a wrong passcode, 429 past a limit (MOST_OPEN
 uploads open a link: drop.BUSY; OPEN_A_GUEST a guest or OPEN_AN_ADDRESS an address: drop.SENDING), 400 a request that cannot be made (a guest word not given here, a file past
 drop.MOST_FILE, past drop.MOST_HELD at the link: HELD_FULL, a begin with no room on the disk for every upload open:
-NO_ROOM, a whole file whose header does not decode: NOT_TAKEN), 409 a chunk not at the upload's offset (`offset` beside
+NO_ROOM, a whole file whose first look finds no kind the library takes: NOT_TAKEN), 409 a chunk not at the upload's offset (`offset` beside
 it, to go on from), 413 a chunk past drop.MOST_CHUNK, 503 a part not kept or read just now, or a chunk with no room on
 the disk (NO_ROOM, its part kept): sent again.
 
@@ -24,10 +24,10 @@ the disk (NO_ROOM, its part kept): sent again.
 - POST /s/<token>/drop/guest {name}: {guest}, the word the guest's uploads are begun with.
 - POST /s/<token>/drop/upload {guest, name, size}: {upload, offset, chunk}; the name kept without unshown characters.
 - POST /s/<token>/drop/chunk?upload=&offset=: the body, raw, the file's bytes at `offset` (its Content-Type ignored):
-  {offset, size, done}, and `new` once whole and taken in, its candidate late when this last chunk came past the
-  link's date; then the gathering's settle is asked of the fetch job
-  (tagpup.jobs.gather_fetch: dated and checked on its thread, not this request's).
-- GET /s/<token>/drop/chunk?upload=: {offset, size, done}, where an upload stands.
+  {offset, size, done}, and `taking_in` once whole: received, its candidate late when this last chunk came past the
+  link's date; then the gathering's settle is asked of the fetch job, which takes it in (the kind check, the copy and
+  its SHA-256: drop.take_in_whole), dates and checks it on its thread (tagpup.jobs.gather_fetch), not this request's.
+- GET /s/<token>/drop/chunk?upload=: {offset, size, done[, taking_in]}, where an upload stands.
 A POST at a remote door carries X-TagPup: 1, as every page's does (auth.Door).
 
 `admin`: the admin's JSON, at this PC's door and the private door, never the public one (not registered there; the
@@ -149,7 +149,7 @@ def _offset():
 @public.post("/s/<token>/drop/chunk")
 def drop_chunk(token):
     """The upload's bytes at `offset`, the body raw, read only once the link, its pass and the offset's shape are
-    good: {offset, size, done[, new]}. A body whose length says more than drop.MOST_CHUNK is 413, unread; one sent with
+    good: {offset, size, done[, taking_in]}. A body whose length says more than drop.MOST_CHUNK is 413, unread; one sent with
     no length is read to one byte past it, and refused by the service when longer."""
     if (request.content_length or 0) > drop.MOST_CHUNK:
         return responses.error(413, TOO_LARGE)
