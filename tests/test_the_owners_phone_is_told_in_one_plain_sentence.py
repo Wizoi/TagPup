@@ -41,7 +41,7 @@ from tagpup.core import resources, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
-from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.runtime import PHONE_ALERTS, Background, Runtime  # noqa: E402
 from tagpup.services import accounts, alerts, https_json, resource_health  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
@@ -116,8 +116,12 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
     def test_thirty_requests_to_join_in_an_hour_then_a_lock_the_lock_still_reaches_the_phone(self):
         self.set_here()
         clock = Clock()
-        self.sender(clock)
+        background = Background([(PHONE_ALERTS, self.sender(clock))])
         queued = [alerts.tell(alerts.REQUEST_TO_JOIN) for _ in range(30)]
+        self.ntfy.messages(alerts.PER_HOUR)
+        self.assertEqual([], background.stop(), "an update's drain stops the sender at once")
+        self.assertFalse(alerts.tell(alerts.SIGN_IN_LOCKED), "stopped, it queues nothing")
+        background.start()   # the drain taken back (Lifecycle.resume)
         clock.now += 50 * 60
         self.assertTrue(alerts.tell(alerts.SIGN_IN_LOCKED), "the lock has a budget of its own")
         self.assertEqual([True] * alerts.PER_HOUR + [False] * (30 - alerts.PER_HOUR), queued)
@@ -142,6 +146,9 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
         self.assertEqual(alerts.PER_DAY, told.count(True))
         said = self.ntfy.messages(alerts.PER_DAY)
         self.assertTrue(said[-1].endswith(alerts.PAUSED_DAY), said[-1])
+        for kind, n in ((alerts.MANY_VIEWS, "900"), (alerts.MANY_VIEWS, 9.5), (alerts.MANY_VIEWS, "Wren Ashdown"),
+                        (alerts.NEW_PASSKEY, 1), ("Wren Ashdown", None)):
+            self.assertRaises(ValueError, alerts.tell, kind, n)   # at most one integer, and never a name
         self.assertEqual("Somebody looked at 900 photos today, far more than they normally do.", said[0])
 
 
