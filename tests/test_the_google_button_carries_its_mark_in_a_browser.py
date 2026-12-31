@@ -47,7 +47,7 @@ class TheGoogleButtonInABrowser(GoogleDoor):
             page = self.page(viewport)
             page.locator(".signin-provider").wait_for(timeout=SETTLED_MS)
             mark = page.locator(".signin-provider img")
-            page.wait_for_function("document.querySelector('.signin-provider img').complete", timeout=SETTLED_MS)
+            page.wait_for_function("() => document.querySelector('.signin-provider img').complete", timeout=SETTLED_MS)
             self.assertGreater(mark.evaluate("image => image.naturalWidth"), 0, "the G loaded for a signed-out browser")
             self.assertEqual("", mark.get_attribute("alt"))
             self.assertEqual("Continue with Google", page.locator(".signin-provider").text_content())

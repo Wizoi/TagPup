@@ -76,7 +76,8 @@ class TheOwnerChoosesAGatheringsKindInABrowser(unittest.TestCase):
         page.route("**/*", self.answer)
         page.goto(LOCAL + "/harbour/?view=gathering" + ("&desktop=1" if phone else ""))
         page.locator(".gather-kind-card").nth(2).wait_for(timeout=SETTLED_MS)
-        page.wait_for_function("[...document.querySelectorAll('.gather-kind-card svg')].every(svg => svg.getBoundingClientRect().width)",
+        page.wait_for_function("() => [...document.querySelectorAll('.gather-kind-card svg')]"
+                               ".every(svg => svg.getBoundingClientRect().width)",
                                timeout=SETTLED_MS)
         page.wait_for_timeout(200)   # the sprite drawn into the icons
         return page

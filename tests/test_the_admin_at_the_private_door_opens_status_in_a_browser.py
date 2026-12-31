@@ -101,7 +101,7 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(ThePrivateDoorInABrowser):
         self.assertEqual("TagPup - Status", page.title())
         page.locator("#now-body").wait_for(timeout=SETTLED_MS)
         page.locator("#server-body").wait_for(state="attached", timeout=SETTLED_MS)
-        page.wait_for_function("document.querySelector('#now-summary') && "
+        page.wait_for_function("() => document.querySelector('#now-summary') && "
                                "document.querySelector('#now-summary').textContent.trim() !== ''", timeout=SETTLED_MS)
         refused = page.locator("text=answers this PC only")
         self.assertEqual(0, refused.count(), "a section told the admin it is this PC's only")
@@ -136,7 +136,7 @@ class TheAdminAtThePrivateDoorOpensStatusInABrowser(ThePrivateDoorInABrowser):
         page.locator("#tab-account" if phone else '.rail [data-rail="account"]').click()
         page.wait_for_url(REMOTE + "/account**", timeout=SETTLED_MS)
         page.locator("#account-who").wait_for(timeout=SETTLED_MS)
-        page.wait_for_function("document.querySelector('#account-who').textContent.trim() !== ''", timeout=SETTLED_MS)
+        page.wait_for_function("() => document.querySelector('#account-who').textContent.trim() !== ''", timeout=SETTLED_MS)
         return page
 
     def test_at_a_phones_width_the_admin_opens_admin_from_my_account(self):

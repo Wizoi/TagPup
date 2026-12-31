@@ -112,7 +112,7 @@ class AStrangerSeesTheSharedPageInABrowser(InABrowser):
         page = self.page(made["path"])
         page.locator(".share-cell img[src]").first.wait_for(timeout=SETTLED_MS)
         page.locator(".share-cell").first.click()
-        page.wait_for_function("document.getElementById('share-large').getAttribute('src')", timeout=SETTLED_MS)
+        page.wait_for_function("() => document.getElementById('share-large').getAttribute('src')", timeout=SETTLED_MS)
         self.assertEqual("1 / 3", page.locator("#share-where").text_content())
         shown = page.locator("#share-large").bounding_box()
         self.assertTrue(shown["x"] >= 0 and shown["y"] >= 0 and shown["x"] + shown["width"] <= DESKTOP["width"]
