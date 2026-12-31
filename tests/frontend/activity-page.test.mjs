@@ -66,6 +66,8 @@ const HOME = {
              last_hand_over: { at: "2026-09-26 09:00:05", seconds: 14.2, old: "20260925-1", new: "20260926-090000-abc1234" },
              migrations: { latest: 1000, waiting: [{ name: "lighthouse", version: 999, pending: 1 }], refused: [],
                            unread: [{ name: "pier", error: "file is not a database" }] } },
+  public_address: { closed: false },
+  phone_alerts: "not set",
 };
 
 function records(messages, run = null) {

@@ -1043,6 +1043,9 @@ SCENARIOS = {
             "the public door, whatever headers they forge, are as they were; a disabled admin is not acted as; no "
             "accounts file, or one that cannot be read, leaves this PC working unnamed, never a 503; the local door "
             "asked from another machine is never the admin."),
+    "I113": ("apps", "The owner, on Status at the private address from a phone, closes the public address during a "
+             "flood, the button pressed twice and asked once, and later opens it, confirming it is them; the line "
+             "says Closed or Open and whether phone alerts are set."),
     "I110": ("apps", "The admin, on the PC and on a phone at the private door, opens Status > Resources to see why the "
              "disk is filling: below the limits a row for every folder TagPup fills on its own, its size, files, oldest "
              "item and its disk's free space, a folder not made yet and one that cannot be read said so, never 0, a long "
@@ -1278,6 +1281,7 @@ _SCENARIO_FILES = {
     "I109": "test_a_disk_running_low_warns_the_admin",
     "I110": "test_the_admin_sees_the_storage_section_in_a_browser",
     "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
+    "I113": "test_the_owner_closes_the_public_address_in_a_browser",
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
@@ -1640,7 +1644,7 @@ _SIZES = {
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_a_flood_of_refusals_leaves_its_count "
-        "test_the_owners_phone_is_told_in_one_plain_sentence test_the_owner_closes_the_public_address "
+        "test_the_owners_phone_is_told_in_one_plain_sentence test_the_owner_closes_the_public_address test_the_owner_closes_the_public_address_in_a_browser "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "
