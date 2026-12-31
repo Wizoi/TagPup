@@ -124,6 +124,20 @@ class ALockAcrossARestart(AFlood):
         self.advance(minutes=5, seconds=1)
         self.assertTrue(self.sign_in("wren.ashby", address="198.51.100.7").ok, "it ends when it would have")
 
+    def test_retrying_the_right_password_after_a_restart_does_not_make_the_lock_longer(self):
+        self.locked(at=HOME)
+        self.advance(minutes=14)
+        accounts.forget_limits()   # an install while the person's own address is locked
+        for _ in range(accounts.ACCOUNT_LIMIT.failures):
+            self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address=HOME).refused)
+        counted = self.hashes_counted()
+        self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address=HOME).refused)
+        self.assertEqual([], counted, "past the fifth, refused before the hash, as an unknown login is")
+        self.advance(minutes=1, seconds=1)
+        self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok, "it ends when it would have")
+        self.assertEqual(1, len([e for e in accounts.events(self.path) if e[2] == accounts.LOCKED]))
+        self.assertEqual([(alerts.SIGN_IN_LOCKED, None)], self.told, "one lock, told once")
+
     def test_a_clock_gone_back_holds_a_lock_no_longer_than_its_length(self):
         self.locked()
         self.now -= datetime.timedelta(hours=3)   # the wall clock goes back; the restart reads the lock as new
@@ -259,12 +273,21 @@ class AStolenSessionGuessesFromManyAddresses(AFlood):
 
     def test_a_password_change_guessed_from_a_new_address_each_time_ends_the_session_at_the_fifth(self):
         taken = self.sign_in("wren.ashby", address=HOME).details["token"]
-        for n in range(accounts.ACCOUNT_LIMIT.failures):
-            self.assertEqual(accounts.NOT_YOUR_PASSWORD, accounts.change_your_password(
-                self.path, taken, WRONG, "a new password for wren", "remote", address=stranger(n)).refused)
+        said = [accounts.change_your_password(self.path, taken, WRONG, "a new password for wren", "remote",
+                                              address=stranger(n)).refused
+                for n in range(accounts.ACCOUNT_LIMIT.failures)]
+        self.assertEqual([accounts.NOT_YOUR_PASSWORD] * 4 + [accounts.SIGNED_OUT], said,
+                         "the fifth says the session is over, so the page goes to sign in")
         self.assertIsNone(accounts.session(self.path, taken), "the fifth ended the session that guessed")
         self.assertEqual(accounts.SIGNED_OUT, accounts.change_your_password(
             self.path, taken, PASSWORD, "a new password for wren", "remote", address=stranger(9)).refused)
+
+    def test_an_email_change_guessed_says_signed_out_at_the_fifth(self):
+        taken = self.sign_in("wren.ashby", address=HOME).details["token"]
+        said = [accounts.change_your_details(self.path, taken, "Wren Ashby", "wren@example.com", "remote",
+                                             password=WRONG, address=stranger(n)).refused
+                for n in range(accounts.ACCOUNT_LIMIT.failures)]
+        self.assertEqual([accounts.NOT_YOUR_PASSWORD] * 4 + [accounts.SIGNED_OUT], said)
 
 
 if __name__ == "__main__":

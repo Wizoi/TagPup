@@ -1027,7 +1027,7 @@ def change_your_details(path, token, display_name, email, door, password=None, a
             why = EMAIL_BY_THE_ADMIN
         if why is None and asked and not _confirmed(path, found, password, address, door, _ASKED_AGAIN,
                                                     ending=token_hash):
-            why = NOT_YOUR_PASSWORD
+            why = _still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD
         taken = [(("email taken", paths.key(path), found["login"]), TAKEN_LIMIT)]
         if why is None and asked and not _admit(taken):
             why = NOT_YOUR_PASSWORD   # the lock's own: as many taken emails as wrong passwords
@@ -1078,7 +1078,7 @@ def change_your_password(path, token, current, new, door, address=None):
     def work(found, token_hash):
         why = password_refusal(new, found["login"])
         if why is None and not _confirmed(path, found, current, address, door, _ASKED_AGAIN, ending=token_hash):
-            why = NOT_YOUR_PASSWORD
+            why = _still_signed_in(path, token_hash) or NOT_YOUR_PASSWORD
         if why:
             result = Result(attempted=1)
             result.refuse(why)
@@ -1459,8 +1459,10 @@ def _locks_kept(path):
     age by the wall clock, never longer than the lock (a clock gone back). Two servers at once agree: each reads the
     events the other wrote before it started. A pair whose login nobody has is not read back (the login typed is kept
     nowhere), so a pair read back is held by a decoy (_read_back): a password asked at it is checked against a decoy and
-    fails, counted, as the unknown login's is checked and counted afresh, and the next lock of either refuses it before
-    the hash: a login nobody has does the same work after a restart. Kept in memory alone and forgotten at a restart, by
+    fails, counted, as the unknown login's is checked and counted afresh. At the limit either is refused before the
+    hash: a login nobody has does the same work after a restart. The pair read back keeps the end it was read back with,
+    no new lock, event or alert: a person retrying their own password is not held longer (the unknown login's fresh
+    lock runs on past that end). Kept in memory alone and forgotten at a restart, by
     design: the ceiling (a minute of this process's own count: a server starting counts afresh), a login's
     NEW_ADDRESS_LIMIT (a budget, not a lock: a restart, which an install alone makes, hands a flood at most one more
     budget a login, while every pair and address lock is read back; its failures in the file could be told from a known
@@ -1583,9 +1585,11 @@ def _counted(key, limit, now):
     failures leave by its window alone)."""
     _seen(key, now).append(now)
     if limit.lock and len(_failures[key]) >= limit.failures:
-        _locked_until[key] = now + limit.lock
-        _read_back.discard(key)   # locked by this process: refused before the hash
         _failures[key].clear()
+        if key in _read_back:
+            _read_back.discard(key)   # no new lock: refused before the hash, until the end it was read back with
+            return False
+        _locked_until[key] = now + limit.lock
         return True
     return False
 
