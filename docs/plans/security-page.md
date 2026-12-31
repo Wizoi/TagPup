@@ -55,7 +55,7 @@ A `Limit` (failures, window, lock) is one value shown as one sentence, never thr
 | Reading at use time | every reader calls `security_settings.value(name)` when it acts; the file re-read when its mtime or size changed (the ceilings pattern, `resources.ceilings_read`) | Integration | new |
 | A lowered cap reaching what is open | at use, never by an UPDATE: `accounts.session` takes a session's end as the least of its stored end, last seen + its lifetime and opened + the cap, each by today's values (`_expiry`, `_text`); an invite of the INVITE purpose is good until the lesser of its stored end and created + today's INVITE_LIFETIME. A PHONE_LINK row is never shortened or lengthened by this | Integration | new |
 | The admin's read | `GET /api/activity/security` in `tagpup/web/activity_routes.py`, ADMIN in `auth.NEEDS` (the public door's capped session refused), `Cache-Control: no-store`; the reply says `may_edit` | Integration | new |
-| The admin's write | `POST /api/activity/security/set` in activity_routes; its own `security.THIS_PC_ONLY` entry placed before `/api/activity` (the first-prefix rule, as `/api/alerts`), kept out of SIGNED_IN_MAY, and a NEEDS row (owner's answer Q3) | Integration | new |
+| The admin's write | `POST /api/activity/security/set` in activity_routes, gated as the public address's switch is (owner's answer Q3): ADMIN in `auth.NEEDS` (the public door's capped session refused), kept out of SIGNED_IN_MAY; at this PC its own browser's alone and at the private address the admin's (`_may_switch`, one gate for both routes, not a copy), who confirms first when not confirmed in the last 10 minutes (`accounts.unconfirmed`, 409 `confirm`); no THIS_PC_ONLY entry | Integration | new |
 | The page | `web/workbench/admin-security.js` (+ `admin-security.css`), a fourth card in `PAGES` of `web/workbench/admin.js` with a `security` part in `home_status.overview`; rows from `settingRow` (settings-rows.js), as settings-here.js | Integration | new |
 | Values a page states | the reply it already fetches: the invite and phone-link replies carry `expires_at` (accounts_routes.py:97, account_routes.py:113); the share sheet's choices and preselected default from the share reply (SP3a); a page or reply reached unsigned states no number (help.html, privacy.html, add-phone.html reworded) | Integration | existing replies |
 
@@ -118,6 +118,11 @@ every `Limit`, MIN_PASSWORD, COST, DOOR_SIDE, PICTURE_SECONDS, KNOWN_KEPT, and e
   PER_DAY 10 to 40 [20] (more alerts loosen nothing). Everything else shown only. Recommended: as listed.
 - **Q3, where a value is changed**: this PC's own browser only (as phone alerts are), or also the private door by an
   admin confirmed in the last 10 minutes (as the public-address switch is). Recommended: this PC only.
+
+Owner's answers, 2026-12-31 (AskUserQuestion, verbatim): Q1 "Yes, new file (Recommended)"; Q2 "As listed
+(Recommended)"; Q3 "Also private address"; Q4 "Yes (Recommended)". Q3 is not the recommendation: the write is gated as
+the public-address switch is (the write's row above), and SP4a's scenario tests the private address both confirmed and
+not.
 - **Q4, a lowered cap**: ends open sessions and shortens outstanding invites at their next use (share and drop links
   keep their own end). Recommended: yes.
 
@@ -153,10 +158,10 @@ integration-contracts.md, tests/owners.py (every unit). SP2 and SP3a may run sid
   preselection from the share reply; help.html, privacy.html and add-phone.html reworded to state no number;
   `web/common/durations.js`; the unsigned-pages test; a browser test.
 - **SP4a, the file and the sessions** (after SP3a): `security_settings.py`; `accounts.change_security_value`; `POST
-  /api/activity/security/set` with its THIS_PC_ONLY entry; the event; the change alert outside the budget; SHORT_,
+  /api/activity/security/set` gated as the public address's switch (Q3); the event; the change alert outside the budget; SHORT_,
   LONG_ and MOST_SESSION and INVITE_LIFETIME editable, their constants deleted, the check at use; the catalogue's
   `editable`, `ignored` and `may_edit`; a scenario: change, refused out of bounds or at another door, read by the next
-  request, a hand-edited file ignored entry by entry, a lowered cap ends an open session at its next request, a phone
+  request, at the private address asked to confirm then taken, a hand-edited file ignored entry by entry, a lowered cap ends an open session at its next request, a phone
   link unchanged.
 - **SP4b, the links and the alarms** (after SP4a): the link default, SHARER_DAYS, the drop's longest, MOST_FULL,
   MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable, constants deleted, readers switched, the cross-value
