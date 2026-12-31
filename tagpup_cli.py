@@ -1359,7 +1359,7 @@ def _say_rehearsal(result):
 @click.option("--since", default=None,
               help="With --by: a date (2026-12-30) or a date and time (2026-12-30 14:05), by this PC's clock.")
 @click.option("--apply", "apply_", is_flag=True,
-              help="Write the undo. Without it, only rehearses it (with --by, lists what it would undo).")
+              help="Write the undo. Without it, only rehearses it (with --by, lists what it would undo and put back).")
 @click.pass_context
 def undo(ctx, change_id, login, since, apply_):
     """Undo change CHANGE_ID of the library's journal (`history` lists them): only where
@@ -1389,7 +1389,9 @@ def undo(ctx, change_id, login, since, apply_):
 def _undo_by(library, login, since, apply_):
     """`undo --by LOGIN --since TIME`: tagpup.services.journal.undo_by, this PC acting: each change by id, newest first,
     with what became of it, then "Undid N, refused M" read back from the journal; a dry run's list unless `apply_`.
-    Exit status 1 when it is refused, or refused any change."""
+    Then each change the login undid since then, whenever made, with what became of it (put back, a new change of this
+    PC's), and its counts. Exit status 1 when it is refused, refused any change, or leaves any change the login undid not
+    put back (a dry run with one to put back included)."""
     try:
         start = library_journal.moment(since)
     except ValueError as e:
@@ -1400,7 +1402,7 @@ def _undo_by(library, login, since, apply_):
         console.print("Refused: %s" % result.refused, markup=False, soft_wrap=True)
         raise SystemExit(1)
     found = result.details
-    if not found["changes"]:
+    if not found["changes"] and not found["undid"]:
         console.print("No change by %s since %s in %s." % (found["login"], start, library.name), markup=False,
                       soft_wrap=True)
         return
@@ -1408,13 +1410,30 @@ def _undo_by(library, login, since, apply_):
         console.print("%d  %s  made %s  %s%s" % (entry["id"], entry["operation"], entry["created"], entry["status"],
                                                  ": " + entry["why"] if entry["why"] else ""),
                       markup=False, soft_wrap=True)
+    for entry in found["undid"]:
+        console.print("%d  %s  made %s  undone by them %s  %s%s" % (
+            entry["id"], entry["operation"], entry["created"], entry["undone"], entry["status"],
+            ": " + entry["why"] if entry["why"] else ""), markup=False, soft_wrap=True)
+    left = found["refused_put_back"] + found["would_put_back"]
     if not apply_:
-        console.print("Would undo %d, refuse %d (%d undone before). Nothing changed. --apply undoes them, newest first,"
-                      " reading each photo file as it goes." % (found["would_undo"], found["refused"],
-                                                                found["undone_before"]))
+        if found["changes"]:
+            console.print("Would undo %d, refuse %d (%d undone before). Nothing changed. --apply undoes them, newest"
+                          " first, reading each photo file as it goes." % (found["would_undo"], found["refused"],
+                                                                           found["undone_before"]))
+        if found["undid"]:
+            console.print("Undone by them since then: would put back %d, refuse %d (%d put back before). Nothing"
+                          " changed. --apply puts them back, newest undo first." % (found["would_put_back"], found["refused_put_back"],
+                                                              found["put_back_before"]))
+        if left:
+            raise SystemExit(1)
         return
-    console.print("Undid %d, refused %d (%d undone before)." % (found["undone"], found["refused"], found["undone_before"]))
-    if found["refused"]:
+    if found["changes"]:
+        console.print("Undid %d, refused %d (%d undone before)." % (found["undone"], found["refused"],
+                                                                     found["undone_before"]))
+    if found["undid"]:
+        console.print("Put back %d, refused %d (%d put back before)." % (found["put_back"], found["refused_put_back"],
+                                                                         found["put_back_before"]))
+    if found["refused"] or left:
         raise SystemExit(1)
 
 

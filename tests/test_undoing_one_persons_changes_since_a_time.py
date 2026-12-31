@@ -19,6 +19,12 @@ of its keyword fields. The login is read as sign-in reads it (case-folded): one 
 person's changes, one no account has and no change was made by is refused. A change of the library's roots the admin
 made is undone by the same call, the call's own run not being in its way. A time pasted with its zone, as the accounts
 file spells an instant, is read on this PC's clock.
+
+The session may undo instead (owner, 2026-12-31: "Record + redo (Recommended)"; migration 43): it takes back three of the
+contributor's changes made months before, from History, after the time; the admin then edits one of those photos. The
+same call lists the three as undone by them and says so with a non-zero exit; with --apply it puts back two, each a new
+change of this PC's, refuses the third and names it (the photo moved on since: never written over), and the same call
+again puts back nothing twice. History says who undid each.
 """
 import datetime
 import os
@@ -171,6 +177,61 @@ class AContributorsSessionUndone(RemoteDoor):
         status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
         self.assertIn("Undid 0, refused 1 (%d undone before)." % (len(theirs) - 1), said, "nothing undone twice")
         self.assertEqual((files, tags, face), self.held())
+
+    def test_a_sessions_undos_of_older_changes_are_put_back_but_where_the_photo_moved_on(self):
+        months_ago = "2026-06-01 10:00:00"
+        with mock.patch("tagpup.store.file_journal._now", return_value=months_ago):
+            older = [self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg"]),
+                     self.bulk(self.tern, "tags", [TRIP], ["pier_2.jpg"]),
+                     self.bulk(self.tern, "people", [PERSON], ["pier_3.jpg"])]
+        made = self.held()
+        for change in older:
+            reply = self.tern.post("/library/api/history/%d/undo" % change, base_url=REMOTE, headers=SIGNED,
+                                   json={"apply": True})
+            self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual(self.before, self.held(), "the session took the three back")
+        reply = self.warden.post("/library/api/photos/write", base_url=REMOTE, headers=SIGNED, json={
+            "op": "tags", "changes": {self.path("pier_2.jpg"): {"id": self.photos["pier_2.jpg"], "add": ["Harbour"]}}})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual([("tern",)] * 3, self.rows(
+            "SELECT undone_by FROM changes WHERE id IN (?, ?, ?)", older), "each undo names who undid it")
+        moved_on = self.held()
+
+        status, said = self.cli("--by", "tern", "--since", self.since)
+        self.assertEqual(1, status, "a change undone by them is left: " + said)
+        for change, operation in zip(older, ("bulk tags", "bulk tags", "bulk people")):
+            self.assertIn("%d  %s  made %s  undone by them %s" % (change, operation, months_ago, self.since), said)
+        self.assertIn("would put back 2, refuse 1 (0 put back before)", said)
+        self.assertIn("%d  bulk tags  made %s  undone by them" % (older[1], months_ago), said)
+        self.assertIn("refused: Nothing can be put back: photo %d: no longer holds what the undo left"
+                      % self.photos["pier_2.jpg"], said, "the photo the admin changed since is named, by id")
+        self.assertNotIn("Would undo", said, "no change of theirs since then to undo: not said")
+        self.assertEqual(moved_on, self.held(), "a dry run writes nothing")
+
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(1, status, "one is refused: " + said)
+        self.assertIn("Put back 2, refused 1 (0 put back before).", said)
+        files, tags, face = self.held()
+        for name in ("pier_1.jpg", "pier_3.jpg"):
+            self.assertEqual(made[0][name], files[name], "%s's file holds what the contributor's change gave it" % name)
+            self.assertEqual(made[1][name], tags[name], "%s's row follows its file" % name)
+        self.assertIn("Harbour", tags["pier_2.jpg"], "the admin's edit stays")
+        self.assertIn(TRIP, tags["pier_2.jpg"], "the contributor's change under it is not put back over it")
+        puts = self.rows("SELECT json_extract(summary, '$.put_back'), actor, status FROM changes"
+                         " WHERE json_extract(summary, '$.put_back') IS NOT NULL ORDER BY id")
+        self.assertEqual([(older[2], None, "applied"), (older[0], None, "applied")], puts,
+                         "newest undo first, each a change of this PC's, which can be undone in turn")
+        run = job_runs.runs(self.library, journal_service.UNDO_BY, 1)[0]
+        self.assertEqual(journal_service.UNDID % (0, 0) + journal_service.PUT_BACK_NOTE % (2, 1), run.note)
+
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertIn("Put back 0, refused 1 (2 put back before).", said, "nothing put back twice")
+        self.assertEqual((files, tags, face), self.held())
+
+        reply = self.warden.get("/library/api/history", base_url=REMOTE)
+        listed = {change["id"]: change for change in reply.get_json()["changes"]}
+        self.assertEqual(["Tern Holloway"] * 3, [listed[change]["undone_by"] for change in older],
+                         "History says who undid each")
 
     def test_stopped_part_way_the_same_call_again_undoes_the_rest_and_nothing_twice(self):
         theirs, under = self.session()

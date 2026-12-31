@@ -99,7 +99,7 @@ from tagpup.files import field_values, images, in_place, lock_owners, names, sha
 from tagpup.services import baking, batches, clip_makings, face_batch, rotation
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
-from tagpup.store import db, derived, file_journal, journal as store_journal, photos, schema, write_audit
+from tagpup.store import db, derived, face_batches, file_journal, journal as store_journal, photos, schema, write_audit
 
 logger = logging.getLogger(__name__)
 
@@ -2169,6 +2169,71 @@ def undo(library, change_id, fields, check, apply=False):
         _undone_keywords_named(library, change_id)
         _faces_follow(library, change_id, answer, undone=True)
     return answer
+
+
+#: Why an undone change of photo files is not put back by undo --by: a rename (Smart Rename), whose names are not fields,
+#: and a bulk assignment of faces, whose faces are rows beside its files (face_batch).
+RENAMES_NOT_PUT_BACK = "it renamed photo files: name them again with Smart Rename, not undo --by"
+FACES_NOT_PUT_BACK = "it named or unnamed faces with its files: do it again on the Faces page, not undo --by"
+#: Why one file of an undone change is not put back: it holds something else than its undo left.
+CHANGED_SINCE_UNDO = "no longer holds what the undo left"
+
+
+def put_back(library, change_id, fields, apply=False):
+    """Put back undone change `change_id`'s photo files (undo --by, tagpup.services.journal.put_back): each file its undo put
+    back, read now, written again with what the change gave it, as a NEW change of the same operation made by whoever runs
+    it, its summary naming the change it puts back (store.journal.PUT_BACK), through write_fields: its row follows, and it
+    is undone in turn as any change of its kind. A file holding anything else than what the undo left (a later edit, the
+    file changed elsewhere) is left as it is and named in the Result's errors, never written over; refused whole when
+    none is left to put back, and for a rename or a bulk assignment of faces (RENAMES_NOT_PUT_BACK, FACES_NOT_PUT_BACK). A
+    dry run unless `apply`: the files read, none written. details["put_back_as"] the new change's id."""
+    result = Result(details={"dry_run": not apply, "change": change_id, "files": True})
+    change = file_journal.change(library.path, change_id)
+    rows = [row for row in file_journal.files_of(library.path, change_id) if row.state == "undone"]
+    conn = db.connect(db.readonly_uri(library.path), uri=True)
+    try:
+        faced = face_batches.photos_of(conn, change_id)
+    finally:
+        conn.close()
+    if any(row.is_rename for row in rows):
+        return Result.refusing(RENAMES_NOT_PUT_BACK)
+    if faced:
+        return Result.refusing(FACES_NOT_PUT_BACK)
+    if change is None or not rows:
+        return Result.refusing("none of its photo files was put back by its undo: nothing to put back")
+    if fields is None:
+        return Result.refusing("putting back change %d rewrites photo files, and needs ExifTool" % change_id)
+    wanted = sorted({name for row in rows for name in row.after})
+    held = fields.read([row.path for row in rows], wanted)
+    ready = []
+    for row in rows:
+        now = held.get(paths.key(row.path))
+        if now is None or isinstance(now, Exception):
+            result.fail(row.named(), "could not be read: %s" % now)
+        elif not core_fields.reads_same(now, row.before):
+            result.fail(row.named(), CHANGED_SINCE_UNDO)
+        else:
+            ready.append(row)
+    result.attempted = len(rows)
+    if not ready:
+        result.refuse("Nothing can be put back: %s" % "; ".join("%s: %s" % each for each in result.errors))
+        return result
+    if not apply:
+        return result
+    by_key = {paths.key(row.path): row for row in ready}
+
+    def plan_one(path, now):
+        row = by_key[paths.key(path)]
+        return Plan(after=row.after) if core_fields.reads_same(now, row.before) else skip(CHANGED_SINCE_UNDO)
+
+    written = write_fields(library, change.operation, fields, [row.path for row in ready], wanted, plan_one,
+                           summary={store_journal.PUT_BACK: change_id})
+    result.changed = written.changed
+    result.errors += written.errors
+    result.details["put_back_as"] = written.details.get("change")
+    if written.refused:
+        result.refuse(written.refused)
+    return result
 
 
 def _undone_keywords_named(library, change_id):

@@ -673,6 +673,15 @@ PART_LEFT = "%d of its photo file(s) left as they were: %s"
 #: and in a dry run one it would undo.
 UNDONE, UNDONE_BEFORE, REFUSED, WOULD_UNDO = "undone", "undone before", "refused", "would undo"
 
+#: What undo_by says of each change the login undid since the time (migration 43): put back by this run, put back before
+#: it (an earlier run), refused, and in a dry run one it would put back; and of a change the login made since the time
+#: and undid, which it leaves undone: undo --by wants it undone.
+PUT_BACK, PUT_BACK_BEFORE, WOULD_PUT_BACK = "put back", "put back before", "would put back"
+UNDONE_BY_THEM = "undone by them"
+
+#: Added to UNDID when the run had changes to put back: how many it put back and refused.
+PUT_BACK_NOTE = "; put back %d, refused %d"
+
 #: A refusal that undoing the newer change it names does not lift: a later write of the photo's file, which counts
 #: undone or not (tagpup.store.journal._files_since).
 _STAYS = _pattern(re.sub(r"%\((\w+)\)([sd])", r"%\2", journal.FILE_WRITTEN_SINCE))
@@ -687,6 +696,31 @@ def moment(text):
     if found.tzinfo is not None:
         found = found.astimezone().replace(tzinfo=None)
     return found.strftime(dates.RECORDED)
+
+
+def put_back(library, change_id, apply=False, fields=None):
+    """Put back undone change `change_id` (undo --by, owner 2026-12-31: "Record + redo"): a NEW change of the same
+    operation, made by whoever runs it, its summary naming the change it puts back (store.journal.PUT_BACK), so that it is
+    undone in turn by its kind's own check. Its rows given again what the change gave them (store.journal.put_back_edits,
+    applied as any change: refused, nothing written, where a row moved on since the undo, named); its photo files written
+    again (file_changes.put_back: a file changed since is left as it is and named). A dry run unless `apply`. A Result."""
+    if file_changes.writes_files(library, change_id):
+        return file_changes.put_back(library, change_id, fields, apply=apply)
+    result = Result(details={"dry_run": not apply, "change": change_id})
+    try:
+        operation, edits = journal.put_back_edits(library.path, change_id)
+        if not apply:
+            rehearsal = journal.rehearse(library.path, operation, edits)
+            result.attempted = rehearsal.rows
+            if rehearsal.refused:
+                result.refuse(rehearsal.refused)
+            return result
+        applied = journal.apply(library.path, operation, edits, summary={journal.PUT_BACK: change_id})
+    except journal.Refusal as e:
+        return Result.refusing(str(e))
+    result.attempted = result.changed = applied.rows
+    result.details["put_back_as"] = applied.change_id
+    return result
 
 
 def undo_by(library, login, since, apply=False, fields=None, busy=None):
@@ -708,6 +742,14 @@ def undo_by(library, login, since, apply=False, fields=None, busy=None):
     it, and the same call again resumes: it reads the person's changes again and tries only those not undone, so none
     is undone twice.
 
+    Beside them, every change `login` undid from `since` on, whenever made (_undid_since: migration 43), newest undo first,
+    but one they made since then (it stays undone, said UNDONE_BY_THEM): a stolen session's undos. Each is put back
+    (put_back, a new change of whoever runs this) after the undos, refused and named where a row or a photo file moved
+    on since; one put back already by a change that stands is PUT_BACK_BEFORE, so the same call again after a stop puts
+    back the rest and nothing twice. details["undid"] says each, {id, operation, created, undone, status, why}, status
+    one of PUT_BACK, PUT_BACK_BEFORE, REFUSED or WOULD_PUT_BACK, and ["put_back"], ["put_back_before"],
+    ["would_put_back"] and ["refused_put_back"] how many.
+
     What it says is read back from the journal after the last undo, never what was attempted: details["changes"], newest
     first, {id, operation, created, status, why}, status one of UNDONE, UNDONE_BEFORE, REFUSED (why: the undo's
     refusal, or what it raised) or WOULD_UNDO; details["undone"], ["refused"], ["undone_before"] and ["would_undo"] how
@@ -717,11 +759,12 @@ def undo_by(library, login, since, apply=False, fields=None, busy=None):
         return Result.refusing(ADMINS_TO_UNDO_BY)
     login = accounts.login_as_kept(login)
     listed = _made_since(library, login, since)
-    if not listed and not _anyone(library, login):
+    undid = _undid_since(library, login, since, {entry["id"] for entry in listed})
+    if not listed and not undid and not _anyone(library, login):
         return Result.refusing(NO_SUCH_LOGIN % (login, library.name))
     result = Result(details={"dry_run": not apply, "login": login})
     if not apply:
-        return _counted(result, _would_undo(library, listed, busy))
+        return _counted(result, _would_undo(library, listed, busy, login), _would_put_back(library, undid, fields))
     with job_runs.run(library, UNDO_BY, library.name, stopped=UNDO_BY_STOPPED) as run:
         if not run:
             return Result.refusing(UNDO_BY_RUNNING if run.why == "running" else UNDO_BY_NOT_BEGUN % run.why)
@@ -740,9 +783,76 @@ def undo_by(library, login, since, apply=False, fields=None, busy=None):
                 whys[entry["id"]] = done.refused
             elif done.errors:
                 whys[entry["id"]] = PART_LEFT % (len(done.errors), "; ".join("%s: %s" % each for each in done.errors))
-        _counted(result, _read_back(library, listed, whys))
-        run.ends(result=result, note=UNDID % (result.details["undone"], result.details["refused"]))
+        before = journal.put_back_by(library.path, [entry["id"] for entry in undid])
+        lefts = {}
+        for entry in undid:
+            if entry["id"] in before:
+                continue
+            try:
+                done = put_back(library, entry["id"], apply=True, fields=fields)
+            except Exception as e:
+                logger.error("Putting back change %d of %s, among a person's undos, stopped: %s", entry["id"],
+                             library.name, e, exc_info=True)
+                lefts[entry["id"]] = "%s: %s" % (type(e).__name__, e)
+                continue
+            if done.refused:
+                lefts[entry["id"]] = done.refused
+            elif done.errors:
+                lefts[entry["id"]] = PART_LEFT % (len(done.errors), "; ".join("%s: %s" % each for each in done.errors))
+        _counted(result, _read_back(library, listed, whys, login), _put_back_read(library, undid, lefts, before))
+        note = UNDID % (result.details["undone"], result.details["refused"])
+        if undid:
+            note += PUT_BACK_NOTE % (result.details["put_back"], result.details["refused_put_back"])
+        run.ends(result=result, note=note)
     return result
+
+
+def _undid_since(library, login, since, made):
+    """Every change `login` undid in `library` from the recorded time `since` on and that is undone still, whenever it was
+    made, but those among `made` (ids: theirs since then, which stay undone), newest undo first: entries of
+    tagpup.store.journal.history (`undid`), read READ_AT_ONCE at a time."""
+    entries, before = [], None
+    while True:
+        batch = journal.history(library.path, limit=READ_AT_ONCE, before=before, undid=(login, since))
+        entries += batch
+        if len(batch) < READ_AT_ONCE:
+            break
+        before = batch[-1]["id"]
+    return sorted((entry for entry in entries if entry["id"] not in made),
+                  key=lambda entry: (entry["undone"], entry["id"]), reverse=True)
+
+
+def _put_said(entry, status, why=None):
+    return {**_said(entry, status, why), "undone": entry["undone"]}
+
+
+def _would_put_back(library, undid, fields):
+    """undo_by's dry run of the changes it would put back, `undid` (newest undo first): each put back already
+    (PUT_BACK_BEFORE), else what put_back's dry run says of it as the library holds now, nothing written."""
+    before = journal.put_back_by(library.path, [entry["id"] for entry in undid])
+    said = []
+    for entry in undid:
+        if entry["id"] in before:
+            said.append(_put_said(entry, PUT_BACK_BEFORE))
+            continue
+        found = put_back(library, entry["id"], fields=fields)
+        why = found.refused or (PART_LEFT % (len(found.errors), "; ".join("%s: %s" % each for each in found.errors))
+                                if found.errors else None)
+        said.append(_put_said(entry, REFUSED if found.refused else WOULD_PUT_BACK, why))
+    return said
+
+
+def _put_back_read(library, undid, lefts, before):
+    """undo_by's report of `undid` read from the journal again now: PUT_BACK by this run (a change that stands puts it
+    back), PUT_BACK_BEFORE it (`before`, read before the run), else REFUSED with `lefts`' reason (by id)."""
+    now = journal.put_back_by(library.path, [entry["id"] for entry in undid])
+    said = []
+    for entry in undid:
+        if entry["id"] in before:
+            said.append(_put_said(entry, PUT_BACK_BEFORE))
+        else:
+            said.append(_put_said(entry, PUT_BACK if entry["id"] in now else REFUSED, lefts.get(entry["id"])))
+    return said
 
 
 def _made_since(library, login, since):
@@ -766,12 +876,18 @@ def _anyone(library, login):
     return accounts.is_there(held) and bool(_names(held, {login}))
 
 
+def _before(entry, login):
+    """What undo_by says of a change of `login`'s undone before it ran: UNDONE_BEFORE, saying UNDONE_BY_THEM when they
+    undid it themselves."""
+    return _said(entry, UNDONE_BEFORE, UNDONE_BY_THEM if entry.get("undone_by") == login else None)
+
+
 def _said(entry, status, why=None):
     return {"id": entry["id"], "operation": entry["operation"], "created": entry["created"], "status": status,
             "why": why}
 
 
-def _would_undo(library, listed, busy=None):
+def _would_undo(library, listed, busy=None, login=None):
     """undo_by's dry run of `listed` (newest first): each undone already, or what the undo's account says of it once the
     newer ones it would undo are (_holding), on one read-only connection: why_not, then for a change of the library's
     roots roots_location.not_now (`busy()` the caller's process), asked once, as _why_not asks them of each undo."""
@@ -780,7 +896,7 @@ def _would_undo(library, listed, busy=None):
     try:
         for entry in listed:
             if entry["status"] == "undone":
-                said.append(_said(entry, UNDONE_BEFORE))
+                said.append(_before(entry, login))
                 continue
             why = why_not(conn, entry["id"])
             if why is None and entry["operation"].startswith(ROOTS):
@@ -811,7 +927,7 @@ def _holding(why, change_id, ahead):
     return "; ".join(held) or None
 
 
-def _read_back(library, listed, whys):
+def _read_back(library, listed, whys, login=None):
     """undo_by's report of `listed` (newest first, as read before the run), each change's status read from the journal
     again now: UNDONE by this run, UNDONE_BEFORE it, else REFUSED with `whys`' reason (by id)."""
     if not listed:
@@ -821,7 +937,7 @@ def _read_back(library, listed, whys):
     said = []
     for entry in listed:
         if entry["status"] == "undone":
-            said.append(_said(entry, UNDONE_BEFORE))
+            said.append(_before(entry, login))
         elif now.get(entry["id"]) == "undone":
             said.append(_said(entry, UNDONE, whys.get(entry["id"])))
         else:
@@ -829,14 +945,17 @@ def _read_back(library, listed, whys):
     return said
 
 
-def _counted(result, said):
-    """`result` holding `said` (undo_by's changes) and its counts."""
+def _counted(result, said, put=()):
+    """`result` holding `said` (undo_by's changes) and `put` (the changes it puts back), and their counts."""
     statuses = [entry["status"] for entry in said]
+    puts = [entry["status"] for entry in put]
     result.details.update(changes=said, undone=statuses.count(UNDONE), refused=statuses.count(REFUSED),
-                          undone_before=statuses.count(UNDONE_BEFORE), would_undo=statuses.count(WOULD_UNDO))
-    result.attempted = len(said) - statuses.count(UNDONE_BEFORE)
-    result.changed = statuses.count(UNDONE)
-    for entry in said:
+                          undone_before=statuses.count(UNDONE_BEFORE), would_undo=statuses.count(WOULD_UNDO),
+                          undid=list(put), put_back=puts.count(PUT_BACK), put_back_before=puts.count(PUT_BACK_BEFORE),
+                          would_put_back=puts.count(WOULD_PUT_BACK), refused_put_back=puts.count(REFUSED))
+    result.attempted = len(said) - statuses.count(UNDONE_BEFORE) + len(puts) - puts.count(PUT_BACK_BEFORE)
+    result.changed = statuses.count(UNDONE) + puts.count(PUT_BACK)
+    for entry in list(said) + list(put):
         if entry["status"] == REFUSED:
             result.skip("change %d" % entry["id"], entry["why"])
     return result

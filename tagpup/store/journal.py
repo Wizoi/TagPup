@@ -1579,7 +1579,7 @@ def _shown(value):
 
 
 def history(db_path, limit=20, change_id=None, values=False, before=None, groups=(), actors=False, by=None,
-            operations=None, since=None, until=None, among=None):
+            operations=None, since=None, until=None, among=None, undid=None):
     """The library's changes, newest first (or change `change_id` alone): id, operation,
     status, schema version, when made, applied and undone, its summary, how many rows
     of each table it inserted, updated and deleted, and how many photo files it planned
@@ -1597,12 +1597,17 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
 
     History's filters (tagpup.services.journal.lines): `operations`, only changes made as one of these; `since` and
     `until`, only those made from and before these recorded times (tagpup.core.dates.recorded); `among`, only the
-    changes of these ids (a folder's, changes_under: read once a request, not once a batch)."""
+    changes of these ids (a folder's, changes_under: read once a request, not once a batch); `undid`, (login, time), only
+    the changes undone still that login undid from that recorded time on, whenever made (undo --by: migration 43), each
+    with its `actor` and `undone_by`."""
     conn = db.connect(db.readonly_uri(db_path), uri=True)
     try:
         internal, params = file_journal.not_internal("operation")
         query = ("SELECT id, operation, status, schema_version, created, applied, undone, summary%s FROM changes"
-                 " WHERE " % (", actor, undone_by" if actors or by is not None else ", NULL, NULL") + internal)
+                 " WHERE " % (", actor, undone_by" if actors or by is not None or undid is not None else ", NULL, NULL")
+                 + internal)
+        if undid is not None:
+            query, params = query + " AND status = 'undone' AND undone_by = ? AND undone >= ?", params + tuple(undid)
         if by is not None:
             query, params = query + " AND actor = ?", params + (by,)
         if operations is not None:
@@ -1625,12 +1630,12 @@ def history(db_path, limit=20, change_id=None, values=False, before=None, groups
             query, params = query + " ORDER BY id DESC LIMIT ?", params + (max(0, limit),)
         found = conn.execute(query + (" ORDER BY id DESC" if groups else ""), params).fetchall()
         entries = []
-        for cid, operation, status, version, created, applied, undone, summary, made_by, undid in found:
+        for cid, operation, status, version, created, applied, undone, summary, made_by, undone_by in found:
             entries.append({"id": cid, "operation": operation, "status": status, "schema_version": version,
                             "created": created, "applied": applied, "undone": undone,
                             "summary": json.loads(summary) if summary else {}, "rows": {}, "files": {}})
-            if actors or by is not None:
-                entries[-1].update(actor=made_by, undone_by=undid)
+            if actors or by is not None or undid is not None:
+                entries[-1].update(actor=made_by, undone_by=undone_by)
         by_id = {entry["id"]: entry for entry in entries}
         ids = list(by_id)
         for cid, states in file_journal.counts(conn, ids).items():
@@ -1693,6 +1698,55 @@ def changes_under(db_path, folders):
     try:
         under, params = _under_folder(conn, folders)
         return sorted(row[0] for row in conn.execute(under, params))
+    finally:
+        conn.close()
+
+
+#: The key of a change's summary naming the undone change it puts back (put_back_edits, and the photo files'
+#: tagpup.services.file_changes.put_back): the change put back again, by a run of undo --by (migration 43).
+PUT_BACK = "put_back"
+
+#: Why an undone change's rows are not put back: a kind whose way back is its own (OWN_UNDO), and a change that added or
+#: deleted rows (an id handed out once is never handed out again for another row: put back by hand).
+OWN_NOT_PUT_BACK = "a change of the library's roots is not put back by undo --by: set the roots again from Folders"
+ROWS_NOT_PUT_BACK = "it added or deleted rows (%s): put back by hand, not by undo --by"
+
+
+def put_back_edits(db_path, change_id):
+    """(operation, [Edit]) of putting back change `change_id`, undone: each row it updated given again the values the change
+    gave it, held to the values the change found there (but for the derived columns and a face's cache: DERIVED_COLUMNS,
+    cache_columns), so that apply refuses a row moved on since its undo, named. Refusal for a kind whose way back is its
+    own (OWN_NOT_PUT_BACK) and for a change that added or deleted a row (ROWS_NOT_PUT_BACK)."""
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        if _own(conn, change_id) is not None:
+            raise Refusal([OWN_NOT_PUT_BACK])
+        operation = described(conn, change_id)[0]
+        recorded = _load(conn, change_id)
+    finally:
+        conn.close()
+    added = sorted({change.table for change in recorded if change.action != "update"})
+    if added:
+        raise Refusal([ROWS_NOT_PUT_BACK % ", ".join(added)])
+    edits = []
+    for change in recorded:
+        loose = set(DERIVED_COLUMNS.get(change.table, ())) | set(cache_columns(change.table, change.old))
+        edits.append(update(change.table, change.key, {k: v for k, v in change.old.items() if k not in loose},
+                            change.new, change.kind))
+    return operation, edits
+
+
+def put_back_by(db_path, change_ids):
+    """{undone change id: the id of the change that put it back} of `change_ids`, for each put back by a change that stands
+    (not undone: one undone in turn is put back again by the next undo --by). A scan of `changes`, no BLOB."""
+    if not change_ids:
+        return {}
+    conn = db.connect(db.readonly_uri(db_path), uri=True)
+    try:
+        return {put: cid for cid, put in conn.execute(
+            "SELECT id, json_extract(summary, '$.%s') FROM changes WHERE status != 'undone'"
+            " AND json_extract(summary, '$.%s') IN (SELECT value FROM json_each(?))" % (PUT_BACK, PUT_BACK),
+            (json.dumps(list(change_ids)),))}
     finally:
         conn.close()
 
