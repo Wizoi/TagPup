@@ -39,8 +39,9 @@ per file. dpkg's per-item states, and its recovery at start, are the model here:
    is left to it (`changes.owner`).
 4. **Undo**, by the same states: a file that no longer holds what the change left is
    refused, named, and never overwritten; the rest are written back to what they held,
-   their rows following. A rehearsal reads every file and says which would be refused,
-   writing nothing.
+   their rows following, every copy of each value (_patch_puts_back): an older change of the
+   same file then finds it holding what that change left, and is undone in turn. A rehearsal
+   reads every file and says which would be refused, writing nothing.
 
 A rename is a file operation too (Smart Rename): its before and after are the file's
 path, and the file is known by its size, modified time and file id, which renaming does
@@ -1154,7 +1155,7 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
     file_journal.writing(library.path, row.id, stamp)
     row.patched = False
     _reached("file writing")
-    saving = _saving(library, row)
+    saving = _saving(library, row) if finished != "undone" or _patch_puts_back(fields, row, origin, target) else None
     failed = _written(fields, row, target, saving, minting)
     if in_place.scratch_in_the_way(failed):
         left = removed_scratch(row.path, stamp, interrupted)
@@ -1198,6 +1199,19 @@ def _carry(fields, library, row, origin, target, finished, on_failure, wrote=Non
         wrote[row.id] = (row, stat)
     _reached("file recorded")
     return finished, None
+
+
+def _patch_puts_back(fields, row, origin, target):
+    """Does the patch of an undo of `row`, from `origin` (what the change left) to `target` (what the file held before
+    it), leave the file holding `target` whole? Not where a copy outside XMP that the patch leaves as it was
+    (Fields.left_as_they_were, fields.XMP_ONLY) holds what the change wrote: a change that took off a photo's last
+    keyword wrote every copy, and a patch of its undo would put back XMP's alone, IPTC's Keywords and XPKeywords left
+    empty. Then an older change of the same file (the people taken off before the tags) found it not holding what it
+    left and was refused for good. Its undo is the library's rewrite instead (_carry, no `saving`), which writes every
+    copy (DECISIONS 2026-11-03: a rewrite refreshes every copy), as the change's own write was; an undo whose change
+    left those copies as they were stays a patch."""
+    left = fields.left_as_they_were(target, row.path)
+    return core_fields.reads_same(core_fields.as_patched(origin, target, left), target)
 
 
 def _written(fields, row, target, saving=None, minting=False):

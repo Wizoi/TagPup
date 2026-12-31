@@ -10,10 +10,15 @@ way or after it ended, undoes nothing twice; a second run while one is under way
 this PC is refused. Each test in a home of its own, the contributor's changes made through the routes their pages post
 to at the remote door, the undo through the CLI as the owner types it; the names are fictional.
 
-No photo carries two of the contributor's keyword changes: a keyword save patches XMP alone and leaves IPTC's copy as it
-was (tagpup.core.fields.XMP_ONLY), so the undo of the newer of two such changes on one photo leaves IPTC's copy as the
-newer change left it, and the older one's undo then finds the file no longer holding what it left and refuses it (the
-per-change undo's, the same from History; reported as a finding of its own, not this unit's to change).
+The session strips the people from a set of photos and then the tags of the same ones, so three photos carry two of the
+contributor's keyword changes. A keyword save patches XMP alone and leaves IPTC's copy and XPKeywords as they were
+(tagpup.core.fields.XMP_ONLY) while XMP holds a keyword, and writes every copy when it takes off the last: the undo of
+the newer change puts back every copy the file held before it (tagpup.services.file_changes), or the older change's
+undo finds the file not holding what that change left and refuses it, and every file reads back as before in all four
+of its keyword fields. The login is read as sign-in reads it (case-folded): one typed as History shows it finds the
+person's changes, one no account has and no change was made by is refused. A change of the library's roots the admin
+made is undone by the same call, the call's own run not being in its way. A time pasted with its zone, as the accounts
+file spells an instant, is read on this PC's clock.
 """
 import datetime
 import os
@@ -30,9 +35,11 @@ from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from click.testing import CliRunner  # noqa: E402
 
+from tagpup import config  # noqa: E402
 from tagpup.core import actor, paths  # noqa: E402
 from tagpup.files import field_values  # noqa: E402
 from tagpup.services import accounts, job_runs, tagging  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
@@ -102,10 +109,12 @@ class AContributorsSessionUndone(RemoteDoor):
         return self.newest()
 
     def session(self):
-        """The contributor's session: a few bulk edits and the face's name taken off, then the admin's later edit of one
-        of the photos. Their change ids, the contributor's newest first, and the one the admin's edit follows."""
-        theirs = [self.bulk(self.tern, "tags", [TRIP], ["lake.jpg", "pier_1.jpg", "pier_2.jpg", "pier_3.jpg"]),
-                  self.bulk(self.tern, "people", [PERSON], ["pier_6.jpg", "pier_7.jpg", "pier_8.jpg"])]
+        """The contributor's session: the person taken off a set of photos, then the trip off the same ones and one more
+        (pier_1..3 carry both changes), the face's name taken off, then the admin's later edit of one of the photos.
+        Their change ids, the contributor's newest first, and the one the admin's edit follows."""
+        theirs = [self.bulk(self.tern, "people", [PERSON], ["pier_1.jpg", "pier_2.jpg", "pier_3.jpg", "pier_6.jpg",
+                                                            "pier_7.jpg", "pier_8.jpg"]),
+                  self.bulk(self.tern, "tags", [TRIP], ["lake.jpg", "pier_1.jpg", "pier_2.jpg", "pier_3.jpg"])]
         reply = self.tern.post("/library/api/faces/unmatch-bulk", base_url=REMOTE, headers=SIGNED,
                                json={"face_ids": [self.face]})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
@@ -128,8 +137,11 @@ class AContributorsSessionUndone(RemoteDoor):
         theirs, under = self.session()
         stripped = self.held()
         self.assertNotEqual(self.before, stripped)
+        for name in ("pier_1.jpg", "pier_2.jpg", "pier_3.jpg"):
+            self.assertEqual({field: [] for field in self.before[0][name]}, stripped[0][name],
+                             "%s holds no keyword in any copy: the people, then the tags, taken off" % name)
 
-        status, said = self.cli("--by", "tern", "--since", self.since)
+        status, said = self.cli("--by", "Tern", "--since", self.since)
         self.assertEqual(0, status, said)
         self.assertIn("Would undo %d, refuse 1 (0 undone before). Nothing changed." % (len(theirs) - 1), said)
         self.assertIn("%d  bulk tags  made" % under, said)
@@ -224,13 +236,40 @@ class AContributorsSessionUndone(RemoteDoor):
         self.assertEqual(journal_service.ADMINS_TO_UNDO_BY, refused.refused)
         self.assertEqual(stripped, self.held())
 
+    def test_a_change_of_the_librarys_roots_the_admin_made_is_undone_by_the_same_call(self):
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path)
+        with actor.acting(actor.Actor("warden", admin=True)):
+            made = roots_service.set_root(self.library, "pictures", self.home.root, machine, apply=True)
+        self.assertIsNone(made.refused, made.refused)
+        rooted = self.newest()
+        self.assertEqual([("warden",)], self.rows("SELECT actor FROM changes WHERE id = ?", (rooted,)))
+        status, said = self.cli("--by", "warden", "--since", self.since)
+        self.assertEqual(0, status, said)
+        self.assertIn("Would undo 1, refuse 0 (0 undone before).", said)
+        status, said = self.cli("--by", "warden", "--since", self.since, "--apply")
+        self.assertEqual(0, status, said)
+        self.assertIn("Undid 1, refused 0 (0 undone before).", said)
+        self.assertEqual([("undone",)], self.rows("SELECT status FROM changes WHERE id = ?", (rooted,)))
+
     def test_a_person_with_no_change_since_then_is_told_so_and_a_time_that_is_none_is_refused(self):
         status, said = self.cli("--by", "tern", "--since", self.since)
         self.assertEqual((0, True), (status, "No change by tern since %s 00:00:00" % self.since in said), said)
+        status, said = self.cli("--by", " Tern", "--since", self.since)
+        self.assertEqual((0, True), (status, "No change by tern since %s 00:00:00" % self.since in said), said)
+        status, said = self.cli("--by", "nobody-at-all", "--since", self.since)
+        self.assertEqual((1, True), (status, journal_service.NO_SUCH_LOGIN % ("nobody-at-all", "library") in said),
+                         said)
         status, said = self.cli("--by", "tern", "--since", "yesterday")
         self.assertEqual(2, status, said)
         status, said = self.cli("--by", "tern")
         self.assertEqual(2, status, said)
+
+    def test_a_time_pasted_with_its_zone_is_read_on_this_pcs_clock(self):
+        instant = datetime.datetime(2026, 12, 30, 14, 5, tzinfo=datetime.timezone.utc)
+        local = instant.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        self.assertEqual(local, journal_service.moment("2026-12-30T14:05Z"))
+        self.assertEqual(local, journal_service.moment("2026-12-30T02:05-12:00"))
+        self.assertEqual("2026-12-30 14:05:00", journal_service.moment("2026-12-30 14:05"), "a time without a zone is this PC's")
 
 
 if __name__ == "__main__":
