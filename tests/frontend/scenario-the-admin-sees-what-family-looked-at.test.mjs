@@ -77,7 +77,7 @@ describe("every library", () => {
     assert.deepEqual(cells(document, 0), [["Sheds", "cedar-yard", "4"], ["Coast", LIBRARY, "1"]]);
     assert.deepEqual(cells(document, 1), [["Wren Holloway (wren)", "4", "2026-03-30"], ["plover, no longer in the accounts", "0", "Never"]]);
     assert.deepEqual([...document.querySelectorAll(".usage-sent tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent)),
-      [["Today", "3", "41", "950 bytes"], ["Last 30 days", "12", "380", "4.2 MB"]], "what was sent, above the lists");
+      [["Today (UTC)", "3", "41", "950 bytes"], ["Last 30 days", "12", "380", "4.2 MB"]], "what was sent, above the lists");
     assert.equal(document.querySelector(".usage-folder").getAttribute("href"),
       `/cedar-yard/?view=folder&value=${encodeURIComponent("E:\\Yard\\Sheds")}&recursive=0`);
   });
