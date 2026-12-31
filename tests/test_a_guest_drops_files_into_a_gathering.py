@@ -187,10 +187,20 @@ class AGuestDrops(RemoteDoor):
         upload = self.begin(token, guest, name, data, headers, client)
         offset, told = 0, None
         while offset < len(data):
-            status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK], headers, client)
+            status, told = self.chunk_on(token, upload, offset, data, headers, client)
             self.assertEqual(200, status, told)
             offset = told["offset"]
         return told
+
+    def chunk_on(self, token, upload, offset, data, headers=PHONE, client=None):
+        """The part of `data` at `offset` sent as the page sends it (web/share/drop.js): a Behind (409) with an offset,
+        as a chunk meets while the fetch job's take-in looks at its upload (take_in_whole takes each upload of the
+        gathering in turn), goes on from the offset given. (status, told) of the first other answer."""
+        while True:
+            status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK], headers, client)
+            if status != 409 or not isinstance(told.get("offset"), int):
+                return status, told
+            offset = told["offset"]
 
     def taken_in(self):
         """The fetch job's pass over the files made whole, ended: each takes in on its thread, never the request's."""
@@ -220,7 +230,7 @@ class AGuestDrops(RemoteDoor):
         """Every chunk of `data` but its last, sent; the offset of the last."""
         offset = 0
         while offset + SMALL_CHUNK < len(data):
-            status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
+            status, told = self.chunk_on(token, upload, offset, data)
             self.assertEqual(200, status, told)
             offset = told["offset"]
         return offset
@@ -762,10 +772,10 @@ class AGuestDrops(RemoteDoor):
                       "zip.mp4", "one byte.jpg"}
         for name, data in refused.items():
             upload = self.begin(token, guest, name, data)
-            status, told = self.chunk(token, upload, 0, data[:SMALL_CHUNK])
+            status, told = self.chunk_on(token, upload, 0, data)
             offset = told.get("offset", 0) if status == 200 else None
             while status == 200 and offset < len(data):
-                status, told = self.chunk(token, upload, offset, data[offset:offset + SMALL_CHUNK])
+                status, told = self.chunk_on(token, upload, offset, data)
                 offset = told.get("offset")
             self.assertEqual((400, drop.NOT_TAKEN) if name in first_look else (200, None), (status, told.get("error")),
                              name)
