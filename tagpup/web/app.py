@@ -398,7 +398,7 @@ def _count_what_is_served(response):
     who = auth.person()
     if who is not None and (who.is_admin or who.capped):
         return response
-    taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who)
+    taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who, response)
     if taken is not None:
         library, home = state.current(), tagpup_config.data_dir()
         if isinstance(response.response, bytes_served.Counted):

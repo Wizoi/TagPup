@@ -13,6 +13,8 @@ import re
 import sys
 import unittest
 
+from flask import Response
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 
@@ -77,7 +79,8 @@ class EveryRouteThatServesBytes(unittest.TestCase):
 
     def test_each_zip_counted_sends_its_bytes_through_counted(self):
         rules = self.rules()
-        zips = [rule for rule, (_whose, what) in bytes_served.SERVED.items() if what({}, {"n": 0})[0] == usage.ZIP]
+        answer = bytes_served.sent(Response(b""), True)   # a photo's answer says what it sent
+        zips = [rule for rule, (_whose, what) in bytes_served.SERVED.items() if what({}, {"n": 0}, answer)[0] == usage.ZIP]
         self.assertEqual(["/api/albums/download", "/s/<token>/download"], sorted(zips))
         self.assertEqual([], [rule for rule in zips if not any("Counted(" in each for each in _sources(rules[rule]))])
 

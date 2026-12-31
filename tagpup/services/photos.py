@@ -526,9 +526,11 @@ def decoding(door, person, making=None, wait=None):
 
 
 def page_copy(photo_path, max_size=None, upright=True):
-    """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
+    """(bytes, content type, whole) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
-    `upright`. A copy that cannot be made falls back to the file.
+    `upright`. A copy that cannot be made falls back to the file. `whole` is what was sent, said here alone: True for the
+    file itself (its fallback too) and for a copy that kept every pixel (`max_size` at or past its long side), False for a
+    copy made smaller (what tagpup.web.bytes_served counts a download or a view; never the request's size).
 
     Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
     or one there that cannot be read, is Unavailable, try again (shares.reachable_stamp), never NotFound.
@@ -539,11 +541,12 @@ def page_copy(photo_path, max_size=None, upright=True):
         raise NotFound(NO_FILE)
     if max_size:
         try:
-            return images.smaller_copy(photo_path, max_size, upright), "image/jpeg"
+            copy = images.smaller_copy(photo_path, max_size, upright)
+            return copy, "image/jpeg", copy.every_pixel
         except Exception as e:
             logger.warning("Could not make a smaller copy of %s: %s", photo_path, e)
     with open(photo_path, "rb") as f:
-        return f.read(), images.content_type(photo_path)
+        return f.read(), images.content_type(photo_path), True
 
 
 #: The most bytes one answer to a range of a video sends (tagpup.web.responses.ranged): a browser playing a video asks

@@ -397,8 +397,15 @@ def content_type(photo_path):
     return PHOTO_TYPES.get(extension) or VIDEO_TYPES.get(extension, "application/octet-stream")
 
 
+class Copy(bytes):
+    """The JPEG smaller_copy made, and `every_pixel`: True when nothing was made smaller (`max_size` at or past the photo's
+    long side), so the copy is the photo whole, re-encoded. Bytes to every caller; what was sent whole is page_copy's
+    (tagpup.services.photos) to say."""
+    every_pixel = False
+
+
 def smaller_copy(photo_path, max_size, upright):
-    """A JPEG of the photo no larger than `max_size` on a side.
+    """A JPEG of the photo no larger than `max_size` on a side (a Copy: whether it kept every pixel).
 
     `upright` turns it by its Orientation first, as a person sees it. The Faces page draws
     face boxes over its photos, in the stored pixels' coordinates, and asks for them as
@@ -419,7 +426,9 @@ def smaller_copy(photo_path, max_size, upright):
         if img.mode != "RGB":
             img = img.convert("RGB")
         img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-        return _jpeg(img, 85)
+        copy = Copy(_jpeg(img, 85))
+        copy.every_pixel = scale >= 1.0
+        return copy
 
 
 #: The longest side of the picture a public link answers, in pixels (docs/plans/public-share-links.md; as a shared

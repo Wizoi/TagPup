@@ -40,22 +40,23 @@ class APhotoForAPage(unittest.TestCase):
         Image.new("RGB", (60, 30), (200, 40, 40)).save(self.photo, exif=exif)
 
     def test_the_file_itself_without_a_size(self):
-        content, content_type = photos.page_copy(self.photo)
+        content, content_type, whole = photos.page_copy(self.photo)
         with open(self.photo, "rb") as f:
             self.assertEqual(content, f.read())
-        self.assertEqual(content_type, "image/jpeg")
+        self.assertEqual((content_type, whole), ("image/jpeg", True))
 
     def test_a_copy_turned_upright_as_a_person_sees_it(self):
-        content, content_type = photos.page_copy(self.photo, 1000, upright=True)
-        self.assertEqual((size_of(content), content_type), ((30, 60), "image/jpeg"))
+        content, content_type, whole = photos.page_copy(self.photo, 1000, upright=True)
+        self.assertEqual((size_of(content), content_type, whole), ((30, 60), "image/jpeg", True),
+                         "every pixel kept: the photo whole, re-encoded")
 
     def test_a_copy_as_stored_for_boxes_drawn_in_the_stored_pixels(self):
-        content, _ = photos.page_copy(self.photo, 1000, upright=False)
+        content, _, _ = photos.page_copy(self.photo, 1000, upright=False)
         self.assertEqual(size_of(content), (60, 30))
 
     def test_a_copy_no_larger_than_asked(self):
-        content, _ = photos.page_copy(self.photo, 20, upright=True)
-        self.assertEqual(size_of(content), (10, 20))
+        content, _, whole = photos.page_copy(self.photo, 20, upright=True)
+        self.assertEqual((size_of(content), whole), ((10, 20), False))
 
     def test_a_large_photo_is_read_at_the_size_its_copy_needs_and_turned_as_shown(self):
         # Home's stage asks a 1,600 px copy of photos up to 27 MP: decoded from every pixel it took twice as long (#4105).
@@ -74,7 +75,7 @@ class APhotoForAPage(unittest.TestCase):
             return load(img)
 
         with mock.patch.object(JpegImagePlugin.JpegImageFile, "load", decode):
-            content, _ = photos.page_copy(scan, 600, upright=True)
+            content, _, _ = photos.page_copy(scan, 600, upright=True)
         self.assertLess(max(decoded[0]), 2 * 600, "decoded at a quarter, not from every pixel")
         with Image.open(io.BytesIO(content)) as copy:
             self.assertEqual(copy.size, (400, 600))
@@ -89,7 +90,7 @@ class APhotoForAPage(unittest.TestCase):
 
     def test_a_copy_that_cannot_be_made_falls_back_to_the_file(self):
         broken = self.lib.photo("broken.jpg", b"not a picture")
-        self.assertEqual(photos.page_copy(broken, 100), (b"not a picture", "image/jpeg"))
+        self.assertEqual(photos.page_copy(broken, 100), (b"not a picture", "image/jpeg", True), "the file itself: whole")
 
     def test_a_file_that_is_not_a_photo_is_refused(self):
         secret = self.lib.photo("secret.txt", b"private")

@@ -3,10 +3,12 @@ after_request hook of tagpup.web.app reads to count what a person, or a public l
 (tagpup.services.usage.served), and the routes that serve bytes uncounted, each with why (APART).
 
 SERVED is {url rule: (whose, what)}: `whose` is PERSON (the person signed in at a remote door) or LINK (a public link,
-by its token's hash: no lookup, nothing of the link kept); `what(args, view_args)` is (kind, thing): kind usage.FULL (the
-file whole), usage.VIEW (a smaller copy, a thumbnail, a crop) or usage.ZIP (an album's ZIP, its bytes alone), thing what
-is distinct (("photo", id), ("face", id), a link's ("item", n), the ZIP's album), or None when the request names none by
-id (a path, which only this PC's own browser may ask). A ZIP is streamed, its length not known when it is answered: its
+by its token's hash: no lookup, nothing of the link kept); `what(args, view_args, response)` is (kind, thing): kind
+usage.FULL (the file whole, or every pixel of it), usage.VIEW (a copy made smaller, a thumbnail, a crop) or usage.ZIP (an
+album's ZIP, its bytes alone), thing what is distinct (("photo", id), ("face", id), a link's ("item", n), the ZIP's
+album), or None when the request names none by id (a path, which only this PC's own browser may ask). Where only the
+sender knows the kind (/api/photo-file: tagpup.services.photos.page_copy sent the file itself, every pixel, or a copy
+made smaller), the answer says it (`sent`), never the request's text: a size is the asker's to choose. A ZIP is streamed, its length not known when it is answered: its
 route sends it as a Counted, whose bytes are told when it ends (docs/plans/door-hardening.md, DV8).
 
 The guard tests/test_every_route_that_serves_bytes_is_counted_or_says_why.py fails a route that serves bytes and is in
@@ -29,31 +31,37 @@ def _photo_named(args):
     return None if found is None else ("photo", found)
 
 
-def _photo_file(args, _view_args):
-    """The file whole when no size is asked (none, 0 or not a number: what tagpup.web.responses.photo sends whole)."""
-    whole = not _number(args.get("size"))
-    return (usage.FULL if whole else usage.VIEW), _photo_named(args)
+def sent(response, whole):
+    """`response`, saying whether it sends a photo whole (`whole`: what tagpup.services.photos.page_copy answered), for
+    `taken`."""
+    response.sent_whole = whole
+    return response
 
 
-def _album(args, _view_args):
+def _photo_file(args, _view_args, response):
+    """FULL when the answer says the photo was sent whole (`sent`, tagpup.web.responses.photo), else VIEW."""
+    return (usage.FULL if response.sent_whole else usage.VIEW), _photo_named(args)
+
+
+def _album(args, _view_args, _response):
     found = _number(args.get("id"))
     return usage.ZIP, None if found is None else ("album", found)
 
 
-def _face(args, _view_args):
+def _face(args, _view_args, _response):
     found = _number(args.get("id"))
     return usage.VIEW, None if found is None else ("face", found)
 
 
 SERVED = {
     "/api/photo-file": (PERSON, _photo_file),
-    "/api/photo-thumb": (PERSON, lambda args, _view_args: (usage.VIEW, _photo_named(args))),
+    "/api/photo-thumb": (PERSON, lambda args, _view_args, _response: (usage.VIEW, _photo_named(args))),
     "/api/face-crop": (PERSON, _face),
-    "/api/video-file": (PERSON, lambda args, _view_args: (usage.FULL, _photo_named(args))),
-    "/s/<token>/i/<int:n>": (LINK, lambda _args, view_args: (usage.FULL, ("item", view_args["n"]))),
-    "/s/<token>/t/<int:n>": (LINK, lambda _args, view_args: (usage.VIEW, ("item", view_args["n"]))),
+    "/api/video-file": (PERSON, lambda args, _view_args, _response: (usage.FULL, _photo_named(args))),
+    "/s/<token>/i/<int:n>": (LINK, lambda _args, view_args, _response: (usage.FULL, ("item", view_args["n"]))),
+    "/s/<token>/t/<int:n>": (LINK, lambda _args, view_args, _response: (usage.VIEW, ("item", view_args["n"]))),
     "/api/albums/download": (PERSON, _album),
-    "/s/<token>/download": (LINK, lambda _args, _view_args: (usage.ZIP, ("album", None))),
+    "/s/<token>/download": (LINK, lambda _args, _view_args, _response: (usage.ZIP, ("album", None))),
 }
 
 #: The routes that serve bytes and are not counted, and why.
@@ -99,15 +107,15 @@ class Counted:
                 told(self.sent)
 
 
-def taken(rule, args, view_args, person):
-    """(who, kind, thing) of a request of `rule` answered with bytes, or None when it is not counted: a rule not in
-    SERVED, one naming nothing by id, or a person's route asked with `person` None (this PC's door). `who` is
+def taken(rule, args, view_args, person, response):
+    """(who, kind, thing) of a request of `rule` answered with bytes (`response`), or None when it is not counted: a rule
+    not in SERVED, one naming nothing by id, or a person's route asked with `person` None (this PC's door). `who` is
     (PERSON, login) or (LINK, the token's hash)."""
     found = SERVED.get(rule)
     if found is None:
         return None
     whose, what = found
-    kind, thing = what(args, view_args or {})
+    kind, thing = what(args, view_args or {}, response)
     if thing is None:
         return None
     if whose == LINK:

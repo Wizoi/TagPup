@@ -18,6 +18,7 @@ from tagpup.core.result import SignInAgain
 from tagpup.core.result import (
     CHANGED_ON_DISK, CONFIRM, CONFLICT, NOT_APPLIED, REFUSED, SHARE_AWAY, Conflict, NotFound, Refused, Unavailable)
 from tagpup.services import photos as photo_actions
+from tagpup.web import bytes_served
 
 #: Why a file is not served by its path to a request that is not this PC's own browser (#4293); the one sentence is
 #: tagpup.web.security's, which says who that is (own_browser).
@@ -262,7 +263,7 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
                 raise Refused("The photo's id must be a number.") from None
             photo_path = photo_actions.photo_path(library_of(), photo_id, withheld)
         with decoding() if max_size else contextlib.nullcontext():
-            content, content_type = photo_actions.page_copy(photo_path, max_size, upright)
+            content, content_type, whole = photo_actions.page_copy(photo_path, max_size, upright)
     except ANSWERED as why:
         status = _answer(why)[0]
         said = _for_the_door(status, str(why))
@@ -272,4 +273,4 @@ def photo(wanted_id, wanted_path, size, upright, cache_seconds=None, *, library_
     except Exception as e:
         logger.error("Error serving %s: %s", photo_path, e)
         abort(500, description="Error serving file: %s" % e)
-    return image(content, content_type, cache_seconds)
+    return bytes_served.sent(image(content, content_type, cache_seconds), whole)

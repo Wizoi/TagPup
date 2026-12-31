@@ -37,7 +37,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         try:
             for n in range(PHOTOS - 1):
                 path = os.path.join(self.home.root, "shore_%d.jpg" % n)
-                Image.new("RGB", (40, 20)).save(path)
+                Image.new("RGB", (600, 300)).save(path)
                 photo_rows.add_read(conn, path, {})
             conn.commit()
         finally:
@@ -57,13 +57,14 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.addCleanup(telling.stop)
         self.place = usage.file_of(self.library)
 
-    def take_every_original(self, client):
+    def take_every_original(self, client, size=None):
         ids = client.post("/library/api/library/ids", base_url=REMOTE, headers=SIGNED, json={"kind": "all"})
         self.assertEqual(200, ids.status_code, ids.get_data(as_text=True))
         listed = ids.get_json()["ids"]
         self.assertEqual(PHOTOS, len(listed))
         for photo_id in listed:
-            photo = self.get(client, "/library/api/photo-file", query_string={"id": photo_id})
+            asked = {"id": photo_id} if size is None else {"id": photo_id, "size": size}
+            photo = self.get(client, "/library/api/photo-file", query_string=asked)
             self.assertEqual(200, photo.status_code, "nothing is refused")
         return listed
 
@@ -172,15 +173,18 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual([], self.told)
         self.assertIsNone(usage.flush(self.place))
 
-    def test_a_smaller_copy_and_a_thumbnail_are_views_not_downloads(self):
+    def test_a_smaller_copy_is_a_view_not_a_download(self):
         client, _ = self.signed_in()
-        listed = client.post("/library/api/library/ids", base_url=REMOTE, headers=SIGNED,
-                             json={"kind": "all"}).get_json()["ids"]
         with mock.patch.object(usage, "MOST_VIEWS", MOST):
-            for photo_id in listed:
-                self.assertEqual(200, self.get(client, "/library/api/photo-file",
-                                               query_string={"id": photo_id, "size": 300}).status_code)
+            self.take_every_original(client, size=240)   # the 600 px shores made smaller; the 60 px lake is every pixel
         self.assertEqual([(alerts.MANY_VIEWS, MOST + 1)], self.told)
+
+    def test_a_copy_that_keeps_every_pixel_is_a_download(self):
+        """A page's size at or past every photo's long side is each photo whole, re-encoded: counted as the file itself,
+        so a script cannot take every original as a view by asking the largest size the pages show."""
+        client, _ = self.signed_in()
+        self.take_every_original(client, size=3840)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told)
 
 
 class ALinkIsCountedByItsLink(unittest.TestCase):
@@ -193,14 +197,14 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
             self.addCleanup(patched.stop)
 
     def test_two_links_count_apart_and_the_grid_is_a_view(self):
-        first = bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 1}, None)
+        first = bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 1}, None, None)
         self.assertEqual(((usage.LINK, bytes_served.link_tokens.hash_of("aaaa")), usage.FULL, ("item", 1)), first)
-        self.assertEqual(usage.VIEW, bytes_served.taken("/s/<token>/t/<int:n>", {}, {"token": "aaaa", "n": 1}, None)[1])
+        self.assertEqual(usage.VIEW, bytes_served.taken("/s/<token>/t/<int:n>", {}, {"token": "aaaa", "n": 1}, None, None)[1])
         with mock.patch.object(alerts, "tell", return_value=True) as tell:
             usage.served(*first, home=self.home)
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "bbbb", "n": 2}, None), home=self.home)
+            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "bbbb", "n": 2}, None, None), home=self.home)
             self.assertEqual(0, tell.call_count, "one each: two links count apart")
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None), home=self.home)
+            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None, None), home=self.home)
             tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
 
 
