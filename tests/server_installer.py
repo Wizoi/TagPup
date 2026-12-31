@@ -376,11 +376,14 @@ def let_go(lock):
     k.CloseHandle(lock[1].event)
 
 
-def swap_once_read(lock, given, planted, swapped, done):
+def swap_once_read(lock, given, planted, swapped, done, held=None):
     """What an account that may write the folder of a file an administrator gives could do: once another process has
-    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set)."""
+    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set). `held`, if
+    given, is called while that open waits on the oplock: the reader stands still until it returns."""
     while not done.is_set() and kernel32().WaitForSingleObject(lock[1].event, 50) != 0:
         pass
+    if held and not done.is_set():
+        held()
     let_go(lock)
     began = time.monotonic()
     while not done.is_set() and time.monotonic() - began < 5:   # until the reader's open has come

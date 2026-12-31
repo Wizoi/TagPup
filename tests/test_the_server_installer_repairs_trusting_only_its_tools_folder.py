@@ -56,7 +56,6 @@ from server_installer import (  # noqa: E402
     write_bytes,
 )
 import install_app  # noqa: E402
-import waiting  # noqa: E402
 from free_port import free_port  # noqa: E402
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
@@ -170,16 +169,21 @@ class TheInstallRepairs(Installer):
             run = processes.start(self.command("-Release", zip_path, "-Ffmpeg", ffmpeg, "-WinSW", self.winsw,
                                                "-Port", str(free_port())),
                                   stdout=handle, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=self.env, cwd=self.root)
-        threads = [threading.Thread(target=swap_once_read, args=(lock, path, bad, each, done))
-                   for lock, path, bad, each in zip(locks, (ffmpeg, zip_path), (bad_ffmpeg, bad_release), swapped)]
+        rights = {}
+
+        def run_folder():
+            """The run's own folder, read while the installer waits to open ffmpeg's zip in it: made, and still there
+            however long the read takes. Read after, it raced the run's end, which removes it: on GitHub's busy runner a
+            read 30 s long found it gone (run 52894826331)."""
+            for folder in glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*")):
+                rights[folder] = powershell("(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')"
+                                            % folder).stdout.strip()
+        threads = [threading.Thread(target=swap_once_read, args=(lock, path, bad, each, done, held))
+                   for lock, path, bad, each, held in zip(locks, (ffmpeg, zip_path), (bad_ffmpeg, bad_release), swapped,
+                                                          (run_folder, None))]
         try:
             for thread in threads:
                 thread.start()
-            waiting.wait_until(lambda: swapped[0].is_set() or run.poll() is not None, timeout=RUN_SECONDS, interval=0.05,
-                               what="ffmpeg's zip swapped, or the run ended")
-            folders = glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*"))
-            rights = [powershell("(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder).stdout.strip()
-                      for folder in folders]
             run.wait(timeout=RUN_SECONDS)
         finally:
             done.set()
@@ -190,9 +194,10 @@ class TheInstallRepairs(Installer):
         with open(out, encoding="utf-8", errors="replace") as handle:
             said = handle.read()
         self.assertEqual([True, True], [each.is_set() for each in swapped], "each given zip swapped once closed: %s" % said)
-        self.assertEqual(1, len(rights), folders)
-        self.assertRegex(rights[0], r"^D:P(AI)?(\(A;OICI;FA;;;[^)]+\)){2,3}$", "the run's folder: administrators-only")
-        self.assertNotRegex(rights[0], r";(BU|AU|WD)\)", "no one else's")
+        self.assertEqual(1, len(rights), rights)
+        sddl, = rights.values()
+        self.assertRegex(sddl, r"^D:P(AI)?(\(A;OICI;FA;;;[^)]+\)){2,3}$", "the run's folder: administrators-only")
+        self.assertNotRegex(sddl, r";(BU|AU|WD)\)", "no one else's")
         self.assertEqual(0, run.returncode, said)
         self.assertFalse(os.path.exists(planted), "nothing of a swapped zip ran")
         self.assertEqual(self.ffmpeg, self.files(os.path.join(self.tools, "ffmpeg")), "the pinned bytes, the copy's")
