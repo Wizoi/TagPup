@@ -21,6 +21,9 @@ fix wrote, 0 included; owner, 2026-11-08).
 A `data` or `wrong` row naming a module that the commits of two earlier `data`/`wrong` rows closed `fixed: <commit>` changed
 is a third fix for one place, and is refused unless it says "second fix of #n: the single place is <place>; guarded by
 <test>", the test that fails on a second reader or writer (#2924, #3344). Rows of a branch's file closed `fixed` count too.
+A `data` or `wrong` row saying "second fix of #N" when #N's own row is a second fix, or another row already cites #N so, is
+a chain and is refused unless it says "second fix of #N: the single place is `<place>`; guarded by <test>" and "Plan:
+docs/plans/<name>.md", a plan git holds (committed or staged) whose text names `<place>` (#6301).
 A new `low` row says `live: N` (rows it touches, counted read-only) or `user action: ...`; `live: 0` closes it
 `decided: no live instance, not built` in the same call (retro 2026-11-14).
 Nothing is written unless every row parses and every numbered row exists.
@@ -325,6 +328,11 @@ CODE_FILE = re.compile(r"^(?:tagpup|web|scripts|tools|\.claude/hooks)/")
 SINGLE_PLACE = re.compile(r"second fix of #?(\d+|B-\d+): the single place is \S", re.I)
 #: The escape also names the test that fails on a second reader or writer of that place (#3344).
 GUARDED = re.compile(r"guarded by `?[\w./:-]*test[\w./:-]*", re.I)
+#: A second fix of a second fix, or a second "second fix" of one row, is a chain: the escape above let eight rows cite one
+#: (#6047, retro 2026-12-30). Only a plan that names the single place lets the next one in (#6301).
+SECOND_FIX = re.compile(r"second fix of #?(\d+|B-\d+)", re.I)
+PLACE = re.compile(r"the single place is `([^`]+)`", re.I)
+PLAN = re.compile(r"\bPlan: (docs/plans/[\w.-]+\.md)\b")
 
 
 def severe(row):
@@ -392,6 +400,43 @@ def third_fixes(new_rows, existing, files_of, branch_rows=()):
                 continue
             found.append((row.split("|")[1].strip(), path, numbers))
     return found
+
+
+def cited(row):
+    """The rows `row` says it is the second fix of: numbers, or a branch's `B-n`."""
+    return {int(key) if key.isdigit() else key.upper() for key in SECOND_FIX.findall(row)}
+
+
+def chained(new_rows, existing, plan_of, branch_rows=()):
+    """[(new row's number or name, the row it cites, why)] for each `data`/`wrong` new row whose "second fix of #n" is not the
+    first of its chain: #n's own row is a second fix, or another row (of `existing`, of the branch's file, or earlier in
+    `new_rows`) cites #n already. A row whose `Plan:` names a plan holding its single place passes; `plan_of(path)` is that
+    plan's text ("" when git does not hold it)."""
+    known = dict(existing)
+    known.update((match.group(1), row) for row in branch_rows if (match := re.match(r"\| (B-\d+) \|", row)))
+    found = []
+    for at, row in enumerate(new_rows):
+        name = row.split("|")[1].strip()
+        others = [text for key, text in known.items() if key != name] + list(new_rows[:at])
+        place, plan = PLACE.search(row), PLAN.search(row)
+        if not severe(row) or (place and plan and place.group(1) in plan_of(plan.group(1))):
+            continue
+        for key in sorted(cited(row), key=str):
+            label = key if isinstance(key, str) else "#%d" % key
+            if cited(known.get(key, "")):
+                found.append((name, label, "%s is itself a second fix" % label))
+            elif any(key in cited(text) for text in others):
+                found.append((name, label, "another row is already the second fix of %s" % label))
+    return found
+
+
+def git_plans(repo):
+    """plan_of for `chained`: a plan's text as git holds it in `repo` (the index: committed, or staged by a merge)."""
+    def plan_of(path):
+        done = processes.run(["git", "-C", repo, "show", ":" + path], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace")
+        return done.stdout if done.returncode == 0 else ""
+    return plan_of
 
 
 def git_files(repo):
@@ -527,11 +572,20 @@ def _write(path, text, newline="\n"):
         handle.write(text.replace("\n", newline))
 
 
-def _check_rows(parser, rows, findings, archive_dir, watching, repo, branch_rows=()):
-    """Refuse a third fix for one place (`third_fixes`), before anything is written; then the notice of a row that looks
-    like an earlier one."""
-    existing = existing_rows(findings.replace("\r\n", "\n"), watching.replace("\r\n", "\n"),
-                             *load_archives(archive_dir).values())
+def _refuse_chains(parser, rows, existing, repo, branch_rows=()):
+    refused = chained(rows, existing, git_plans(repo), branch_rows)
+    if refused:
+        parser.error("\n".join(
+            "row %s says second fix of %s, and %s: the chain stops until a plan names one owner of the rule. Commit that plan "
+            "and write 'second fix of %s: the single place is `<place>`; guarded by <test>. Plan: docs/plans/<name>.md' in "
+            "the row; the plan's text holds <place>" % (name, label, why, label) for name, label, why in refused))
+
+
+def _check_rows(parser, rows, findings, archives, watching, repo, branch_rows=()):
+    """Refuse a chain of second fixes (`chained`) and a third fix for one place (`third_fixes`), before anything is written;
+    then the notice of a row that looks like an earlier one."""
+    existing = existing_rows(findings.replace("\r\n", "\n"), watching.replace("\r\n", "\n"), *archives.values())
+    _refuse_chains(parser, rows, existing, repo, branch_rows)
     refused = third_fixes(rows, existing, git_files(repo), branch_rows)
     if refused:
         parser.error("\n".join(
@@ -615,8 +669,8 @@ def main(argv=None):
         text = _read(args.branch_file).replace("\r\n", "\n") if os.path.exists(args.branch_file) else ""
         given = []
         if rows:
-            _check_rows(parser, rows, _read(args.findings), args.archive_dir, _watching_text(args.watching_file), args.repo,
-                        text.splitlines())
+            _check_rows(parser, rows, _read(args.findings), load_archives(args.archive_dir),
+                        _watching_text(args.watching_file), args.repo, text.splitlines())
             text, given = add_branch(text, rows)
         for key, status in args.status:
             if unproven_commit(text, key, status):
@@ -663,17 +717,19 @@ def main(argv=None):
         text, watching = moved_row
         watched.append(key)
     if rows:
-        _check_rows(parser, rows, text, args.archive_dir, watching, args.repo)
+        _check_rows(parser, rows, text, archives, watching, args.repo)
         text, given = add(text, rows, floor=floor)
     if args.take:
         taken = _read(args.take).replace("\r\n", "\n")
         branch_rows = [line for line in taken.splitlines() if re.match(r"\| (?:B-\d+|\?) \|", line)]
         # A row whose escape names an earlier row of the branch (`second fix of B-n`) is checked against the branch's
         # rows before it, as --branch-file checked it when it was added; every other row against the file alone.
+        # Chains are judged over the branch's rows together, so two of them citing one row are seen.
+        _refuse_chains(parser, branch_rows, existing_rows(text, watching, *archives.values()), args.repo)
         for at, row in enumerate(branch_rows):
             named = SINGLE_PLACE.search(row)
             before = branch_rows[:at] if named and named.group(1).upper().startswith("B-") else ()
-            _check_rows(parser, [row], text, args.archive_dir, watching, args.repo, before)
+            _check_rows(parser, [row], text, archives, watching, args.repo, before)
         text, mapping = take(text, _read(args.take).replace("\r\n", "\n"), floor=floor)
     if args.archive:
         text, moves, moved = archive(text, archives)

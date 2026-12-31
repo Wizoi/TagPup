@@ -1,6 +1,6 @@
 """tools/add_findings.py numbers `| ? |` rows after the last finding, sets statuses, archives the closed
 rows, keeps a worker's rows in a file of its own until the main session numbers them, and refuses a third fix for one
-place."""
+place and a chain of second fixes."""
 import contextlib
 import datetime
 import io
@@ -86,30 +86,9 @@ def _remove(path):
     shutil.rmtree(path, onerror=writable)
 
 
-class AThirdFixForOnePlace(unittest.TestCase):
-    """The clip that would not save (retro 2026-11-13, #2924): a save refused, fixed in the clip patcher; still refused,
-    fixed there again; a third row about the same place is refused until it says which single place owns the rule. The
-    fixes are real commits of a repository made here, followed by their `fixed: <commit>`."""
-
-    def setUp(self):
-        self.folder = tempfile.mkdtemp()
-        self.addCleanup(_remove, self.folder)
-        self.repo = os.path.join(self.folder, "repo")
-        os.makedirs(self.repo)
-        self.git("init", "-q")
-        first = self.commit("tagpup/files/clip_patch.py", "BOUND = None\n", "tagpup/files/field_values.py", "A = 1\n")
-        second = self.commit("tagpup/files/clip_patch.py", "BOUND = None\nNESTED = True\n")
-        self.findings = os.path.join(self.folder, "findings.md")
-        self.rows = os.path.join(self.folder, "rows.md")
-        self.write(self.findings, (
-            "| # | Found | Finding | Status |\n|---|---|---|---|\n"
-            "| 40 | 2026-11-12 | wrong: Files: a title save on a clip with a large packet is refused (`clip_patch.LIMIT`). "
-            "| fixed: %s (wrote 0 rows) |\n"
-            "| 41 | 2026-11-12 | low: the fixture of #40 is padding-shaped. | fixed: %s |\n"
-            "| 45 | 2026-11-12 | wrong: Files: a save on a clip whose XMP box is nested is refused by `clip_patch._xmp_patch`. "
-            "| fixed: %s; wrote 0 rows |\n" % (first, first, second)))
-        self.base = ["--findings", self.findings, "--archive-dir", os.path.join(self.folder, "history"),
-                     "--watching-file", os.path.join(self.folder, "watching.md"), "--repo", self.repo]
+class ARepository:
+    """What a scenario over a repository does: commit, and add rows to its ledger. `self.repo`, `self.rows` and
+    `self.base` are the test's."""
 
     def git(self, *args):
         done = processes.run(["git", "-C", self.repo, "-c", "user.name=Tess Tarrow", "-c", "user.email=tess@example.invalid",
@@ -136,13 +115,43 @@ class AThirdFixForOnePlace(unittest.TestCase):
     def add(self, row, *more):
         """(the exit code, what was said on stderr) of adding `row`."""
         self.write(self.rows, row + "\n")
+        return self.add_nothing(self.rows, *more)
+
+    def add_nothing(self, *more):
+        """(the exit code, what was said on stderr) of a run that adds no row of its own."""
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             try:
-                code, _out = run(self.base + [self.rows, *more])
+                code, _out = run(self.base + list(more))
             except SystemExit as stop:
                 code = stop.code
         return code, err.getvalue()
+
+
+class AThirdFixForOnePlace(ARepository, unittest.TestCase):
+    """The clip that would not save (retro 2026-11-13, #2924): a save refused, fixed in the clip patcher; still refused,
+    fixed there again; a third row about the same place is refused until it says which single place owns the rule. The
+    fixes are real commits of a repository made here, followed by their `fixed: <commit>`."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(_remove, self.folder)
+        self.repo = os.path.join(self.folder, "repo")
+        os.makedirs(self.repo)
+        self.git("init", "-q")
+        first = self.commit("tagpup/files/clip_patch.py", "BOUND = None\n", "tagpup/files/field_values.py", "A = 1\n")
+        second = self.commit("tagpup/files/clip_patch.py", "BOUND = None\nNESTED = True\n")
+        self.findings = os.path.join(self.folder, "findings.md")
+        self.rows = os.path.join(self.folder, "rows.md")
+        self.write(self.findings, (
+            "| # | Found | Finding | Status |\n|---|---|---|---|\n"
+            "| 40 | 2026-11-12 | wrong: Files: a title save on a clip with a large packet is refused (`clip_patch.LIMIT`). "
+            "| fixed: %s (wrote 0 rows) |\n"
+            "| 41 | 2026-11-12 | low: the fixture of #40 is padding-shaped. | fixed: %s |\n"
+            "| 45 | 2026-11-12 | wrong: Files: a save on a clip whose XMP box is nested is refused by `clip_patch._xmp_patch`. "
+            "| fixed: %s; wrote 0 rows |\n" % (first, first, second)))
+        self.base = ["--findings", self.findings, "--archive-dir", os.path.join(self.folder, "history"),
+                     "--watching-file", os.path.join(self.folder, "watching.md"), "--repo", self.repo]
 
     def test_a_third_fix_of_the_clip_patcher_is_refused_and_nothing_is_written(self):
         before = self.read(self.findings)
@@ -210,16 +219,6 @@ class AThirdFixForOnePlace(unittest.TestCase):
         self.assertEqual((0, ""), (code, said), "the merge refused a row --branch-file accepted")
         self.assertIn("second fix of #46: the single place", self.read(self.findings))
 
-    def add_nothing(self, *more):
-        """(the exit code, what was said on stderr) of a run that adds no row of its own."""
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            try:
-                code, _out = run(self.base + list(more))
-            except SystemExit as stop:
-                code = stop.code
-        return code, err.getvalue()
-
     def test_a_low_row_or_a_place_fixed_once_is_added(self):
         code, said = self.add("| ? | 2026-11-13 | low: `clip_patch.packet_of` has no docstring (live: 1). | open |")
         self.assertEqual((0, ""), (code, said))
@@ -233,6 +232,81 @@ class AThirdFixForOnePlace(unittest.TestCase):
                          "`clip_patch.packet_of` |\n")
         code, said = self.add("| ? | 2026-11-13 | wrong: `clip_patch.packet_of` misreads an empty item. | open |")
         self.assertEqual((0, ""), (code, said))
+
+
+class AChainOfSecondFixes(ARepository, unittest.TestCase):
+    """The service that would not stay out of the administrator's reach (retro 2026-12-30, #6301): a row that was the second
+    fix of an earlier one, then eight rows each calling itself the second fix of it, each let through by naming a place."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(_remove, self.folder)
+        self.repo = os.path.join(self.folder, "repo")
+        os.makedirs(self.repo)
+        self.git("init", "-q")
+        self.findings = os.path.join(self.folder, "findings.md")
+        self.rows = os.path.join(self.folder, "rows.md")
+        history = os.path.join(self.folder, "history")
+        head = "| # | Found | Finding | Status |\n|---|---|---|---|\n"
+        self.write(os.path.join(history, "findings_closed_0001-0250.md"), head + (
+            "| 30 | 2026-12-28 | wrong: the unpacker's folder is open to the account. | fixed: abcdef1 |\n"
+            "| 47 | 2026-12-29 | wrong: the step runs a script the account can rewrite. Second fix of #30: the single place "
+            "is `host.put_host`; guarded by tests/test_the_host.py | fixed: abcdef2 |\n"
+            "| 50 | 2026-12-29 | wrong: the installer opens a file the account can redirect. | fixed: abcdef3 |\n"))
+        self.write(self.findings, head)
+        self.base = ["--findings", self.findings, "--archive-dir", history,
+                     "--watching-file", os.path.join(self.folder, "watching.md"), "--repo", self.repo]
+
+    def row(self, of, more="", severity="wrong"):
+        return ("| ? | 2026-12-30 | %s: the elevated run opens a file under the account's folder (second fix of %s: the single "
+                "place is `host.refusal`; guarded by tests/test_the_host.py)%s | open |" % (severity, of, more))
+
+    def test_the_first_second_fix_passes_and_the_next_stops_until_a_committed_plan_names_the_place(self):
+        self.assertEqual((0, ""), self.add(self.row("#50")))
+        before = self.read(self.findings)
+        code, said = self.add(self.row("#50"))
+        self.assertNotEqual(0, code)
+        self.assertIn("another row is already the second fix of #50", said)
+        self.assertIn("Plan: docs/plans/<name>.md", said)
+        for of, why in (("#47", "#47 is itself a second fix"), ("#51", "#51 is itself a second fix")):
+            code, said = self.add(self.row(of))
+            self.assertIn(why, said)
+        code, said = self.add(self.row("#50") + "\n" + self.row("#50"))
+        self.assertNotEqual(0, code)
+        self.assertEqual(before, self.read(self.findings))
+
+        planned = self.row("#47", " Plan: docs/plans/host.md")
+        self.write(os.path.join(self.repo, "docs", "plans", "host.md"), "The one place is `host.refusal`.\n")
+        self.assertNotEqual(0, self.add(planned)[0], "a plan git does not hold is no plan")
+        self.commit("docs/plans/other.md", "Nothing about the place.\n")
+        self.assertNotEqual(0, self.add(planned.replace("host.md", "other.md"))[0], "a plan naming no such place")
+        self.commit("docs/plans/host.md", "The one place is `host.refusal`.\n")
+        self.assertEqual((0, ""), self.add(planned))
+
+        self.assertEqual((0, ""), self.add(self.row("#50", " (live: 1)", severity="low")), "a low row is not judged")
+
+    def test_a_row_of_the_same_branch_cannot_chain(self):
+        branch = os.path.join(self.folder, "pending.md")
+        self.assertEqual((0, ""), self.add(self.row("#50"), "--branch-file", branch))
+        before = self.read(branch)
+        for of, why in (("B-1", "B-1 is itself a second fix"), ("#50", "another row is already the second fix of #50")):
+            code, said = self.add(self.row(of), "--branch-file", branch)
+            self.assertNotEqual(0, code)
+            self.assertIn(why, said)
+        self.assertEqual(before, self.read(branch))
+
+    def test_the_second_of_two_branches_is_refused_when_it_is_taken(self):
+        """Each branch sees only the trunk and its own file; the merge of the second sees both."""
+        one, two = (os.path.join(self.folder, name) for name in ("one.md", "two.md"))
+        for branch in (one, two):
+            self.assertEqual((0, ""), self.add(self.row("#50"), "--branch-file", branch))
+        self.assertEqual((0, ""), self.add_nothing("--take", one))
+        before = self.read(self.findings)
+        code, said = self.add_nothing("--take", two)
+        self.assertNotEqual(0, code)
+        self.assertIn("another row is already the second fix of #50", said)
+        self.assertEqual(before, self.read(self.findings))
+        self.assertTrue(os.path.exists(two))
 
 
 class OpenRows(unittest.TestCase):
