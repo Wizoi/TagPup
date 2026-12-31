@@ -348,7 +348,8 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         args = dict(re.findall(r'^\s*(\w+)\) echo "args=(.*)" ;;$', plan["run"], re.M))
         self.assertEqual({"all": "", "fast": "--fast", "map": "map"}, args, "all is tools/run_tests.py with no tier")
         suite = [step for step in self.steps if step.get("name") == "The suite"][0]
-        self.assertEqual(".venv/Scripts/python.exe -u tools/run_tests.py ${{ steps.plan.outputs.args }}", suite["run"])
+        self.assertEqual(".venv/Scripts/python.exe -u tools/run_tests.py --jobs 4 ${{ steps.plan.outputs.args }}",
+                         suite["run"], "the runner has 4 cores, and MAX_JOBS was measured on 16: this run gates a release")
         released = re.findall(r"display_title == '([^']*)'", workflow("release.yml")["jobs"]["build"]["if"])
         names = {tier: self.tests["run-name"].replace(expression, tier) for tier in args}
         self.assertEqual([names["all"]], released, "a run of every tier releases")

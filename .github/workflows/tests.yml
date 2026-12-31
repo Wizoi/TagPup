@@ -138,9 +138,11 @@ jobs:
           key: tagpup-test-cache-${{ github.run_id }}
           restore-keys: tagpup-test-cache-
 
+      # --jobs 4, the runner's cores: tools/run_tests.py's own default reads only free memory, and its MAX_JOBS was
+      # measured on a 16-core PC. A green run here is what releases.
       - name: The suite
         if: steps.plan.outputs.args != 'map'
-        run: .venv/Scripts/python.exe -u tools/run_tests.py ${{ steps.plan.outputs.args }}
+        run: .venv/Scripts/python.exe -u tools/run_tests.py --jobs 4 ${{ steps.plan.outputs.args }}
 
       - name: The coverage map
         if: steps.plan.outputs.args == 'map'
