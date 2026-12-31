@@ -219,6 +219,34 @@ class AThirdFixForOnePlace(ARepository, unittest.TestCase):
         self.assertEqual((0, ""), (code, said), "the merge refused a row --branch-file accepted")
         self.assertIn("second fix of #46: the single place", self.read(self.findings))
 
+    def test_citing_another_fix_of_the_patcher_does_not_start_the_chain_again(self):
+        """#45 is fixed again by a row that says it is its second fix; the next row about the patcher cites #40, which nothing
+        cites yet, and on another branch a row does the same before the first is fixed."""
+        def said_of(of, more=""):
+            return ("| ? | 2026-11-14 | wrong: `clip_patch.packet_of` still reads the wrong box. second fix of %s: the "
+                    "single place is `clip_patch.packet_of`; guarded by `tests/test_clip_patch.py`.%s | open |" % (of, more))
+
+        one, two = (os.path.join(self.folder, name) for name in ("one.md", "two.md"))
+        self.assertEqual((0, ""), self.add(said_of("#40"), "--branch-file", two))
+        self.assertEqual((0, ""), self.add(said_of("#45")))
+        before = self.read(self.findings)
+        code, said = self.add(said_of("#40"))
+        self.assertNotEqual(0, code, "a sibling's number let the chain go on")
+        self.assertIn("tagpup/files/clip_patch.py, which the fixes of #40, #45 changed", said)
+        self.assertIn("another row is already the second fix of #45", said)
+        code, said = self.add_nothing("--take", two)
+        self.assertNotEqual(0, code, "the merge of the other branch let the chain go on")
+        self.assertIn("another row is already the second fix of #45", said)
+        self.assertEqual(before, self.read(self.findings))
+
+        fix = self.commit("tagpup/files/clip_patch.py", "BOUND = None\nNESTED = True\nBOX = 1\n")
+        self.assertEqual(0, run([*self.base, "--status", "46", "fixed: %s; wrote 0 rows" % fix])[0])
+        code, said = self.add(said_of("#40"))
+        self.assertIn("the chain stops", said, "the fixed second fix is one more fix, not a new start")
+
+        self.commit("docs/plans/clips.md", "The one place is `clip_patch.packet_of`.\n")
+        self.assertEqual((0, ""), self.add(said_of("#40", " Plan: docs/plans/clips.md")))
+
     def test_a_low_row_or_a_place_fixed_once_is_added(self):
         code, said = self.add("| ? | 2026-11-13 | low: `clip_patch.packet_of` has no docstring (live: 1). | open |")
         self.assertEqual((0, ""), (code, said))
