@@ -40,10 +40,10 @@ from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.core.result import Unavailable
 from tagpup.logs import REQUESTS
-from tagpup.services import accounts
-from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, connected_routes, gather_routes, face_routes, faces_page_routes, folder_routes, history_routes,
+from tagpup.services import accounts, usage
+from tagpup.web import (account_routes, accounts_routes, activity_routes, auth, bytes_served, connected_routes, gather_routes, face_routes, faces_page_routes, folder_routes, history_routes,
                         photo_face_routes, libraries, lifecycle as lifecycles, name_faces_routes, responses, roots_gate,
-                        roots_ingress, roots_routes, rules_routes, security, settings_routes, sync_routes, tagpup_routes,
+                        roots_ingress, roots_routes, rules_routes, security, settings_routes, state, sync_routes, tagpup_routes,
                         taxonomy_routes, usage_routes, workbench_routes,
                         album_routes, collections_routes, drop_routes, share_routes)
 
@@ -186,6 +186,7 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.after_request(_never_cache_json)
     app.after_request(_gzip_big_json)
     app.after_request(_log_slow)
+    app.after_request(_count_what_is_served)
     app.teardown_request(_log_failure)
     app.register_error_handler(500, _api_failure)
     app.register_blueprint(libraries.picker)
@@ -381,6 +382,21 @@ def _log_slow(response):
         took = time.perf_counter() - started
         if took >= SLOW_REQUEST_SECONDS:
             requests_log.warning("slow: %s took %.2fs", _as_sent(), took)
+    return response
+
+
+def _count_what_is_served(response):
+    """after_request: a photo's bytes sent at a remote door (tagpup.web.bytes_served, its one table) counted as its
+    person's or its public link's (tagpup.services.usage.served), which may tell the owner's phone and refuses nothing.
+    Only what was sent (200, or a range's 206); never this PC's door, never the admin's, at either remote door."""
+    if response.status_code not in (200, 206) or security.door() == security.LOCAL_DOOR or request.url_rule is None:
+        return response
+    who = auth.person()
+    if who is not None and (who.is_admin or who.capped):
+        return response
+    taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who)
+    if taken is not None:
+        usage.served(*taken, library=state.current())
     return response
 
 

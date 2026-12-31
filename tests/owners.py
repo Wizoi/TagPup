@@ -1076,6 +1076,9 @@ SCENARIOS = {
              "desk's width and a phone's, and Sign out everywhere else and a new password name it again, since neither "
              "ends it. The welcome's passkey and a phone link's are told the same way; an answer posted twice adds one "
              "passkey, told once."),
+    "I104": ("apps", "A script signed in as a relative lists the library's ids and fetches every original: every answer "
+             "is sent, nothing refused, the owner's phone hears of it once that day (again the next day), and Usage "
+             "holds what it took; the admin and this PC are not counted, and a public link is counted by its link."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1294,6 +1297,7 @@ _SCENARIO_FILES = {
     "I113": "test_the_owner_closes_the_public_address_in_a_browser",
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
+    "I104": "test_a_script_that_takes_every_original_is_told_once",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1554,6 +1558,7 @@ _FILES = {
             "test_no_colour_or_corner_outside_the_theme "
             "test_page_module_names test_processes_single_owner test_rules_have_one_owner test_sandbox_has_all_the_code "
             "test_a_route_tells_a_failure_through_responses "
+            "test_every_route_that_serves_bytes_is_counted_or_says_why "
             "test_spec_accuracy test_sync_entry_points "
             "test_tests_have_homes_of_their_own test_the_repository_names_no_real_machine "
             "test_every_file_a_page_links_is_served test_every_rail_destination_is_served test_the_pages_wear_one_theme test_the_test_map "
@@ -1657,6 +1662,7 @@ _SIZES = {
         "test_a_flood_of_refusals_leaves_its_count "
         "test_the_owners_phone_is_told_in_one_plain_sentence test_the_owner_closes_the_public_address test_the_owner_closes_the_public_address_in_a_browser "
         "test_the_owner_hears_the_public_address_went_dark "
+        "test_a_script_that_takes_every_original_is_told_once test_every_route_that_serves_bytes_is_counted_or_says_why "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "
