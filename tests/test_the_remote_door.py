@@ -112,7 +112,8 @@ class AProxyAtTheWrongDoor(RemoteDoor):
         client = self.app(security.LOCAL_DOOR).test_client()
         reply = client.get("/library/api/tags")
         self.assertEqual(200, reply.status_code)
-        self.assertNotIn("Content-Security-Policy", reply.headers)
+        for header, value in auth.HARDENING:   # the browser's rules, as at the remote doors
+            self.assertEqual(value, reply.headers.get(header), header)
         self.assertEqual(404, client.post("/api/signin", json={"login": "wren", "password": PASSWORD}).status_code)
         self.assertEqual(200, client.get("/library/api/photo-file", query_string={"path": self.photo}).status_code)
 
@@ -121,6 +122,41 @@ class AProxyAtTheWrongDoor(RemoteDoor):
             reply = self.app().test_client().get("/library/api/tags", base_url="https://elsewhere.example.org")
         self.assertEqual(403, reply.status_code)
         session.assert_not_called()
+
+
+class TheBrowsersRules(RemoteDoor):
+    """What a browser is told to refuse, spelled here and not read from auth.HARDENING, so a rule taken out of it or
+    widened turns this red: a hostile page framing the library to take the owner's clicks (scenario 11), a script
+    injected into a page run by it (scenario 12)."""
+
+    def policy_of(self, reply):
+        """{directive: [its sources]} of the reply's Content-Security-Policy."""
+        said = reply.headers.get("Content-Security-Policy", "")
+        return {words[0]: words[1:] for words in (part.split() for part in said.split(";")) if words}
+
+    def test_every_door_forbids_a_frame_a_foreign_script_eval_and_a_guessed_type(self):
+        answers = {
+            "this PC's door": self.app(security.LOCAL_DOOR).test_client().get("/library/api/tags"),
+            "the private door, signed in": self.get(self.signed_in()[0], "/library/mobile.html"),
+            "the private door, a stranger": self.get(self.app().test_client(), "/signin"),
+            "the public door, a link no one made": self.get(self.app(public=True).test_client(), "/s/no-such-link"),
+        }
+        for door, reply in answers.items():
+            with self.subTest(door):
+                self.assertEqual("DENY", reply.headers.get("X-Frame-Options"))
+                self.assertEqual("no-referrer", reply.headers.get("Referrer-Policy"))
+                self.assertEqual("nosniff", reply.headers.get("X-Content-Type-Options"))
+                policy = self.policy_of(reply)
+                for directive, sources in (("default-src", ["'self'"]), ("object-src", ["'none'"]),
+                                           ("frame-ancestors", ["'none'"]), ("form-action", ["'self'"]),
+                                           ("base-uri", ["'self'"])):
+                    self.assertEqual(sources, policy.get(directive), directive)
+                self.assertNotIn("script-src", policy, "a page's scripts are default-src's: its own alone")
+                for directive, sources in policy.items():
+                    self.assertNotIn("'unsafe-eval'", sources, directive)
+                    self.assertNotIn("*", sources, directive)
+                    if directive != "style-src":
+                        self.assertNotIn("'unsafe-inline'", sources, directive)
 
 
 class AStranger(RemoteDoor):

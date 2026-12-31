@@ -10,9 +10,15 @@ seen blocked) are listed by the reason they give.
 A loop that sleeps is a wait written by hand: fifteen copies of one (`until`, `wait_for`, `wait_until`), each with its own
 deadline and its own failure, some returning quietly when time ran out. tests/waiting.py holds the one; a loop that
 sleeps anywhere else says on its line, or on its sleep's, why it is not a wait for something (`# wait: ...`).
+
+A browser's wait (`page.wait_for_function`) is given a function (`() => ...`), never an expression: the pages' policy
+(auth.HARDENING, at every door) refuses `eval`, which Playwright evaluates an expression with at each poll, so an
+expression's wait errs unless its condition held at the first check, the busy machine's failure. The whole argument is
+judged (it starts as a function), not whether it holds an arrow somewhere inside.
 """
 import ast
 import os
+import re
 import sys
 import time
 import unittest
@@ -24,6 +30,8 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 #: Seconds from which a fixed sleep needs its reason.
 LONG = 0.5
 REASON = "# wait:"
+#: What a browser's wait starts with when it is a function, as Playwright reads one (`async`, `function`, an arrow).
+FUNCTION = re.compile(r"\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)")
 
 
 def _sleeps(source):
@@ -83,6 +91,33 @@ def _sources():
                 yield name, handle.read()
 
 
+def _text_of(node, names):
+    """The JavaScript a wait's argument holds, a literal, a literal formatted with `%`, or a module's constant; None when
+    it is worked out some other way."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        node = node.left
+    if isinstance(node, ast.Name):
+        node = names.get(node.id)
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def expression_waits(source):
+    """The lines of `source` where a browser's wait is given anything but a function (or JavaScript it cannot read)."""
+    tree = ast.parse(source)
+    names = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign)
+             for target in node.targets if isinstance(target, ast.Name)}
+    found = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "wait_for_function"
+                and node.args):
+            text = _text_of(node.args[0], names)
+            if text is None or not FUNCTION.match(text):
+                found.append(node.lineno)
+    return found
+
+
 def unexplained(source):
     """The lines of `source` that sleep LONG or more, or for a time worked out, with no reason on the line."""
     lines = source.splitlines()
@@ -133,6 +168,29 @@ class NoTestWaitsAFixedTime(unittest.TestCase):
             "    look()",
         ])
         self.assertEqual([2, 4], hand_written_waits(source))
+
+
+class ABrowserWaitsWithAFunction(unittest.TestCase):
+    def test_every_browser_wait_is_given_a_function_the_pages_policy_lets_run(self):
+        bad = ["tests/%s:%d" % (name, number) for name, source in _sources() for number in expression_waits(source)]
+        self.assertEqual([], bad, "a browser's wait given an expression: the page's policy refuses the eval Playwright "
+                                  "polls it with; write it as a function, '() => ...'")
+
+    def test_the_guard_judges_the_whole_argument_not_an_arrow_inside_it(self):
+        source = "\n".join([
+            "SHOWN = '() => document.title'",
+            "page.wait_for_function(\"[...document.images].every((img) => img.complete)\")",
+            "page.wait_for_function(\"document.title\")",
+            "page.wait_for_function('() => document.title')",
+            "page.wait_for_function('id => document.getElementById(id)', arg='x')",
+            "page.wait_for_function('(a, b) => a', arg=1)",
+            "page.wait_for_function(SHOWN)",
+            "page.wait_for_function(\"() => document.querySelectorAll('%s').length\" % WARNING)",
+            "page.wait_for_function('  async () => true')",
+            "page.wait_for_function('function () { return 1; }')",
+            "page.wait_for_function(worked_out())",
+        ])
+        self.assertEqual([2, 3, 11], expression_waits(source))
 
 
 class WaitingUntilSomethingHappens(unittest.TestCase):

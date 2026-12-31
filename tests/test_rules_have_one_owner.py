@@ -75,6 +75,11 @@ RULES = (
     # #5257). gather_duplicates.seen answers it; the fetch, the count and the card carry its answer.
     ("what holds a gathered item is gather_duplicates.seen's", os.path.join("tagpup", "store", "gather_duplicates.py"),
      r"duplicate_of_photo_id\s+IS\s+NOT\s+NULL", ()),
+    # The browser's rules (a page's code its own only, never in a frame, no address sent on, a file read as its type)
+    # were set twice on a public link's answers, by the share's routes and by auth.Hardened, the share's copy winning.
+    # auth.HARDENING holds them and auth.Hardened sends them on every answer at every door.
+    ("the browser's rules are auth.HARDENING, sent by auth.Hardened", os.path.join("tagpup", "web", "auth.py"),
+     r"\bHARDENING\b|[\"'](Content-Security-Policy|X-Frame-Options|Referrer-Policy|X-Content-Type-Options)[\"']", ()),
 )
 
 

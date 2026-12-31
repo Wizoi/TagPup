@@ -87,7 +87,7 @@ class AResourceWarningInABrowser(unittest.TestCase):
             self.look(page, "resource-warnings-overview-" + name)
             if name == "desktop":
                 page.locator(WARNING + " button").first.click()
-                page.wait_for_function("document.querySelectorAll('%s').length === 1" % WARNING.replace("'", "\\'"),
+                page.wait_for_function("() => document.querySelectorAll('%s').length === 1" % WARNING.replace("'", "\\'"),
                                        timeout=SETTLED_MS)
         page = self.opened(OVERVIEW, DESKTOP)
         page.locator(WARNING).first.wait_for(timeout=SETTLED_MS)

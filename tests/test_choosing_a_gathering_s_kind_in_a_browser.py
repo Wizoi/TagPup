@@ -76,7 +76,8 @@ class TheOwnerChoosesAGatheringsKindInABrowser(unittest.TestCase):
         page.route("**/*", self.answer)
         page.goto(LOCAL + "/harbour/?view=gathering" + ("&desktop=1" if phone else ""))
         page.locator(".gather-kind-card").nth(2).wait_for(timeout=SETTLED_MS)
-        page.wait_for_function("[...document.querySelectorAll('.gather-kind-card svg')].every(svg => svg.getBoundingClientRect().width)",
+        page.wait_for_function("() => [...document.querySelectorAll('.gather-kind-card svg')]"
+                               ".every(svg => svg.getBoundingClientRect().width)",
                                timeout=SETTLED_MS)
         page.wait_for_timeout(200)   # the sprite drawn into the icons
         return page
@@ -122,7 +123,7 @@ class TheOwnerChoosesAGatheringsKindInABrowser(unittest.TestCase):
         page.locator(".gather-name-input[aria-label='From']").fill("2026-11-22")
         page.locator(".gather-name-input[aria-label='To']").fill("2026-11-23")
         page.locator("button", has_text="Next: select photos").click()
-        page.wait_for_function("new URLSearchParams(location.search).get('value')", timeout=SETTLED_MS)
+        page.wait_for_function("() => new URLSearchParams(location.search).get('value')", timeout=SETTLED_MS)
         made = self.client.get("/harbour/api/gather", base_url=LOCAL).get_json()["gatherings"]
         self.assertEqual([(None, None)], [(g["folder_name"], g.get("planned")) for g in made], "one gathering, a backfill")
         self.assertEqual(str(made[0]["id"]), page.evaluate("new URLSearchParams(location.search).get('value')"))

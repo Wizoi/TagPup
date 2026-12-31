@@ -159,7 +159,7 @@ class GoingThroughStatussTabs(StatusInABrowser):
                 self.look(page, "status-updating-" + name)
                 self.updating = False
                 head.get_by_role("button", name="Try again").click()
-                page.wait_for_function("!document.getElementById('jobs-status').innerText", timeout=SETTLED_MS)
+                page.wait_for_function("() => !document.getElementById('jobs-status').innerText", timeout=SETTLED_MS)
                 self.on(page, "jobs", viewport)
                 self.assertTrue(page.url.endswith("#jobs"), page.url)
         self.assertEqual([], self.errors)

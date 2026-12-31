@@ -193,7 +193,7 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
         page.route("**/*", self.answer)
         page.goto(LOCAL + "/harbour/?view=gathering&value=%d" % self.gathering + ("&desktop=1" if phone else ""))
         page.locator(".thumbnail-card .gather-info").first.wait_for(timeout=SETTLED_MS)
-        page.wait_for_function("[...document.querySelectorAll('.thumbnail-card img')].every((img) => img.complete)",
+        page.wait_for_function("() => [...document.querySelectorAll('.thumbnail-card img')].every((img) => img.complete)",
                                timeout=SETTLED_MS)
         page.wait_for_timeout(200)   # the frame the grid is laid out again in
         return page
