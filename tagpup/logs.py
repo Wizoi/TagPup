@@ -377,7 +377,7 @@ class Refusals:
         handler = logging.handlers.RotatingFileHandler(os.path.join(folder, run_log(REFUSALS, ())), maxBytes=MAX_BYTES,
                                                        backupCount=KEEP, encoding="utf-8", delay=True)
         handler.setFormatter(logging.Formatter(FORMAT))
-        record = logging.LogRecord(REFUSALS_LOGGER, logging.WARNING if _errors_in(rules) else logging.INFO, __file__, 0,
+        record = logging.LogRecord(REFUSALS_LOGGER, logging.WARNING if _errors_in(rules) else logging.INFO, __name__, 0,
                                    "%s", (refusals_line(minute, rules, addresses),), None)
         record.run_tag = ""
         try:
