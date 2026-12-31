@@ -497,7 +497,8 @@ def _busy(app, environ, start_response):
     with app.app_context():
         reply = app.make_response(responses.of(Unavailable(BUSY)))
     reply.headers["Cache-Control"] = "no-store"
-    return auth.Hardened(auth.Dressed(reply))(environ, start_response)
+    at = accounts.PUBLIC_DOOR if app.config.get("PUBLIC") else security.REMOTE_DOOR
+    return auth.Hardened(auth.Dressed(reply, at))(environ, start_response)
 
 
 def _remote_ports(apps):
