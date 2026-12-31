@@ -1619,15 +1619,16 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         return reshaped(self.made(name, "libx265", 0), ["mvhd", "udta", _keys(*pairs, plain=True), "vide", "soun"],
                         _udta_text("\xa9xyz", HERE) + boxes.box("free", bytes(249)))
 
-    def ipad(self, name):
+    def ipad(self, name, location=None):
         """The iPad's shape: its sound track first, the video track's meta (a lens), udta's (c)mak/(c)swr/(c)day/(c)mod
-        then its Apple keys after udta."""
+        then its Apple keys after udta; `location`, a location in those keys, as a phone's clip holds."""
         lens = _keys(("com.apple.quicktime.camera.identifier", "Back"),
                      ("com.apple.quicktime.camera.lens_model", FICTIONAL_LENS))
         udta = b"".join(_udta_text(kind, text) for kind, text in (("\xa9mak", "Wrenfield"), ("\xa9swr", "17.2"),
                         ("\xa9day", "2019-05-04T10:00:00-0700"), ("\xa9mod", "Wrenfield Tab 9")))
         keys = _keys(("com.apple.quicktime.make", "Wrenfield"), ("com.apple.quicktime.creationdate", "2019-05-04T10:00:00-0700"),
-                     ("com.apple.quicktime.software", "17.2"), ("com.apple.quicktime.model", "Wrenfield Tab 9"))
+                     ("com.apple.quicktime.software", "17.2"), ("com.apple.quicktime.model", "Wrenfield Tab 9"),
+                     *([("com.apple.quicktime.location.ISO6709", location)] if location else []))
         return reshaped(self.made(name, "libx264", 0), ["mvhd", "soun", "vide", "udta", keys],
                         udta + boxes.box("free", bytes(125)), video_meta=lens)
 
@@ -1729,8 +1730,9 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         self.assertEqual(before, self.read_bytes(source), "the original as it was")
 
     #: The camera fields of each clip of the scenario as TagPup reads them (clip_fields.CAMERA_READ) -- a class of
-    #: tests/fixtures/clip_layouts.json by its name, or the iPad's shape, the one holding a lens in its video track's meta
-    #: --, and those its udta's items answer: what its copy loses when it carries none of its boxes, or none of its udta's.
+    #: tests/fixtures/clip_layouts.json by its name, or a shape the census's captures lack: the iPad's (a lens in its video
+    #: track's meta), that with a location in its keys, and the Canon's with its lens in CNTH --, and those its udta's items
+    #: answer: what its copy loses when it carries none of its boxes, or none of its udta's.
     #: A class holding no camera field loses none.
     GPS = ("Composite:GPSLatitude", "Composite:GPSLongitude")
     EXIF = ("EXIF:Make", "EXIF:Model", "EXIF:DateTimeOriginal", "EXIF:CreateDate")
@@ -1749,6 +1751,9 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         "qt, no camera box, moov last": ((), ()),
         "qt, other keys, moov last": ((), ()),
         "an iPad's lens": (("QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel", "QuickTime:CreationDate"), ()),
+        "Apple keys, a lens and a location": (("QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel",
+                                               "QuickTime:CreationDate") + GPS, ()),
+        "a Canon's lens": (("QuickTime:Make", "QuickTime:Model") + clip_fields.CAMERA_EXIF, clip_fields.CAMERA_EXIF),
     }
 
     def of_class(self, number, name, capture):
@@ -1761,9 +1766,9 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         return reshaped(clip, order, udta, video_meta=video_meta)
 
     def test_a_clip_of_each_camera_made_smaller_is_kept_while_its_copy_lacks_a_camera_field_and_replaced_once_it_holds_each(self):
-        """The owner makes clips smaller, one of each of the 12 classes of the libraries' clips (tests/clip_layouts.py)
-        and the iPad's lens: a copy that lost what a box of its original held -- ffmpeg's copy alone, the carry off
-        (#5708), or the carry leaving its udta's items out -- keeps its original as it was, said with the fields it
+        """The owner makes clips smaller, one of each of the 12 classes of the 2026-12-06 census (tests/clip_layouts.py),
+        and of the lens and location records its captures lack (an iPad's, a phone's, a Canon's): a copy that lost what a
+        box of its original held -- ffmpeg's copy alone, the carry off (#5708), or the carry leaving its udta's items out -- keeps its original as it was, said with the fields it
         lost (clip_convert.verified), no temp left; the same clip, nothing lost, is replaced, and TagPup and ExifTool
         read its copy's camera as its original's. A class holding no camera field has nothing to lose: replaced."""
         real = clip_convert.convert
@@ -1773,7 +1778,9 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         made = [(name, lambda number=number, name=name, capture=capture: self.of_class(number, name, capture))
                 for number, (name, capture) in enumerate(sorted(clip_layouts.classes().items()))]
         made.append(("an iPad's lens", lambda: self.ipad("lens.mov")))
-        self.assertEqual(sorted(self.CAMERAS), sorted(name for name, _ in made), "every class of the libraries' clips")
+        made.append(("Apple keys, a lens and a location", lambda: self.ipad("phone.mov", location=HERE)))
+        made.append(("a Canon's lens", lambda: self.canon("eos-quay.mov")))
+        self.assertEqual(sorted(self.CAMERAS), sorted(name for name, _ in made), "every class of the census, and the lenses")
         for name, make in made:
             held, in_udta = self.CAMERAS[name]
             with self.subTest(name):
