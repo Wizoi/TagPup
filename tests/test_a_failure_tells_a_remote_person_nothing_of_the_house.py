@@ -16,7 +16,7 @@ from test_the_remote_door import RemoteDoor  # noqa: E402
 
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.files import shares  # noqa: E402
-from tagpup.services import activity, thumbnails  # noqa: E402
+from tagpup.services import activity, journal, thumbnails  # noqa: E402
 from tagpup.services import tags as tags_service  # noqa: E402
 from tagpup.web import responses, security, state  # noqa: E402
 
@@ -125,6 +125,17 @@ class AShareAwayMidRead(RemoteDoor):
         self.says_nothing_of_the_house(reply)
         for library in reply.get_json()["libraries"]:
             self.assertRegex(library["error"], WENT_WRONG)
+
+    def test_history_that_cannot_be_read_counts_as_an_error(self):
+        client, _ = self.signed_in("warden")
+        unreadable = dropped(os.path.join(self.home.data, "library.db"))
+        with mock.patch.object(journal, "lines", side_effect=unreadable), \
+                self.assertLogs("tagpup.web.history_routes", "ERROR") as logged:
+            reply = self.get(client, "/library/api/history")
+        self.assertEqual(500, reply.status_code)
+        self.says_nothing_of_the_house(reply)
+        self.ref_in(reply)
+        self.assertIn("library.db", logged.output[0], "what failed, at ERROR, for Activity's count")
 
 
 class AtThisPC(RemoteDoor):

@@ -85,6 +85,7 @@ def library_history():
         reply[0].headers[roots_gate.HEADER] = "1"
         return reply
     except Exception as e:
+        logger.error("Could not list the library's changes: %s", e, exc_info=True)
         return responses.error(500, str(e))
     return jsonify({"library": library.name, "by": found["by"], "kinds": found["kinds"], "people": found["people"],
                     "folders": found["folders"],
@@ -119,6 +120,7 @@ def last_change():
     try:
         found = journal_service.last_change(library, photo_id, accounts=auth.accounts_file())
     except Exception as e:
+        logger.error("Could not say who last changed a photo: %s", e, exc_info=True)
         return responses.error(500, str(e))
     return jsonify({"last": found})
 

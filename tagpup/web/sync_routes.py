@@ -35,6 +35,7 @@ def sync_state():
     try:
         found = sync_service.last(library)
     except Exception as e:
+        logger.error("Could not say when the library was last synced: %s", e, exc_info=True)
         return responses.error(500, str(e))
     # Whether this process is syncing the library now: the pages say "syncing" beside "last in step".
     return jsonify({"library": library.name, **found, "syncing": activity_routes.is_syncing(library)})

@@ -315,6 +315,7 @@ def browse_folder():
     try:
         return jsonify({"path": desktop.ask_for_folder()})
     except Exception as e:
+        logger.error("Could not ask for a folder: %s", e, exc_info=True)
         return responses.error(500, str(e))
 
 
@@ -1757,6 +1758,7 @@ def tags():
     try:
         return jsonify(tags_service.autocomplete(state.require(), state.withheld()))
     except Exception as e:
+        logger.error("Could not list the tags: %s", e, exc_info=True)
         return responses.error(500, str(e))
 
 
@@ -1769,4 +1771,5 @@ def people():
         return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden") == "1",
                                               withheld=state.withheld()))
     except Exception as e:
+        logger.error("Could not list the people: %s", e, exc_info=True)
         return responses.error(500, str(e))

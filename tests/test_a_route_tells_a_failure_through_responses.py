@@ -5,6 +5,9 @@ remote door, or as a failure's status (a 5xx but 503), which responses.error say
 as written: an exception's text in one goes through told too. Logging it, raising from it and asking its kind are not
 answers.
 
+A route that answers a caught exception as a 500 logs it at ERROR itself: a reply returned is seen by no handler of
+Flask's, and told's own line is a warning, so Activity's error count would miss the failure.
+
 Read from the source of every module of tagpup/web: a handler of a kind whose text the code did not write (Exception,
 BaseException, OSError and its kinds, RuntimeError, sqlite3's) that puts the exception in anything else fails here,
 named by file and line. A refusal the services raise (tagpup.core.result's, the links', a sign-in provider's) is a
@@ -23,6 +26,7 @@ WEB = os.path.join(ROOT, "tagpup", "web")
 RAW = frozenset({"Exception", "BaseException", "RuntimeError"} | {
     name for name, kind in vars(builtins).items() if isinstance(kind, type) and issubclass(kind, OSError)})
 LOGGING = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
+AT_ERROR = frozenset({"error", "exception", "critical"})
 #: What may be asked of a caught exception without saying its text: its numbers, its kind, and the system's sentence for
 #: its number ("Access is denied"), which names no file (the file is its `filename`).
 ASKED = frozenset({"errno", "winerror", "strerror", "__class__", "__name__"})
@@ -75,6 +79,13 @@ def _keeps(call, name):
         and isinstance(call.args[0], ast.Name) and call.args[0].id == name
 
 
+def _unlogged(handler):
+    """Whether `handler` answers a 500 and logs nothing at ERROR."""
+    calls = [node for statement in handler.body for node in ast.walk(statement) if isinstance(node, ast.Call)]
+    return any(_called(call) == "error" and _a_failure_status(call) for call in calls) \
+        and not any(_logs(call) and call.func.attr in AT_ERROR for call in calls)
+
+
 def _said(handler, path):
     """Where `handler`'s exception is put in words or in an answer (a str, a %, an f-string, a dict, an error, a refusal)
     but through told, a failure status, a log, a raise's cause or a question of its kind: "path:line" each."""
@@ -110,8 +121,8 @@ def _said(handler, path):
     return found
 
 
-def said_anywhere():
-    found = []
+def handlers():
+    """(path, handler) of every except clause of tagpup/web."""
     for folder, _dirs, files in os.walk(WEB):
         for file in sorted(files):
             if not file.endswith(".py"):
@@ -120,14 +131,32 @@ def said_anywhere():
             with open(path, encoding="utf-8") as handle:
                 tree = ast.parse(handle.read(), path)
             for node in ast.walk(tree):
-                if isinstance(node, ast.ExceptHandler) and node.name and _raw(node):
-                    found += _said(node, path)
-    return found
+                if isinstance(node, ast.ExceptHandler):
+                    yield path, node
+
+
+def said_anywhere():
+    return [each for path, node in handlers() if node.name and _raw(node) for each in _said(node, path)]
+
+
+def unlogged_anywhere():
+    return ["%s:%d" % (os.path.relpath(path, ROOT).replace(os.sep, "/"), node.lineno)
+            for path, node in handlers() if _unlogged(node)]
 
 
 class ARouteTellsAFailureThroughResponses(unittest.TestCase):
     def test_no_route_says_an_exceptions_own_text_but_through_told(self):
         self.assertEqual([], said_anywhere())
+
+    def test_a_route_that_answers_a_500_logs_it_at_error(self):
+        self.assertEqual([], unlogged_anywhere())
+
+    def test_the_guard_sees_a_500_logged_nowhere_or_only_as_a_warning(self):
+        for line in ("pass", "logger.warning('x %s', e)"):
+            source = ("def route():\n    try:\n        pass\n    except Exception as e:\n"
+                      "        %s\n        return responses.error(500, str(e))\n" % line)
+            handler = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.ExceptHandler)][0]
+            self.assertTrue(_unlogged(handler), line)
 
     def test_the_exception_kept_is_no_answer_but_its_text_in_a_list_is(self):
         for kept, seen in (("failed.append(error)", 0), ("unread.append(str(error))", 1),
