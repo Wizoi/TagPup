@@ -571,6 +571,24 @@
     color: var(--danger);
 }
 
+/* A passkey added lately (account.js drawNewPasskeys): said in the danger colour, for the person to check it was them. */
+.account-new-passkeys {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--danger);
+    border-radius: var(--radius);
+}
+
+.account-new-passkeys-title {
+    color: var(--danger);
+    font-weight: var(--weight-strong);
+}
+
+.account-new-passkeys-list {
+    margin: 0.5rem 0;
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 480px) {
     .account-device {
         display: grid;

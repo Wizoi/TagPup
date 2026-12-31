@@ -94,9 +94,13 @@ class ConfirmInPlace(unittest.TestCase):
     def confirmed(self, client, password=PASSWORD):
         return self.post(client, "/api/account/confirm", {"password": password})
 
-    def events(self, kind, person=None):
-        return [detail for _at, _who, said, _address, detail, *_ in accounts.events(self.accounts, person or self.admin)
-                if said == kind]
+    def events(self, kind, person=None, after=0):
+        """The details of `person`'s events of `kind` (the admin's), oldest first, those after event id `after`."""
+        return [detail for _at, _who, said, _address, detail, _door, at_id
+                in accounts.events(self.accounts, person or self.admin) if said == kind and at_id > after]
+
+    def last_event(self):
+        return accounts.events(self.accounts)[-1][-1]
 
 
 class TheOwnersScenario(ConfirmInPlace):
@@ -104,7 +108,7 @@ class TheOwnersScenario(ConfirmInPlace):
         with at(0):
             desk = self.signed_in()
         with at(60):
-            self.asked_to_confirm(self.post(desk, "/api/passkeys/options"), accounts.SIGN_IN_AGAIN, ["password"])
+            self.asked_to_confirm(self.post(desk, "/api/passkeys/options"), accounts.CONFIRM_TO_ADD_A_PASSKEY, ["password"])
             self.assertEqual((200, 1), (lambda s, r: (s, r["changed"]))(*self.confirmed(desk)))
             self.assertEqual(200, self.add_passkey(desk, Phone())[0], "the passkey prompt follows with no other step")
         self.assertEqual(["by password"], self.events("confirmed"))
@@ -112,7 +116,7 @@ class TheOwnersScenario(ConfirmInPlace):
         with at(69):
             self.assertEqual(200, self.post(desk, "/api/passkeys/options")[0], "nine minutes after the confirm")
         with at(71):
-            self.asked_to_confirm(self.post(desk, "/api/passkeys/options"), accounts.SIGN_IN_AGAIN,
+            self.asked_to_confirm(self.post(desk, "/api/passkeys/options"), accounts.CONFIRM_TO_ADD_A_PASSKEY,
                                   ["password", "passkey"])
 
     def test_a_confirm_opens_the_phone_link_an_email_and_the_google_client_and_their_own_refusals_still_answer(self):
@@ -125,7 +129,7 @@ class TheOwnersScenario(ConfirmInPlace):
         with at(0):
             desk = self.signed_in()
         with at(30):
-            self.asked_to_confirm(self.post(desk, "/api/account/phone-link"), accounts.SIGN_IN_AGAIN, ["password"])
+            self.asked_to_confirm(self.post(desk, "/api/account/phone-link"), accounts.CONFIRM_TO_ADD_A_PASSKEY, ["password"])
             self.asked_to_confirm(self.post(desk, "/library/api/accounts/email", email),
                                   accounts.SIGN_IN_TO_SET_AN_EMAIL, ["password"])
             self.asked_to_confirm(self.post(desk, "/api/accounts/sign-in-providers", google),
@@ -184,12 +188,18 @@ class ByPasskey(ConfirmInPlace):
         self.phone = Phone()
         with at(0):
             self.desk = self.signed_in()
+            self.assertEqual(200, self.confirmed(self.desk)[0], "a passkey is added once they confirm it's them")
             self.assertEqual(200, self.add_passkey(self.desk, self.phone)[0])
+        self.set_up = self.last_event()
+
+    def events(self, kind, person=None, after=None):
+        """As ConfirmInPlace's, after setUp's own (its confirm, which let it add the passkey)."""
+        return super().events(kind, person, self.set_up if after is None else after)
 
     def test_the_owner_confirms_with_a_passkey_they_have_once(self):
         with at(60):
-            self.asked_to_confirm(self.post(self.desk, "/api/account/phone-link"), accounts.SIGN_IN_AGAIN,
-                                  ["password", "passkey"])
+            self.asked_to_confirm(self.post(self.desk, "/api/account/phone-link"),
+                                  accounts.CONFIRM_TO_ADD_A_PASSKEY, ["password", "passkey"])
             status, began = self.post(self.desk, "/api/account/confirm/passkey/options")
             self.assertEqual(200, status, began)
             self.assertEqual([self.phone.credential_id],
@@ -217,8 +227,8 @@ class ByPasskey(ConfirmInPlace):
                              {"ceremony": confirm["ceremony"], "credential": self.phone.get(confirm["options"])})
             self.assertEqual((400, accounts.FAILED), (said[0], said[1]["error"]))
             self.assertIsNone(stranger.get_cookie(auth.COOKIE, domain=RP_ID), "nobody signed in by it")
-            self.asked_to_confirm(self.post(self.desk, "/api/passkeys/options"), accounts.SIGN_IN_AGAIN,
-                                  ["password", "passkey"])
+            self.asked_to_confirm(self.post(self.desk, "/api/passkeys/options"),
+                                  accounts.CONFIRM_TO_ADD_A_PASSKEY, ["password", "passkey"])
         self.assertEqual([], self.events("confirmed"))
 
 
@@ -297,6 +307,7 @@ class WhatIsRefused(ConfirmInPlace):
     def test_a_session_capped_at_the_public_door_is_never_offered_the_box(self):
         with at(0):
             desk = self.signed_in()
+            self.assertEqual(200, self.confirmed(desk)[0], "a phone link is made once they confirm it's them")
             _status, made = self.post(desk, "/api/account/phone-link")
             phone, client = Phone(origin=POND), self.public.test_client()
             token = urlsplit(made["link"]).fragment
@@ -305,6 +316,7 @@ class WhatIsRefused(ConfirmInPlace):
                 "token": token, "ceremony": began["ceremony"], "credential": phone.create(began["options"]),
                 "name": "iPhone"}, POND)
             self.assertEqual(200, status, said)
+        made_it = self.last_event()
         ceremonies = store.read(self.accounts, lambda cur: cur.execute("SELECT COUNT(*) FROM ceremonies").fetchone())
         with at(60):
             for route, body, sentence in (
@@ -316,7 +328,8 @@ class WhatIsRefused(ConfirmInPlace):
                     self.assertEqual((400, sentence, None), (status, said["error"], said.get("confirm")))
         self.assertEqual(ceremonies, store.read(self.accounts, lambda cur: cur.execute(
             "SELECT COUNT(*) FROM ceremonies").fetchone()), "nothing begun")
-        self.assertEqual([], self.events("confirmed") + self.events("failed"), "nothing asked, nothing written")
+        self.assertEqual([], self.events("confirmed", after=made_it) + self.events("failed", after=made_it),
+                         "nothing asked, nothing written")
 
     def test_a_confirm_at_day_89_leaves_the_session_s_end_where_it_was(self):
         with at(0):
@@ -342,7 +355,7 @@ class WhatIsRefused(ConfirmInPlace):
         with at(30):
             self.assertEqual(200, self.confirmed(desk)[0])
             self.assertEqual(200, self.post(desk, "/api/passkeys/options")[0])
-            self.asked_to_confirm(self.post(laptop, "/api/passkeys/options"), accounts.SIGN_IN_AGAIN, ["password"])
+            self.asked_to_confirm(self.post(laptop, "/api/passkeys/options"), accounts.CONFIRM_TO_ADD_A_PASSKEY, ["password"])
 
     def test_a_session_ended_while_its_confirm_is_in_flight_confirms_nothing(self):
         with at(0):
@@ -369,6 +382,34 @@ class WhatIsRefused(ConfirmInPlace):
             self.asked_to_confirm(self.post(browser, "/api/passkeys/options"), accounts.SIGN_IN_AGAIN, [])
             status, said = self.confirmed(browser)
             self.assertEqual((400, accounts.NOT_YOUR_PASSWORD), (status, said["error"]), "no password to type")
+
+    def test_one_with_no_password_whose_passkey_is_on_another_device_signs_in_again_by_google(self):
+        made = accounts.add_person(self.accounts, "linnea", "Linnea Brook", email="linnea@example.org",
+                                   grants={"library.db": "viewer"}).details["person_id"]
+        person = accounts.person_by_identity(self.accounts, login="linnea")
+
+        def by_google():
+            token = store.write(self.accounts, lambda conn: accounts._open_session(   # as a Google sign-in opens one
+                conn, accounts._now(), person, False, security.REMOTE_DOOR, None, None, "google"))
+            browser = self.private.test_client()
+            browser.set_cookie(auth.COOKIE, token, domain=RP_ID)
+            return browser
+        with at(0):
+            self.assertEqual(200, self.add_passkey(by_google(), Phone())[0], "the laptop's, her first")
+        with at(60):
+            phone = by_google()   # the phone holds no passkey of the laptop's
+            status, said = self.add_passkey(phone, Phone())
+            self.assertEqual(200, status, "her sign-in by Google just now is her confirm: %s" % said)
+        with at(60 + 30):
+            # the box shows this sentence with Use a passkey and Cancel only: it names her other way, the one that
+            # worked at 60
+            said = accounts.CONFIRM_TO_ADD_A_PASSKEY + accounts.OR_SIGN_IN_AGAIN
+            self.assertIn("Sign out and sign in again", said)
+            self.asked_to_confirm(self.post(phone, "/api/passkeys/options"), said, ["passkey"])
+            mine = accounts.passkeys_of(self.accounts, made)[0]["id"]
+            self.asked_to_confirm(self.post(phone, "/api/passkeys/remove", {"id": mine}),
+                                  accounts.CONFIRM_TO_REMOVE_A_PASSKEY + accounts.OR_SIGN_IN_AGAIN, ["passkey"])
+        self.assertEqual(2, len(accounts.passkeys_of(self.accounts, made)))
 
 
 class AVersionFiveAccountsFile(AnOlderAccountsFile):

@@ -35,7 +35,7 @@ from tagpup.web import auth, security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config  # noqa: E402
-from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
+from test_signing_in_with_a_passkey import admin_by_passkey, confirmed  # noqa: E402
 
 HOST = "photos.example.org"
 REMOTE = "https://" + HOST
@@ -767,9 +767,9 @@ class ThePublicDoor(RemoteDoor):
                 reply = public.post(path, base_url=REMOTE, headers=SIGNED, json={})
                 said = reply.get_json()
                 self.assertEqual((400, accounts.ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS), (reply.status_code, said["error"]))
-        own, _ = self.signed_in("warden")
+        own = confirmed(self.signed_in("warden")[0])
         reply = own.post("/api/passkeys/options", base_url=REMOTE, headers=SIGNED, json={})
-        self.assertEqual(200, reply.status_code, "at the private address the admin begins one")
+        self.assertEqual(200, reply.status_code, "at the private address the admin, confirmed, begins one")
 
     def test_the_admins_password_here_is_refused_with_a_sentence_and_never_checked(self):
         """The owner on their phone at the family address types their password: told to use a passkey, no session;

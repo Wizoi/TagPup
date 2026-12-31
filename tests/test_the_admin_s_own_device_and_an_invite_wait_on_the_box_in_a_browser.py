@@ -5,7 +5,9 @@ What the owner lives through: a second admin signed in at the private address on
 session as a taken one would be). On Wren's page they press New invite link: "Confirm it's you" opens over the page,
 Wren still signed in meanwhile; their password typed, the link is shown and Wren's sessions are ended. An hour on, on
 their own page they press Sign out on the tablet: the box opens again, the tablet still signed in until the password is
-typed, then it is signed out. At a desktop's width (1440 x 900) and a phone's (390 x 844), nothing off the side.
+typed, then it is signed out. An hour after that they press Remove on a passkey of their own there: the box opens as
+Your passkeys would open it (I103), the passkey kept until the password is typed, then removed. At a desktop's width
+(1440 x 900) and a phone's (390 x 844), nothing off the side.
 
 Two admins as tests/test_a_connection_is_its_admins_own (TwoAdmins) makes them, the page's requests answered through
 Flask's test client of each door: no port, no thread. A home of its own; fictional names. With TAGPUP_SCREENSHOTS naming
@@ -24,6 +26,7 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SE
 from test_the_admin_manages_a_person_in_a_browser import PC, TABLET  # noqa: E402
 
 from tagpup.services import accounts  # noqa: E402
+from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
 
@@ -38,6 +41,8 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         self.assertTrue(accounts.accept_invite(self.accounts, token, PASSWORD, security.REMOTE_DOOR, user_agent=PC).ok)
         self.assertTrue(accounts.sign_in(self.accounts, "tamsin", PASSWORD, security.REMOTE_DOOR,
                                          user_agent=TABLET).ok)
+        store.write(self.accounts, lambda conn: store.add_passkey(conn, self.second, b"key-1", b"public", 0, "Old desk",
+                                                                  accounts._text(accounts._now())))
         self.hours_on, real = 0, accounts._now
         self.enterContext(mock.patch.object(accounts, "_now",
                                             lambda: real() + datetime.timedelta(hours=self.hours_on)))
@@ -98,6 +103,17 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         page.locator(".users-status", has_text="Chrome on Android is signed out.").wait_for(timeout=SETTLED_MS)
         self.assertNotIn(TABLET, [s["user_agent"] for s in accounts.sessions_of(self.accounts, self.second)])
         self.seen(page, label + "-own-device-signed-out")
+
+        self.hours_on = 3
+        press(page.locator(".person-passkeys button", has_text="Remove"))
+        press(page.locator(".page-question .btn-primary"))
+        page.locator(".confirm-box").wait_for(state="visible", timeout=SETTLED_MS)
+        self.assertEqual(["Old desk"], [k["name"] for k in accounts.passkeys_of(self.accounts, self.second)],
+                         "the passkey kept while the box is open")
+        self.confirmed_in_the_box(page, "a passkey is removed only in the 10 minutes", label + "-own-passkey-confirm")
+        page.locator(".users-status", has_text='The passkey "Old desk" is removed.').wait_for(timeout=SETTLED_MS)
+        self.assertEqual([], accounts.passkeys_of(self.accounts, self.second))
+        self.seen(page, label + "-own-passkey-removed")
 
     def test_on_the_desktop(self):
         self.waits_on_the_box(DESKTOP, False, "desktop")

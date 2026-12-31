@@ -868,8 +868,9 @@ def my_passkeys():
 @routes.post("/api/passkeys/options")
 @_accounts_route
 def add_passkey_options():
-    """The options for the signed-in person to add a passkey: {"ceremony", "options"}; refused (accounts.SIGN_IN_AGAIN,
-    409 `confirm`) when their session was neither opened nor confirmed in the last ten minutes."""
+    """The options for the signed-in person to add a passkey: {"ceremony", "options"}; refused
+    (accounts.CONFIRM_TO_ADD_A_PASSKEY, 409 `confirm`) unless they confirmed it's them in the last ten minutes
+    (accounts._passkeys_proven)."""
     return _ceremony(accounts.passkey_options(accounts_file(), person(), relying_party()))
 
 
@@ -889,14 +890,14 @@ def add_passkey():
 @_accounts_route
 def remove_passkey():
     """{"id"}: one of the signed-in person's own passkeys removed. {"changed": 0 or 1}; refused as
-    accounts.remove_passkey says."""
+    accounts.remove_passkey says (409 `confirm` unless they confirmed it's them in the last ten minutes)."""
     body = _body()
     asked = body.get("id")
     if not responses.is_row_id(asked):
         return responses.error(400, responses.NAME_A_PASSKEY)
     who = person()
     result = accounts.remove_passkey(accounts_file(), who.id, asked, by=who.id,
-                                     address=client_address(request.environ), capped=who.capped)
+                                     address=client_address(request.environ), asker=who)
     if result.refused:
         return responses.refused(result)
     return jsonify({"success": True, "changed": result.changed})

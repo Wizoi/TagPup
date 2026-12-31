@@ -59,6 +59,9 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
         reply = self.desk.post("/api/signin", base_url=REMOTE, headers=SIGNED,
                                json={"login": "warden", "password": PASSWORD})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        # confirmed it's them just now, as a passkey or a phone link is made after (accounts._passkeys_proven)
+        reply = self.desk.post("/api/account/confirm", base_url=REMOTE, headers=SIGNED, json={"password": PASSWORD})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         try:
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass

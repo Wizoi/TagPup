@@ -99,10 +99,24 @@ DISABLED = "That person is disabled."
 #: pending: no login was typed, so not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
 BUSY = "Too many passkeys are being started from here just now. Wait a few minutes and try again."
 PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, the device may not offer passkeys here."
-#: Why a passkey is not added by a session not proven in the last RECENT_SIGN_IN (confirmed_lately): a stolen session's
-#: passkey would outlive Sign out everywhere. Refused as CONFIRM (`unconfirmed`), so the page asks in place.
-SIGN_IN_AGAIN = ("Confirm it's you first, or sign out and sign in again: a passkey is added only in the 10 minutes "
-                 "after you sign in or confirm.")
+#: Why a passkey is not added by a session that has a way to confirm it is them (confirm_ways) and did not confirm in
+#: the last RECENT_SIGN_IN, however lately it was opened (`_passkeys_proven`; owner, 2026-12-30: "always confirm"): a
+#: passkey is a way in that outlives Sign out everywhere and a new password. Refused as CONFIRM, so the page asks in
+#: place.
+CONFIRM_TO_ADD_A_PASSKEY = ("Confirm it's you first: a new passkey is added only in the 10 minutes after you confirm "
+                            "it's you.")
+#: The same for one of their passkeys removed by the person themselves.
+CONFIRM_TO_REMOVE_A_PASSKEY = ("Confirm it's you first: a passkey is removed only in the 10 minutes after you confirm "
+                               "it's you.")
+#: What either sentence goes on to say to a session whose only way to confirm in place is a passkey (no password it
+#: may type): the device in hand may hold no passkey of theirs, and the box that asks shows this sentence with Use a
+#: passkey and Cancel only, so the sentence itself names the other way `_passkeys_proven` takes, a new sign-in.
+OR_SIGN_IN_AGAIN = " No passkey of yours on this device? Sign out and sign in again, then try this again."
+#: Why a session with no way to confirm in place (Google alone; the admin capped at the public door, who signed in
+#: there by a passkey) adds or removes no passkey when it was not opened in the last RECENT_SIGN_IN: its sign-in is
+#: its confirm (`_passkeys_proven`).
+SIGN_IN_AGAIN = ("Sign out and sign in again first: a passkey is added or removed only in the 10 minutes after you "
+                 "sign in.")
 #: The door a session opened at the public door is recorded with (sessions.door; tagpup.web.auth names the door it
 #: answers): the remote door on a port of its own that a proxy open to the internet forwards to (Tailscale Funnel, a
 #: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
@@ -156,6 +170,9 @@ PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
 #: How recently a session must have been opened or confirmed to make a way in (confirmed_lately).
 RECENT_SIGN_IN = datetime.timedelta(minutes=10)
+#: How long a new passkey is shown to its person as one added lately (`_new_passkeys`): on My account, and in what Sign
+#: out everywhere else and a new password answer, since neither ends it.
+NEW_PASSKEY_SHOWN = datetime.timedelta(days=7)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
 LONG_SESSION = datetime.timedelta(days=30)
 #: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
@@ -277,6 +294,9 @@ class Person:
     is_admin: bool
     roles: Dict[str, str] = field(default_factory=dict)
     confirmed_at: Optional[datetime.datetime] = None
+    #: Whether that session was confirmed by the person since it was opened (sessions.confirmed_at set: confirm_by_password,
+    #: confirm_by_passkey), so `confirmed_at` is that confirm's and not the opening's (`_passkeys_proven`).
+    confirmed_in_place: bool = False
     #: The door the session was opened at, as its sign-in named it (sessions.door): a session opened at the public door
     #: is capped at every door (tagpup.web.auth.Door), whichever one its cookie is later presented at.
     door: Optional[str] = None
@@ -1059,8 +1079,9 @@ def _yours(cur, token_hash, now):
 
 
 def your_account(path, token):
-    """The signed-in person's own account, by their session token: login, display_name, email, admin and has_password
-    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN). None when the token is no session."""
+    """The signed-in person's own account, by their session token: login, display_name, email, admin, has_password
+    (without one their email is the admin's to change: EMAIL_BY_THE_ADMIN) and new_passkeys, those added lately
+    (`_new_passkeys`). None when the token is no session."""
     token_hash, now = _token_hash(token or ""), _now()
 
     def look(cur):
@@ -1068,7 +1089,8 @@ def your_account(path, token):
         if found is None:
             return None
         return {"login": found["login"], "display_name": found["display_name"], "email": found["email"],
-                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"])}
+                "admin": bool(found["is_admin"]), "has_password": bool(found["password_hash"]),
+                "new_passkeys": _new_passkeys(cur, found["id"], now)}
     return store.read(path, look)
 
 
@@ -1189,7 +1211,7 @@ def change_your_details(path, token, display_name, email, door, password=None, a
 
 def change_your_password(path, token, current, new, door, address=None):
     """The signed-in person's password changed, asked for the current one first; their other sessions end, this one
-    stays. Changed: 1. Details: elsewhere_ended."""
+    stays. Changed: 1. Details: elsewhere_ended, and new_passkeys (`_new_passkeys`), which a new password does not end."""
     def work(found, token_hash):
         why = password_refusal(new, found["login"])
         if why is None and not _confirmed(path, found, current, address, door, _ASKED_AGAIN):
@@ -1206,12 +1228,13 @@ def change_your_password(path, token, current, new, door, address=None):
             if row is None or not store.set_password(conn, row["id"], hashed, _text(now), was=found["password_hash"]):
                 return SIGNED_OUT   # signed out, disabled, or the password changed meanwhile
             ended["n"] = store.end_sessions_of(conn, row["id"], but=token_hash)
+            ended["new_passkeys"] = _new_passkeys(conn, row["id"], now)
             _event(conn, now, row["id"], "password changed", address,
                    "by themselves, %d other sessions ended" % ended["n"])
             return 1
         result = _written(path, run)
         if result.ok:
-            result.details["elsewhere_ended"] = ended["n"]
+            result.details.update(elsewhere_ended=ended["n"], new_passkeys=ended["new_passkeys"])
         return result
     return _for_yourself(path, token, work)
 
@@ -1294,7 +1317,9 @@ def end_your_session(path, asker, token, session_id, created_at, address=None):
 
 def sign_out_elsewhere(path, asker, token, address=None):
     """Every session of the signed-in person but this one ended, when `asker`, the Person `token` is, may end others
-    (_may_end_others); nothing written otherwise. Changed: how many."""
+    (_may_end_others); nothing written otherwise. Changed: how many. Details: new_passkeys (`_new_passkeys`), which
+    signing out does not end."""
+    left = {}
     def work(found, token_hash):
         refusal = _may_end_others(path, asker)
         if refusal:
@@ -1305,8 +1330,12 @@ def sign_out_elsewhere(path, asker, token, address=None):
                 return SIGNED_OUT
             ended = store.end_sessions_of(conn, found["id"], but=token_hash)
             _event(conn, now, found["id"], "signed out everywhere", address, "by themselves, %d other sessions" % ended)
+            left["new_passkeys"] = _new_passkeys(conn, found["id"], now)
             return ended
-        return _written(path, run)
+        result = _written(path, run)
+        if result.ok:
+            result.details.update(left)
+        return result
     return _for_yourself(path, token, work)
 
 
@@ -1398,7 +1427,8 @@ def session(path, token):
         store.write(path, lambda conn: store.touch_session(
             conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
     opened = _instant(row[4])
-    return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened, door=row[5])
+    return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened,
+                   confirmed_in_place=bool(row[6]), door=row[5])
 
 
 def sign_out(path, token):
@@ -1809,14 +1839,37 @@ def unconfirmed(path, person, why):
     return Result.refusing(why, CONFIRM, confirm_ways(path, person))
 
 
+def _passkeys_proven(path, person, why):
+    """None when the signed-in `person` may add or remove a passkey of their own now, else its refusal. A passkey is a
+    way in that outlives Sign out everywhere and a new password, so a session that has a way to confirm it is them
+    (confirm_ways: their password, a passkey of theirs) confirms with it first, in the RECENT_SIGN_IN before, however
+    lately it was opened (owner, 2026-12-30: "always confirm"): refused `why` as CONFIRM, with those ways. One with no
+    password confirms by signing in again (Google asked again, or a passkey used), since the device in hand may hold no
+    passkey of theirs (Google, then a passkey on the laptop, then the phone): it passes when opened lately, and when not
+    is refused `why` and OR_SIGN_IN_AGAIN (the page's box shows the sentence, and offers only the passkey) with its
+    passkey to confirm by, or SIGN_IN_AGAIN with none (Google alone). A session capped at the public door, which confirms nothing
+    there and was opened by a passkey, SIGN_IN_AGAIN when not opened lately. Whoever holds the password passes, so a
+    new passkey is also announced (`_passkey_added`). The one rule `_may_add_passkey` and remove_passkey ask."""
+    if person.capped:
+        return None if confirmed_lately(person) else Result.refusing(SIGN_IN_AGAIN)
+    if person.confirmed_in_place and confirmed_lately(person):
+        return None
+    ways = confirm_ways(path, person)
+    if "password" not in ways:
+        if confirmed_lately(person):
+            return None
+        why = why + OR_SIGN_IN_AGAIN if ways else SIGN_IN_AGAIN
+    return Result.refusing(why, CONFIRM, ways)
+
+
 def _may_add_passkey(path, person):
     """Why the signed-in `person` makes no passkey now, as a refused Result, or None: ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS
-    when their session is capped (a cookie stolen on the internet adds no way in, and is asked no confirm), SIGN_IN_AGAIN
-    as CONFIRM when it was not proven in the last RECENT_SIGN_IN (a stolen session's passkey would outlive Sign out
-    everywhere). The one rule passkey_options, add_passkey and make_phone_link ask."""
+    when their session is capped (a cookie stolen on the internet adds no way in, and is asked no confirm); else as
+    `_passkeys_proven` says, CONFIRM_TO_ADD_A_PASSKEY. The one rule passkey_options, add_passkey and make_phone_link
+    ask."""
     if person.capped:
         return Result.refusing(ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS)
-    return unconfirmed(path, person, SIGN_IN_AGAIN)
+    return _passkeys_proven(path, person, CONFIRM_TO_ADD_A_PASSKEY)
 
 
 def passkey_options(path, person, party):
@@ -1847,16 +1900,41 @@ def add_passkey(path, person, ceremony, credential, name, party, address=None):
     def add(conn):
         if _person(conn, store.person(conn, person_id=person_id)) is None or store.passkey(conn, made.credential_id):
             return None
-        passkey_id = store.add_passkey(conn, person_id, made.credential_id, made.public_key, made.sign_count, name,
-                                       _text(now))
-        _event(conn, now, person_id, "passkey added", address, name)
-        return passkey_id
+        return _passkey_added(conn, now, person_id, made, name, address, name)
     passkey_id = store.write(path, add)
     if passkey_id is None:
         return Result.refusing(PASSKEY_NOT_ADDED)
     result = Result(attempted=1, changed=1)
     result.details["passkey_id"] = passkey_id
+    return _passkey_announced(result)
+
+
+def _passkey_added(conn, now, person_id, made, name, address, detail, door=None):
+    """The passkey `made` (passkeys.checked_new) written as the person's, named `name`, and its "passkey added" event,
+    which Admin's events list, saying `detail`: the one write of a new passkey, which add_passkey, accept_invite_with_passkey
+    and add_passkey_from_phone_link make inside their own write. Its id. The person's phone and the owner's are told by
+    `_passkey_announced` once that write committed."""
+    passkey_id = store.add_passkey(conn, person_id, made.credential_id, made.public_key, made.sign_count, name,
+                                   _text(now), door=door)
+    _event(conn, now, person_id, "passkey added", address, detail)
+    return passkey_id
+
+
+def _passkey_announced(result):
+    """`result`, a passkey's add, told to the owner's phone (alerts.NEW_PASSKEY) when it added one: after its write
+    committed, never inside it. Whoever holds the password passes the confirm, so the announcement, beside My account's
+    and Admin's events, is the control."""
+    if result.changed:
+        alerts.tell(alerts.NEW_PASSKEY)
     return result
+
+
+def _new_passkeys(cur, person_id, now):
+    """The person's passkeys added in the last NEW_PASSKEY_SHOWN, oldest first: dicts of name, created, door (None for the
+    private address's, PUBLIC_DOOR for one made by a phone link)."""
+    since = now - NEW_PASSKEY_SHOWN
+    return [{"name": row[1], "created": row[2], "door": row[5]} for row in store.passkeys_of(cur, person_id)
+            if _instant(row[2]) >= since]
 
 
 def passkeys_of(path, person_id):
@@ -1866,17 +1944,32 @@ def passkeys_of(path, person_id):
     return [{"id": row[0], "name": row[1], "created": row[2], "last_used": row[3], "door": row[5]} for row in rows]
 
 
-def remove_passkey(path, person_id, passkey_id, by=None, address=None, capped=False):
-    """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. Refused
-    (REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS) for one of the private address (door NULL) when the asking session is
-    `capped`, and (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no way in (store.signs_in_without).
-    Changed: 0 when it is not theirs, or gone."""
+def _may_remove_passkey(path, asker, passkey_id):
+    """Why the signed-in `asker` removes their own passkey `passkey_id` not now, as a refused Result, or None:
+    REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS for one of the private address (door NULL; a passkey's door is never changed)
+    when their session is capped, which no sign-in changes, so it is said before any confirm is asked; else as
+    `_passkeys_proven` says, CONFIRM_TO_REMOVE_A_PASSKEY."""
+    if asker.capped and any(key[0] == passkey_id and key[5] is None
+                            for key in store.read(path, lambda cur: store.passkeys_of(cur, asker.id))):
+        return Result.refusing(REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS)
+    return _passkeys_proven(path, asker, CONFIRM_TO_REMOVE_A_PASSKEY)
+
+
+def remove_passkey(path, person_id, passkey_id, by=None, address=None, *, asker):
+    """One of the person's passkeys removed, by themselves or by an admin (`by`); no session of theirs ends. `asker` is
+    the signed-in Person asking at the remote door (None at this PC), named by every caller, Your passkeys and Admin's
+    alike, with no default, so a route cannot leave it out and skip the confirm: when it is the person, refused as
+    `_may_remove_passkey` says, nothing written, so the admin's own passkey asks at Admin what it asks at Your
+    passkeys. Refused (LAST_WAY_IN, THEIR_LAST_WAY_IN) when without it they would have no way in
+    (store.signs_in_without). Changed: 0 when it is not theirs, or gone."""
+    refusal = _may_remove_passkey(path, asker, passkey_id) if asker is not None and asker.id == person_id else None
+    if refusal:
+        return refusal
+
     def change(conn, now):
         mine = {row[0]: row for row in store.passkeys_of(conn, person_id)}
         if passkey_id not in mine:
             return 0
-        if capped and mine[passkey_id][5] is None:
-            return REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS
         if not store.signs_in_without(conn, person_id, passkey_id):
             return LAST_WAY_IN if by == person_id else THEIR_LAST_WAY_IN
         removed = store.remove_passkeys(conn, person_id, passkey_id)
@@ -2004,8 +2097,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         if person is None or not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)
-        store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now))
-        _event(conn, now, person.id, "passkey added", address, "%s, from an invite" % name)
+        _passkey_added(conn, now, person.id, made, name, address, "%s, from an invite" % name)
         opened = _open_session(conn, now, person, False, door, user_agent, address, "passkey")
         return opened if isinstance(opened, _Shut) else {"token": opened}
     answer = store.write(path, accept)
@@ -2013,7 +2105,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
         return Result.refusing(answer if isinstance(answer, str) else SAID[answer.code])
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
-    return result
+    return _passkey_announced(result)
 
 
 # --- confirm in place: the signed-in person proves it is them again (docs/plans/confirm-in-place.md) ---
@@ -2096,7 +2188,7 @@ def confirm_by_passkey(path, person, token, ceremony, credential, party, door, a
 def make_phone_link(path, person, address=None):
     """The signed-in admin's one-time link to make a passkey on a phone at the public door, good for PHONE_LINK_LIFETIME
     and once; a new one ends their unused one, and so does whatever ends their sessions (`_ways_in_ended`). Refused as a
-    passkey added (`_may_add_passkey`: capped, or not proven in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
+    passkey added (`_may_add_passkey`: capped, or not confirmed in the last RECENT_SIGN_IN), and PHONE_LINK_ADMINS_ONLY
     for anyone not an admin, nothing written. Its event names the admin's address, never the token. Details: token
     (given once; only its hash is kept), expires_at."""
     refusal = _may_add_passkey(path, person) or (None if person.is_admin else Result.refusing(PHONE_LINK_ADMINS_ONLY))
@@ -2170,9 +2262,7 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
         person = _person(conn, store.person(conn, person_id=used[0]))
         if person is None or not person.is_admin or not store.use_invite(conn, token_hash, _text(now), store.PHONE_LINK):
             return PHONE_LINK_GONE
-        store.add_passkey(conn, person.id, made.credential_id, made.public_key, made.sign_count, name, _text(now),
-                          door=PUBLIC_DOOR)
-        _event(conn, now, person.id, "passkey added", address, "%s, from a phone link" % name)
+        _passkey_added(conn, now, person.id, made, name, address, "%s, from a phone link" % name, door=PUBLIC_DOOR)
         opened = _open_session(conn, now, person, False, PUBLIC_DOOR, user_agent, address, "passkey")
         return SAID[opened.code] if isinstance(opened, _Shut) else {"token": opened}   # added; closed meanwhile
     answer = store.write(path, add)
@@ -2180,7 +2270,7 @@ def add_passkey_from_phone_link(path, token, ceremony, credential, name, party, 
         return Result.refusing(answer)
     result = Result(attempted=1, changed=1)
     result.details.update(token=answer["token"], person_id=used[0])
-    return result
+    return _passkey_announced(result)
 
 
 # --- a provider's sign-in (OpenID Connect) ---

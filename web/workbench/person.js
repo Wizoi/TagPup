@@ -159,7 +159,7 @@ function emailRow(person) {
 function passkeyRow(person, { id, name, door, created, last_used: used }) {
     const key = `passkey|${id}`;
     const remove = () => asked(`Remove ${person.display_name}'s passkey "${name}"? It no longer signs them in.`, 'Remove', key,
-        () => ask('/api/accounts/passkeys/remove', { person_id: person.id, id }),
+        () => confirmedIfAsked(() => ask('/api/accounts/passkeys/remove', { person_id: person.id, id })),
         answer => changed(answer, `The passkey "${name}" is removed.`, 'Already removed.'));
     return [[name, doorName(door), utc(created), used ? utc(used) : 'Never',
         button('Remove', `Remove the passkey ${name}`, remove, 'btn-secondary', key)], { passkey: id }];

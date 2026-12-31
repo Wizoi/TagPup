@@ -6,6 +6,7 @@ refused while the person's own phone stays signed in. Two admins look at the sam
 same row: one ends it, the other is told nothing changed. An admin signs out the very browser they ask from. A row
 number used again by a later sign-in is not the session the list named. A lost phone's passkey is removed, nobody signed
 out by it; the last way in is refused, another admin's too, and when two admins remove one each at the same moment.
+The admin's own passkey, removed from their own page an hour after they confirmed, asks the confirm Your passkeys asks.
 
 Whole flows through Flask's test client, on the two doors of tests/test_the_admin_adds_a_phone_for_the_public_address.py
 and this PC's own. Fictional names only.
@@ -21,7 +22,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from test_signing_in_with_a_passkey import Phone  # noqa: E402
+from test_signing_in_with_a_passkey import Phone, confirmed_by_passkey  # noqa: E402
 from test_the_admin_adds_a_phone_for_the_public_address import PASSWORD, POND, REMOTE, PhoneLink  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
@@ -147,7 +148,8 @@ class ASessionIsEnded(TheAdminsDesk):
 
 class APasskeyIsRemoved(TheAdminsDesk):
     def with_passkeys(self, *names):
-        """Someone with no password, a passkey of each name and a browser signed in: (their id, the browser)."""
+        """Someone with no password, a passkey of each name and a browser signed in: (their id, the browser). Each
+        passkey after the first is added as the page adds one, after confirming it's them with the first."""
         made = accounts.add_person(self.accounts, "tamsin", "Tamsin Holloway", grants={"library.db": "viewer"})
         person_id = made.details["person_id"]
         token, phone, browser = accounts.invite(self.accounts, person_id).details["token"], Phone(), self.private.test_client()
@@ -155,6 +157,8 @@ class APasskeyIsRemoved(TheAdminsDesk):
         status, said = self.post(browser, "/api/welcome/passkey", {
             "token": token, "ceremony": began["ceremony"], "credential": phone.create(began["options"]), "name": names[0]})
         self.assertEqual(200, status, said)
+        if names[1:]:
+            confirmed_by_passkey(browser, phone)
         for name in names[1:]:
             _s, began = self.post(browser, "/api/passkeys/options")
             status, said = self.post(browser, "/api/passkeys/add", {
@@ -192,6 +196,26 @@ class APasskeyIsRemoved(TheAdminsDesk):
             self.assertEqual((400, 400), (own[0], admins[0]), bad)
             self.assertEqual(own[1]["error"], admins[1]["error"], bad)
 
+    def test_the_admins_own_passkey_asks_the_confirm_your_passkeys_asks_and_anothers_asks_none(self):
+        tamsin, _browser = self.with_passkeys("Old phone", "Laptop")
+        _s, began = self.post(self.desk, "/api/passkeys/options")
+        status, said = self.post(self.desk, "/api/passkeys/add", {
+            "ceremony": began["ceremony"], "credential": Phone().create(began["options"]), "name": "Desk"})
+        self.assertEqual(200, status, said)
+        [desk] = self.passkeys(self.admin)
+        old = self.passkeys(tamsin)[0]
+        later = accounts._now() + accounts.RECENT_SIGN_IN + datetime.timedelta(hours=1)
+        with mock.patch.object(accounts, "_now", lambda: later):
+            status, said = self.remove(self.admin, desk)
+            self.assertEqual((409, accounts.CONFIRM_TO_REMOVE_A_PASSKEY, True, ["password", "passkey"]),
+                             (status, said["error"], said.get("confirm"), said.get("ways")), said)
+            self.assertEqual([desk], self.passkeys(self.admin), "nothing removed")
+            self.assertEqual(1, self.remove(tamsin, old)[1]["changed"], "another person's asks nothing")
+            self.assertEqual(200, self.post(self.desk, "/api/account/confirm", {"password": PASSWORD})[0])
+            status, said = self.remove(self.admin, desk)
+            self.assertEqual((200, 1), (status, said["changed"]), said)
+        self.assertEqual([], self.passkeys(self.admin))
+
     def test_another_admins_last_way_in_is_refused_too(self):
         tamsin, _browser = self.with_passkeys("Laptop")
         self.assertEqual(1, accounts.set_admin(self.accounts, tamsin, True).changed)
@@ -206,7 +230,7 @@ class APasskeyIsRemoved(TheAdminsDesk):
         real, main = store.signs_in_without, threading.current_thread()
         second_asked, overlapped, answers = threading.Event(), [], {}
         other = threading.Thread(target=lambda: answers.setdefault(
-            "second", accounts.remove_passkey(self.accounts, tamsin, laptop["id"], by=bram)))
+            "second", accounts.remove_passkey(self.accounts, tamsin, laptop["id"], by=bram, asker=None)))
 
         def asked(conn, person_id, passkey_id):
             if threading.current_thread() is not main:
@@ -216,7 +240,7 @@ class APasskeyIsRemoved(TheAdminsDesk):
                 overlapped.append(second_asked.wait(0.5))
             return real(conn, person_id, passkey_id)
         with mock.patch.object(store, "signs_in_without", asked):
-            first = accounts.remove_passkey(self.accounts, tamsin, old["id"], by=self.admin)
+            first = accounts.remove_passkey(self.accounts, tamsin, old["id"], by=self.admin, asker=None)
             other.join(10)
         self.assertEqual([False], overlapped, "the second did not ask while the first's write was open")
         self.assertEqual((1, accounts.THEIR_LAST_WAY_IN), (first.changed, answers["second"].refused))
@@ -261,8 +285,9 @@ class TheEventsSayWhatWasDone(TheAdminsDesk):
         later = accounts._now() + datetime.timedelta(days=8)
         with mock.patch.object(accounts, "_now", lambda: later):
             self.desk = self.signed_in("warden")
-            self.assertEqual(1, len(self.asked("?days=7")))
-            self.assertEqual(len(everything) + 1, len(self.asked("?days=" + "9" * 18)), "a year at most is held")
+            self.assertEqual(["confirmed", "signed in"], [e["kind"] for e in self.asked("?days=7")],
+                             "the warden's sign-in and confirm alone")
+            self.assertEqual(len(everything) + 2, len(self.asked("?days=" + "9" * 18)), "a year at most is held")
         for query in ("?person=wren", "?days=-1", "?before=1.5", "?before=%d" % 2 ** 63):
             self.assertEqual(400, self.get(self.desk, "/library/api/accounts/events" + query)[0], query)
 

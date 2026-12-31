@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
-from test_signing_in_with_a_passkey import Phone  # noqa: E402
+from test_signing_in_with_a_passkey import Phone, confirmed_by_passkey  # noqa: E402
 from test_signing_in_with_google import AnOlderAccountsFile  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
@@ -66,9 +66,12 @@ class PhoneLink(unittest.TestCase):
         return reply.status_code, reply.get_json()
 
     def signed_in(self, login):
-        """A browser at the private address signed in by password just now."""
+        """A browser at the private address signed in by password just now, and confirmed it's them since, as one
+        making a phone link has (accounts._passkeys_proven)."""
         client = self.private.test_client()
         status, said = self.post(client, "/api/signin", {"login": login, "password": PASSWORD})
+        self.assertEqual(200, status, said)
+        status, said = self.post(client, "/api/account/confirm", {"password": PASSWORD})
         self.assertEqual(200, status, said)
         return client
 
@@ -281,7 +284,7 @@ class WhoMakesOne(PhoneLink):
         later = accounts._now() + datetime.timedelta(minutes=20)
         with mock.patch.object(accounts, "_now", lambda: later):
             status, said = self.post(self.desk, "/api/account/phone-link")
-        self.assertEqual((409, accounts.SIGN_IN_AGAIN, True), (status, said["error"], said["confirm"]))
+        self.assertEqual((409, accounts.CONFIRM_TO_ADD_A_PASSKEY, True), (status, said["error"], said["confirm"]))
 
     def test_no_public_name_no_link(self):
         for named in ({}, {"TAGPUP_PUBLIC_HOST": "elsewhere.example.org"}):
@@ -321,7 +324,7 @@ class NoWayIn(PhoneLink):
         _s, began = self.post(desk, "/api/welcome/passkey/options", {"token": invite})
         self.assertEqual(200, self.post(desk, "/api/welcome/passkey", {
             "token": invite, "ceremony": began["ceremony"], "credential": laptop.create(began["options"])})[0])
-        _link, token = self.link(desk)
+        _link, token = self.link(confirmed_by_passkey(desk, laptop))
         status, _said, phone = self.take(token)
         self.assertEqual(200, status)
         keys = {key["door"]: key["id"] for key in accounts.passkeys_of(self.accounts, bram)}
@@ -356,6 +359,18 @@ class NoWayIn(PhoneLink):
         self.refused(accounts.REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS,
                      self.post(warden_phone, "/api/passkeys/remove", {"id": mine[0]}, POND))
         self.assertEqual(2, len(accounts.passkeys_of(self.accounts, self.admin)))
+
+    def test_the_phone_ten_minutes_on_is_told_first_what_no_sign_in_changes_then_to_sign_in_again(self):
+        bram, _desk, phone, private, public = self.bram_with_a_phone()
+        before = accounts.passkeys_of(self.accounts, bram)
+        later = accounts._now() + accounts.RECENT_SIGN_IN + datetime.timedelta(minutes=1)
+        with mock.patch.object(accounts, "_now", lambda: later):
+            self.refused(accounts.REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS,
+                         self.post(phone, "/api/passkeys/remove", {"id": private}, POND))
+            self.refused(accounts.SIGN_IN_AGAIN, self.post(phone, "/api/passkeys/remove", {"id": public}, POND))
+        self.assertEqual(before, accounts.passkeys_of(self.accounts, bram), "nothing removed")
+        self.assertEqual(1, self.post(phone, "/api/passkeys/remove", {"id": public}, POND)[1]["changed"],
+                         "in the 10 minutes after its sign-in, the phone drops its own")
 
     def test_an_admin_with_only_a_public_door_passkey_is_no_admin_who_signs_in(self):
         bram, _desk, _phone, private, _public = self.bram_with_a_phone()

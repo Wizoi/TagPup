@@ -1070,6 +1070,12 @@ SCENARIOS = {
              "each address and fewer of one person's, the rest waiting their turn and told busy past the wait (never "
              "as an update), the other address and this PC opening theirs meanwhile, and a share gone mid-decode "
              "frees its turn."),
+    "I103": ("apps", "Someone signed in as a relative a minute ago, by her password, adds a passkey at once: they are "
+             "asked to confirm it's her first, however fresh the sign-in, and removing one of hers asks the same; once "
+             "added, the owner's phone is told, Admin's events list it, My account shows it to her for 7 days, at a "
+             "desk's width and a phone's, and Sign out everywhere else and a new password name it again, since neither "
+             "ends it. The welcome's passkey and a phone link's are told the same way; an answer posted twice adds one "
+             "passkey, told once."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1287,6 +1293,7 @@ _SCENARIO_FILES = {
     "I114": "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser",
     "I113": "test_the_owner_closes_the_public_address_in_a_browser",
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
+    "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1692,6 +1699,7 @@ _SIZES = {
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_another_device_is_signed_out_once_it_is_confirmed "
+        "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser "
         "test_the_admin_s_own_device_and_an_invite_wait_on_the_box_in_a_browser "
         "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "
