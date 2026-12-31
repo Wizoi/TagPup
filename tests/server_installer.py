@@ -50,6 +50,12 @@ from tagpup.deploy import release  # noqa: E402
 
 POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
+#: Windows PowerShell's own modules, the one PSModulePath of every PowerShell the tests start (the installer's runs and
+#: the tests' own reads, `powershell`), as a server has it. A cmdlet outside PowerShell's core (Get-Acl, New-Object) is
+#: looked for through every module on the path: GitHub's runner holds hundreds there, and each PowerShell that looked
+#: took 30-40 s in the pool (run 52842004570), its file past the test layer's 600 s (#6187); a module planted first on
+#: the path that exports one is the one run.
+OWN_MODULES = os.path.join(os.path.dirname(POWERSHELL), "Modules")
 REPO = "example-owner/TagPup"
 #: The scripts install_app.py imports, and the installer: the rest of the tree is TagPup's package, copied whole.
 SCRIPTS = ("install_app.py", "_root.py", "code_snapshot.py", "Install-TagPup.ps1")
@@ -311,16 +317,20 @@ def write_bytes(path, data):
         handle.write(data)
 
 
-@functools.lru_cache(maxsize=None)
+def powershell(script):
+    """A Windows PowerShell command the tests run themselves, `script` (completed): its own modules alone
+    (OWN_MODULES), whatever this machine's PSModulePath holds."""
+    return processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
+                         timeout=RUN_SECONDS, stdin=subprocess.DEVNULL, env=dict(os.environ, PSModulePath=OWN_MODULES))
+
+
 @functools.lru_cache(maxsize=None)
 def owned_by_administrators():
     """Whether what this account makes is owned by Administrators: its token's default owner, the fact
     Install-TagPup.ps1's $Owner asks to call a run an administrator's. An elevated UAC token's owner is Administrators;
     the built-in Administrator's, elevated with no UAC (GitHub's runner), is the account itself, which the installer
     grants by name as it does an account not elevated (#6188). IsUserAnAdmin() says elevated, a different fact."""
-    done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                          "[Security.Principal.WindowsIdentity]::GetCurrent().Owner.Value"],
-                         capture_output=True, text=True, timeout=RUN_SECONDS, stdin=subprocess.DEVNULL)
+    done = powershell("[Security.Principal.WindowsIdentity]::GetCurrent().Owner.Value")
     assert done.returncode == 0, done.stderr
     return done.stdout.strip() == "S-1-5-32-544"
 
@@ -366,11 +376,14 @@ def let_go(lock):
     k.CloseHandle(lock[1].event)
 
 
-def swap_once_read(lock, given, planted, swapped, done):
+def swap_once_read(lock, given, planted, swapped, done, held=None):
     """What an account that may write the folder of a file an administrator gives could do: once another process has
-    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set)."""
+    opened `given` (`lock`, its oplock, broken) and closed it, replace it with `planted` (`swapped` set). `held`, if
+    given, is called while that open waits on the oplock: the reader stands still until it returns."""
     while not done.is_set() and kernel32().WaitForSingleObject(lock[1].event, 50) != 0:
         pass
+    if held and not done.is_set():
+        held()
     let_go(lock)
     began = time.monotonic()
     while not done.is_set() and time.monotonic() - began < 5:   # until the reader's open has come
@@ -512,11 +525,7 @@ class Installer(unittest.TestCase):
         windows = self.env["SYSTEMROOT"]
         self.env["PATH"] = os.pathsep.join([self.bin, os.path.join(windows, "System32"), windows,
                                             os.path.dirname(POWERSHELL)])
-        # Windows PowerShell's own modules alone, as a server has them: its first cmdlet outside its core (Get-Acl)
-        # looks through every module on PSModulePath, and the run's LOCALAPPDATA, the test's, holds no cache of them.
-        # GitHub's runner has hundreds there: a run took 30-43 s to its first line in the pool (run 52842004570), one
-        # stopped at its parameters 0.3 s, and the file ran past the test layer's 600 s (#6187).
-        self.env["PSModulePath"] = os.path.join(os.path.dirname(POWERSHELL), "Modules")
+        self.env["PSModulePath"] = OWN_MODULES
 
     def gh(self, tag=None, tags=(), assets=None, attest=0):
         with open(self.gh_json, "w", encoding="utf-8") as handle:
@@ -639,8 +648,7 @@ class Installer(unittest.TestCase):
         """{path under `folder`: its owner|its rights as SDDL} of `folder` and everything beneath it; the flag saying
         Windows propagated them (AI, which icacls /reset sets) left out: it is no right."""
         began = time.monotonic()
-        done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", "& {%s} '%s'" % (RIGHTS, folder)],
-                             capture_output=True, text=True, timeout=RUN_SECONDS, stdin=subprocess.DEVNULL)
+        done = powershell("& {%s} '%s'" % (RIGHTS, folder))
         self.assertEqual(0, done.returncode, done.stderr)
         timed("%s rights: %.1f s" % (self._testMethodName, time.monotonic() - began))
         return {path: re.sub(r"\|D:(P?)AI\(", r"|D:\1(", rest)
