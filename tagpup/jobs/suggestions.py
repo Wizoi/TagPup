@@ -34,6 +34,13 @@ folder, MAX_LOOKED_FOLDERS a library, the oldest folder dropped -- and let go wh
 library is forgotten or unused for the idle period (release_looks). A folder added to the
 library while its run is going leaves the run in memory; the next start is a persisted run,
 which drops what was in memory. docs/ARCHITECTURE.md, "Analyse-only Suggest".
+
+A run is started by somebody (tagpup.core.actor, as the request that started it acts): its thread acts as them, so
+what it writes is theirs, and a person who is not the admin -- the admin capped at the public address among them --
+runs one at a time, and starts none while SHARED_RUNS are under way in this process, in any library: the admin and
+this PC always start theirs (the slot kept for them). The count is the module's registry of runs (_runs), read and
+added to under its lock in one step (_why_not, start); each run's place in it is let go when its thread ends,
+however it ends. The route asks the same rule before it walks the folder (room_for).
 """
 import collections
 import concurrent.futures
@@ -44,8 +51,9 @@ import threading
 
 import numpy as np
 
-from tagpup.core import paths
+from tagpup.core import actor, paths
 from tagpup.core.gpu_turns import Cancelled, OtherModelsInUse
+from tagpup.core.result import Conflict
 from tagpup.services import libraries, suggester
 from tagpup.services.search import FfmpegGone
 
@@ -67,6 +75,15 @@ WAITING_FOR_THE_INDEX = "Waiting for this folder to be indexed first"
 
 #: What a cancelled run says.
 CANCELLED = "Cancelled. What was suggested before is kept."
+
+#: The Suggest runs under way in this process, in every library and anyone's, at which a person who is not the admin
+#: starts no other: the admin and this PC start theirs beside them (the slot kept for them), never refused by a count.
+SHARED_RUNS = 3
+
+#: What a person who is not the admin is told when their start is not taken: one of theirs is under way, or the
+#: process has SHARED_RUNS under way. Neither names a folder, a library or another person.
+ONE_OF_YOURS = "A Suggest you started is still under way; start the next when it has finished."
+BUSY = "Suggest is busy with other folders just now; try again when one has finished."
 
 #: Called with a library's key when its looking runs' memory is used, to say the process's idle registry
 #: so (the web fills it in: tagpup.web.tagpup_routes.idle_caches): each library's is its own entry.
@@ -198,6 +215,41 @@ def under_way():
                                   "status": status["status"], "completed": status.get("completed", 0),
                                   "total": status.get("total", 0), "message": status.get("message", "")})
     return found
+
+
+def _why_not(who, every):
+    """Why `who` (an Actor, or None: this PC) may not start a run now, beside the runs `every` (SuggestionRuns) have
+    started and not ended: ONE_OF_YOURS, BUSY, or None. The one rule, under _runs_lock: asked by the route before it
+    walks a folder (room_for) and by start as it claims its place."""
+    if who is None or who.admin:
+        return None
+    started = []
+    for runs in every:
+        with runs.lock:
+            started.extend(who_started for who_started, _place in runs.starters.values())
+    if any(other is not None and other.login == who.login for other in started):
+        return ONE_OF_YOURS
+    return BUSY if len(started) >= SHARED_RUNS else None
+
+
+def _every(runs):
+    """The registry's runs and `runs` (one made outside it, by a test), under _runs_lock."""
+    return {id(each): each for each in (*_runs.values(), runs)}.values()
+
+
+def room_for(library, folder):
+    """Raise Conflict (ONE_OF_YOURS, BUSY) when the person acting now (tagpup.core.actor) may not start a Suggest run
+    of `folder` in `library`: what the route asks before it walks the folder. A run of the folder already under way is
+    no refusal (start answers its status)."""
+    runs = runs_for(library)
+    key = paths.key(folder)
+    with _runs_lock:
+        with runs.lock:
+            if runs.statuses.get(key, {}).get("status") in ("preparing", "running"):
+                return
+        why = _why_not(actor.current(), _every(runs))
+    if why:
+        raise Conflict(why)
 
 
 def forget(library):
@@ -333,6 +385,10 @@ class SuggestionRuns:
         self.spellings = {}
         #: {folder key: the folder as its run was handed it}: what the Activity page names.
         self.folders = {}
+        #: {folder key: (the Actor who started its run (None: this PC), its place)}, from start until its thread
+        #: ends: the runs under way that _why_not counts. The place is the run's own, so an earlier run's thread
+        #: ending after the folder's next start lets go of nothing of it.
+        self.starters = {}
         #: {folder key: the Event its run's cancel sets}.
         self.cancels = {}
 
@@ -481,7 +537,11 @@ class SuggestionRuns:
         something with `suggest(path, metadata)`, `offered(suggestion)` -> (tags, people,
         title) as the panel shows them, `consensus(suggestions)`, and `model_key` -- and,
         if it holds something for the run, `end()`, called when the run is over.
+
+        The run is the person's acting now (tagpup.core.actor): Conflict, nothing started, when they may not start one
+        (_why_not); its thread acts as them.
         """
+        who = actor.current()
         key = paths.key(folder)
         looking = bool(getattr(work, "looking", False))
         # A photo whose suggestion failed is tried again, so it is not done yet.
@@ -490,22 +550,40 @@ class SuggestionRuns:
                 done = sum(1 for found in self.looks.get(key, {}).values() if _succeeded(found))
         else:
             done = sum(1 for found in self._saved(folder).values() if _succeeded(found))
-        with self.lock:
-            status = self.statuses.get(key)
-            if status and status.get("status") in ("preparing", "running"):
-                return status["status"]
-            self.statuses[key] = {"status": "preparing", "completed": done, "total": 0}
-            self.folders[key] = paths.stored(folder)
-            self.cancels[key] = _Event()
-            if looking:
-                self._keep_looking_at(key)
-            else:
-                # The folder is the library's: what was found in memory while it was not is
-                # let go, and this run keeps its own in the library.
-                self.looks.pop(key, None)
-        threading.Thread(target=self.run_looking if looking else self.run, args=(folder, work),
+        # The claim: what is under way, in every library, counted and this run added in one step.
+        with _runs_lock:
+            with self.lock:
+                status = self.statuses.get(key)
+                if status and status.get("status") in ("preparing", "running"):
+                    return status["status"]
+            why = _why_not(who, _every(self))
+            if why:
+                raise Conflict(why)
+            with self.lock:
+                self.statuses[key] = {"status": "preparing", "completed": done, "total": 0}
+                self.folders[key] = paths.stored(folder)
+                self.cancels[key] = _Event()
+                place = self.starters[key] = (who, object())
+                if looking:
+                    self._keep_looking_at(key)
+                else:
+                    # The folder is the library's: what was found in memory while it was not is
+                    # let go, and this run keeps its own in the library.
+                    self.looks.pop(key, None)
+        threading.Thread(target=self._started, args=(key, place, self.run_looking if looking else self.run, folder, work),
                          name="FolderSuggestionsThread", daemon=True).start()
         return "running"
+
+    def _started(self, key, place, body, folder, work):
+        """A started run's thread: `body` acting as who started it (`place`'s), so what it writes is theirs; its place
+        among the runs under way let go when it ends, however it ends."""
+        try:
+            with actor.acting(place[0]):
+                body(folder, work)
+        finally:
+            with self.lock:
+                if self.starters.get(key) is place:
+                    del self.starters[key]
 
     def cancel(self, folder):
         """Stop the folder's run: at once while it waits -- for the folder's index, or for

@@ -12,7 +12,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from service_fixture import TempLibrary  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
-from tagpup.core import paths  # noqa: E402
+from tagpup.core import actor, paths  # noqa: E402
+from tagpup.core.result import Conflict  # noqa: E402
+from tagpup.jobs import suggestions as suggestion_jobs  # noqa: E402
 from tagpup.jobs.suggestions import SuggestionRuns  # noqa: E402
 import photo_rows  # noqa: E402
 
@@ -80,6 +82,51 @@ class StartingARun(RunsCase):
 
     def test_a_folder_nobody_asked_about_is_idle(self):
         self.assertEqual(self.runs.status(self.folder), {"status": "idle"})
+
+
+class WhoStartedARun(RunsCase):
+    TERN = actor.Actor("tern", False)
+
+    def test_the_run_s_thread_acts_as_the_person_who_started_it(self):
+        seen = []
+        work = Work(self.photos)
+        work.begin = lambda: seen.append(actor.login()) or Model()
+        with actor.acting(self.TERN):
+            self.runs.start(self.folder, work)
+        self.wait_for("completed")
+        self.assertEqual(["tern"], seen, "what the run writes is theirs, not this PC's")
+
+    def test_their_place_is_let_go_when_the_run_ends_however_it_ends(self):
+        work = Work(self.photos)
+
+        def broken():
+            raise OSError("the card went away")
+        work.begin = broken
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        other = os.path.join(self.lib.photos, "Lakes")
+        with actor.acting(self.TERN):
+            self.runs.start(self.folder, work)
+            self.wait_for("error")
+            wait_until(lambda: self.started(other), what="their next start taken once the broken run has ended")
+            self.wait_for_folder(other, "error")
+            wait_until(lambda: self.started(self.folder, Work(self.photos, gate)),
+                       what="their next start taken once the empty folder's run has ended")
+            with self.assertRaises(Conflict) as refused:
+                self.runs.start(other, Work({}))
+        self.assertEqual(suggestion_jobs.ONE_OF_YOURS, str(refused.exception))
+        gate.set()
+        self.wait_for("completed")
+
+    def started(self, folder, work=None):
+        """Whether a start of `folder` is taken now (not refused)."""
+        try:
+            return self.runs.start(folder, work or Work({}))
+        except Conflict:
+            return False
+
+    def wait_for_folder(self, folder, status):
+        wait_until(lambda: self.runs.status(folder).get("status") == status, 10, what="the run " + status)
 
 
 class RenamedPhotos(RunsCase):
