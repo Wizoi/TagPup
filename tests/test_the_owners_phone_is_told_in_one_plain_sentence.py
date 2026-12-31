@@ -149,7 +149,8 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
         for kind, n in ((alerts.MANY_VIEWS, "900"), (alerts.MANY_VIEWS, 9.5), (alerts.MANY_VIEWS, "Wren Ashdown"),
                         (alerts.NEW_PASSKEY, 1), ("Wren Ashdown", None)):
             self.assertRaises(ValueError, alerts.tell, kind, n)   # at most one integer, and never a name
-        self.assertEqual("Somebody looked at 900 photos today, far more than they normally do.", said[0])
+        # A face's crop is a view as a photo's smaller copy is (tagpup.web.bytes_served): the sentence says both.
+        self.assertEqual("Somebody looked at 900 photos and faces today, far more than they normally do.", said[0])
 
 
 class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
