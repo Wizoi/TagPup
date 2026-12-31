@@ -1,6 +1,6 @@
 /**
  * The UserPromptSubmit hook that tells a long main session to hand over and /clear: the owner types a prompt in a
- * session whose last call carried over 250k of context and the main session is told; under it, or with anything
+ * session whose last call carried over 200k of context and the main session is told; under it, or with anything
  * wrong with the payload or the file, nothing is said and the prompt goes through. No text of the transcript reaches
  * its output.
  */
@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { COMMIT_POINT, DESIGN_LIMIT, DESIGN_MARK, LIMIT, WORKER_LIMIT, lastContext } from "../../.claude/hooks/context-budget.mjs";
+import { COMMIT_POINT, DESIGN_LIMIT, DESIGN_MARK, WORKER_LIMIT, lastContext } from "../../.claude/hooks/context-budget.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)),
                        "..", "..", ".claude", "hooks", "context-budget.mjs");
@@ -60,7 +60,8 @@ test("the last call counts: a session back under the budget, or never over it, i
   inAHome([call(2, 900000, 0), said, call(2, 120000, 5000), said], (file) => {
     assert.equal(hook({ transcript_path: file }).stdout, "");
   });
-  inAHome([call(LIMIT, 0, 0)], (file) => assert.equal(hook({ transcript_path: file }).stdout, ""));
+  inAHome([call(200000, 0, 0)], (file) => assert.equal(hook({ transcript_path: file }).stdout, ""));
+  inAHome([call(200001, 0, 0)], (file) => assert.match(hook({ transcript_path: file }).stdout, /over 200k/));
 });
 
 test("an API error's record of zeros is not a call: the one before it counts", () => {

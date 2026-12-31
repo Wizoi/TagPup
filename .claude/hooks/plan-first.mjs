@@ -20,11 +20,13 @@
  *
  * And it refuses launching either worker from a main session whose last call carried more than LAUNCH_LIMIT tokens of
  * context (DECISIONS 2026-12-18, the retro's action 1; #5058: 17 compactions of main sessions in a week, and a worker
- * briefed from a compacted context): read from the payload's `transcript_path` by context-budget.mjs's reader (usage
- * only, never message text). A session whose transcript records a compaction is refused the same way, whatever its
+ * briefed from a compacted context; the line moved from 250k to 200k by DECISIONS 2026-12-30, #6305): read
+ * from the payload's `transcript_path` by context-budget.mjs's reader (usage only, never message text).
+ * A session whose transcript records a compaction is refused the same way, whatever its
  * last call carried (context-budget.mjs's `compacted`). A transcript that is missing or cannot be read allows. A
  * launch from a subagent (the payload carries `agent_id`: an orchestrator) is judged by that subagent's own transcript,
- * not the main session's, and told to checkpoint and stop rather than /clear (#5348).
+ * not the main session's, and told to checkpoint and stop rather than /clear (#5348). It is held to the same
+ * LAUNCH_LIMIT, so an orchestrator's launch line is 200k too.
  *
  * And a worker brief citing a plan is refused unless the plan cites the owner's decision for the unit the brief names
  * (DECISIONS 2026-12-18, the retro's action 2; #5059: the Takeout reader was built as a unit of an approved plan, with
@@ -46,8 +48,8 @@ export const WORKERS = new Set(["tagpup-worker", "tagpup-worker-small"]);
 const CHARTER = /tagpup-owner-([a-z]+)/gi;
 const TEMPLATE = "docs/plans/README.md";
 export const MOST_ITEMS = 3;
-/** A main session past this context hands over before it delegates (DECISIONS 2026-12-18). */
-export const LAUNCH_LIMIT = 250000;
+/** A session past this context hands over before it delegates (DECISIONS 2026-12-18, 2026-12-30; #6305). */
+export const LAUNCH_LIMIT = 200000;
 const ITEM = /^\d+[.)](\s|$)/;
 const FENCE = /^[ \t]*(```|~~~)/;
 
@@ -189,10 +191,10 @@ export function workItems(prompt) {
 export function reasonToBlock(agentType, prompt, exists, { context = null, compacted = false, readPlan = () => null, subagent = false } = {}) {
   if (!WORKERS.has(agentType)) return null;
   const handOver = subagent
-    ? "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Checkpoint its state file and stop; the " +
-      "main session relaunches it."
-    : "(DECISIONS 2026-12-18; #5058): a worker is not launched from here. Write the handoff memory; the " +
-      "owner clears (/clear), and the next session launches the worker.";
+    ? "(DECISIONS 2026-12-18, 2026-12-30; #5058, #6305): a worker is not launched from here. " +
+      "Checkpoint its state file and stop; the main session relaunches it."
+    : "(DECISIONS 2026-12-18, 2026-12-30; #5058, #6305): a worker is not launched from here. " +
+      "Write the handoff memory; the owner clears (/clear), and the next session launches the worker.";
   if (typeof context === "number" && context > LAUNCH_LIMIT) {
     return `This session's last call carried ${Math.round(context / 1000)}k tokens of context, over ` +
       `${LAUNCH_LIMIT / 1000}k ${handOver}`;
