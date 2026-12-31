@@ -179,13 +179,12 @@ class AShelfOfPhotos(CaptionSweep):
         code, said = self.sweep()
         self.assertIn("to read 0", said)
 
-        # One undo puts the caption back as the photo shows it: its XMP copy, which the reader takes. The undo is the
-        # own writer's patch, which writes a caption into the XMP alone and leaves IPTC's and EXIF's as the sweep left
-        # them, cleared (DECISIONS 2026-11-03, A KEYWORD OR CAPTION SAVE WRITES THE XMP COPY ONLY; docs/domains/files.md,
-        # "Known, by this design").
+        # One undo puts the caption back as the photo held it. The sweep cleared IPTC's and EXIF's copies too, so a patch
+        # of the XMP alone would leave them as the sweep wrote them: the undo is the rewrite, and the file holds every
+        # copy it held before (fd73e8b24, DC2).
         undone = journal_service.undo(self.library, change, apply=True, fields=field_values.opened())
         self.assertTrue(undone.ok, undone.errors)
-        self.assertEqual((TITLE, None, None), self.captions_of(self.same))
+        self.assertEqual((TITLE, TITLE, TITLE), self.captions_of(self.same))
         self.assertEqual("Relay", field_of(self.more, "IPTC:Caption-Abstract"))
 
     def test_each_line_reaches_a_redirected_log_as_it_is_said(self):

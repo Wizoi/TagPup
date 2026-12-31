@@ -139,12 +139,12 @@ class WhatTheFileKept(KeptCase):
         self.assertEqual(sorted(["Beach", cut]), sorted(raw["IPTC:Keywords"]))
         self.assertEqual(["Beach", LONG], keywords_of(photos[0]))
 
-        # The undo is a save like another: the own writer's patch of the XMP alone, IPTC's cut copy left as it was
-        # (fields.XMP_ONLY), which no reader of the tags takes while XMP holds a keyword.
+        # The write put a cut copy into IPTC, so a patch of the XMP alone would leave it as the write made it: the undo
+        # is the rewrite, and each file holds again only what it held before (fd73e8b24, DC2).
         undone = self.undo(change)
         self.assertEqual((3, []), (undone.changed, undone.errors))
         for path in photos:
-            self.assertEqual((["Beach"], ["Beach"], sorted(["Beach", cut])),
+            self.assertEqual((["Beach"], ["Beach"], ["Beach"]),
                              (keywords_of(path), self.indexed(path), self.iptc_of(path)))
 
     def test_a_file_changed_outside_since_its_write_is_not_taken_as_the_writes(self):
