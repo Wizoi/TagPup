@@ -182,12 +182,12 @@ def create_app(startup=None, pages=None, *, runtime, lifecycle=None, door=securi
     app.after_request(roots_ingress.mark)
     app.before_request(_start_clock)
     app.before_request(_act_as_the_person)
-    app.teardown_request(_done_acting)
     app.after_request(_never_cache_json)
     app.after_request(_gzip_big_json)
     app.after_request(_log_slow)
     app.after_request(_count_what_is_served)
     app.teardown_request(_log_failure)
+    app.teardown_request(_done_acting)   # the last registered, so the first run: no teardown's raising leaves the person on the thread
     app.register_error_handler(500, _api_failure)
     app.register_blueprint(libraries.picker)
     app.register_blueprint(rules_routes.routes)
@@ -422,17 +422,24 @@ def _api_failure(error):
     return responses.error(500, str(raised) if raised is not None else error.description)
 
 
+#: Where a request keeps the token of the person it acts as, until its teardown lets go (_act_as_the_person).
+_ACTING = "tagpup.actor_token"
+
+
 def _act_as_the_person():
     """before_request, the last, once the library is open (a migration it ran is this PC's): what this request changes
     is the person's signed in at the remote door, and at this PC the home's admin's (auth.acting, the one rule;
     tagpup.core.actor, the one carrier; the journal stamps each change with it). Let go at its teardown, so a thread
-    the server reuses carries nobody's."""
+    the server reuses carries nobody's. The token is kept with this request (its environ), not in `g`: `g` is the app
+    context's, which a request of this app made while another is under way in the same thread shares (Flask's test
+    client answering a second tab inside the first), so the second's token replaced the first's, the first's end found
+    none and its person stayed on the thread: this PC's later changes were stamped as theirs (#6400)."""
     who = auth.acting()
-    g.actor_token = actor.begin(None if who is None else actor.Actor(who.login, who.is_admin))
+    request.environ[_ACTING] = actor.begin(None if who is None else actor.Actor(who.login, who.is_admin))
 
 
 def _done_acting(_error):
-    token = g.pop("actor_token", None)
+    token = request.environ.pop(_ACTING, None)
     if token is not None:
         actor.end(token)
 

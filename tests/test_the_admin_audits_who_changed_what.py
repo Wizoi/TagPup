@@ -26,6 +26,7 @@ from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import sync  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -239,6 +240,61 @@ class TheAdminAuditsWhoChangedWhat(RemoteDoor):
         self.assertIsNone(answer["by"])
         self.assertIsNone(self.last(capped, self.pier[1]), "Tern's change, to the capped admin")
         self.assertEqual("Ada Warden", self.last(capped, self.dune[1])["by"], "their own")
+
+    def test_a_save_answered_while_another_persons_request_is_under_way_leaves_this_pc_its_own_changes(self):
+        """Heron's save is answered while Tern's request is under way (a second tab: Flask's test client answers it
+        inside the first, as these tests make two requests at once, in one thread), both at the remote door's one app
+        as a server has it: the save is Heron's, and once both have ended a change this PC makes outside any request
+        -- a setting, as the CLI changes one -- names no one. Each request's person was kept in the app context the
+        two shared, so the second's end let go of its own and the first's stayed on: this PC's next changes were
+        Tern's (#6400)."""
+        door = self.app()
+        tern, _ = self.signed_in("tern", door)
+        heron, _ = self.signed_in("heron", door)
+        real, saved = journal_service.last_change, []
+
+        def while_terns_is_read(*args, **kwargs):
+            if not saved:
+                saved.append(self.tag(heron, self.pier, "Gull"))
+            return real(*args, **kwargs)
+        with mock.patch.object(journal_service, "last_change", while_terns_is_read):
+            self.assertEqual("Tern Holloway", self.last(tern, self.pier[1])["by"], "read before Heron's save")
+        self.assertEqual("Heron Holloway", self.last(self.warden, self.pier[1])["by"])
+        changed = library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Lantern"})
+        self.assertIsNone(changed.refused, changed.refused)
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            made_by = conn.execute("SELECT actor FROM changes WHERE id = ?", (self.newest(),)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertIsNone(made_by, "this PC's change, made outside any request")
+
+    def test_a_failed_request_whose_log_cannot_be_written_still_leaves_this_pc_its_own_changes(self):
+        """Tern's request raises, and its failure cannot be logged either (the request log's write raises): the request
+        still lets go of Tern, so a change this PC makes afterwards outside any request names no one. The person was
+        let go by the last teardown, after the failure's log, and a teardown that raises skips the ones after it."""
+        from tagpup.web import app as web_app
+        from tagpup.web import history_routes
+
+        def fails(*args, **kwargs):
+            raise RuntimeError("the answer could not be made")
+
+        def unlogged(*args, **kwargs):
+            raise OSError("the request log cannot be written")
+        with mock.patch.object(history_routes, "jsonify", fails), \
+                mock.patch.object(web_app.requests_log, "error", unlogged):
+            try:
+                self.last(self.tern, self.pier[1])
+            except Exception:  # noqa: BLE001 -- the test client hands on what the teardown raised
+                pass
+        changed = library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Lantern"})
+        self.assertIsNone(changed.refused, changed.refused)
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            made_by = conn.execute("SELECT actor FROM changes WHERE id = ?", (self.newest(),)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertIsNone(made_by, "this PC's change, made outside any request")
 
     def test_a_viewer_is_not_told(self):
         viewer, _ = self.signed_in("wren")
