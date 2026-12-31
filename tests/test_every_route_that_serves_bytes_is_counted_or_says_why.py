@@ -4,7 +4,8 @@ tagpup.web.libraries.page_blueprint), are the code's and never a photo. Each key
 serves, and none is in both; each person's route counted is one tagpup.web.security.FILE_READS refuses to another
 site's page, so the two lists of a photo's byte routes cannot drift apart. A route answers bytes when its view, or a
 helper of its own module it calls, builds a Response, sends a file, or answers through tagpup.web.responses' image,
-photo or ranged, or a page of its own.
+photo or ranged, or a page of its own. A ZIP counted (usage.ZIP: streamed, no length) sends a bytes_served.Counted, or
+its bytes would be counted as none (docs/plans/door-hardening.md, DV8).
 """
 import inspect
 import os
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 
 from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import usage  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import bytes_served, security  # noqa: E402
 
@@ -34,11 +36,16 @@ def _source(function):
         return ""
 
 
-def _answers_bytes(view):
+def _sources(view):
+    """The view's source and each helper of its own module it calls."""
     source = _source(view)
     module = sys.modules.get(view.__module__)
     helpers = [getattr(module, name) for name in set(CALL.findall(source)) if inspect.isfunction(getattr(module, name, None))]
-    return any(BYTES.search(each) for each in [source] + [_source(helper) for helper in helpers])
+    return [source] + [_source(helper) for helper in helpers]
+
+
+def _answers_bytes(view):
+    return any(BYTES.search(each) for each in _sources(view))
 
 
 class EveryRouteThatServesBytes(unittest.TestCase):
@@ -67,6 +74,12 @@ class EveryRouteThatServesBytes(unittest.TestCase):
         self.assertEqual([], sorted(set(bytes_served.SERVED) - set(rules)), "a counted key no door serves")
         self.assertEqual([], sorted(set(bytes_served.APART) - set(rules)), "a key set apart that no door serves")
         self.assertEqual(set(), set(bytes_served.SERVED) & set(bytes_served.APART))
+
+    def test_each_zip_counted_sends_its_bytes_through_counted(self):
+        rules = self.rules()
+        zips = [rule for rule, (_whose, what) in bytes_served.SERVED.items() if what({}, {"n": 0})[0] == usage.ZIP]
+        self.assertEqual(["/api/albums/download", "/s/<token>/download"], sorted(zips))
+        self.assertEqual([], [rule for rule in zips if not any("Counted(" in each for each in _sources(rules[rule]))])
 
     def test_each_persons_route_counted_is_a_file_read_another_site_may_not_embed(self):
         persons = [rule for rule, (whose, _what) in bytes_served.SERVED.items() if whose == bytes_served.PERSON]
