@@ -384,12 +384,10 @@ def by_port(apps):
     return dispatch
 
 
-#: Where the server listens. LOCAL, this PC only, is the default *(owner, 2026-09-26)*: the
-#: apps hold a private photo library and have no logins. LAN, every interface, is for
-#: phase 10, when other people on the home network get logins of their own; nothing
-#: chooses it but `tagpup_web.py --listen lan`.
-LOCAL, LAN = "local", "lan"
-LISTEN = (LOCAL, LAN)
+#: Where the server listens: this PC only *(owner, 2026-09-26)*. There is no other choice; who is away reaches it
+#: through a proxy on this PC, which forwards to the remote door's ports.
+LOCAL = "local"
+LISTEN = (LOCAL,)
 
 #: The errors that mean this machine has no IPv6 loopback, not that the port is taken:
 #: the server then listens on 127.0.0.1 alone.
@@ -397,7 +395,7 @@ _NO_IPV6 = {errno.EADDRNOTAVAIL, errno.EAFNOSUPPORT, getattr(errno, "WSAEADDRNOT
             getattr(errno, "WSAEAFNOSUPPORT", -1), 10049, 10047}
 
 
-def _listening(family, host, port, dual_stack=False):
+def _listening(family, host, port):
     """One listening socket on (host, port), bound exclusively where Windows offers it."""
     exclusive = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
     sock = socket.socket(family, socket.SOCK_STREAM)
@@ -408,7 +406,7 @@ def _listening(family, host, port, dual_stack=False):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         if family == socket.AF_INET6:
             try:
-                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0 if dual_stack else 1)
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
             except (AttributeError, OSError):
                 pass   # a v6-only platform; localhost pays the fallback
         sock.bind((host, port))
@@ -433,21 +431,16 @@ def bind(port, listen=LOCAL):
     server (scripts/localserver.py). So the sockets are bound here, with
     SO_EXCLUSIVEADDRUSE where there is one, and handed to Waitress bound.
 
-    LOCAL (the default): 127.0.0.1 and ::1, one socket each, so `localhost` answers at
+    127.0.0.1 and ::1, one socket each, so `localhost` answers at
     once whichever address the browser tries first -- losing IPv6 cost two seconds a
     request from a browser that tries it first (tests/test_local_server_socket.py) --
     and nothing off this machine can connect at all. A machine without an IPv6 loopback
     gets 127.0.0.1 alone; a port another holds on either address is refused.
 
-    LAN: every interface, dual-stack where it can be had (phase 10; off by default).
+    Any other `listen` than LOCAL is refused (ValueError): no socket is bound beyond this PC.
     """
-    if listen == LAN:
-        try:
-            return [_listening(socket.AF_INET6, "::", port, dual_stack=True)]
-        except OSError:
-            return [_listening(socket.AF_INET, "", port)]
     if listen != LOCAL:
-        raise ValueError("listen is %s, not %r" % (" or ".join(LISTEN), listen))
+        raise ValueError("listen is %s, not %r" % (LOCAL, listen))
     for _attempt in range(5 if port == 0 else 1):
         v4 = _listening(socket.AF_INET, "127.0.0.1", port)
         chosen = v4.getsockname()[1]
@@ -468,7 +461,7 @@ def bind(port, listen=LOCAL):
 
 def bind_all(ports, listen=LOCAL, remote=()):
     """The listening sockets for every port of `ports`, in order, then for every port of `remote`, the remote door's,
-    on this PC's loopback whatever `listen` says (the proxy that forwards to it is on this PC): all of them, or none --
+    on this PC's loopback like the rest (the proxy that forwards to it is on this PC): all of them, or none --
     a port another holds closes the ones already bound, and raises. What a launcher binds
     before it does anything else, so two launches at once do not both start a server
     (tagpup.launcher)."""
@@ -485,19 +478,18 @@ def bind_all(ports, listen=LOCAL, remote=()):
     return sockets
 
 
-def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
+def serve(apps, ready=None, threads=THREADS, sockets=None):
     """Serve `apps` (port -> app) from this process until stopped, on this machine's
-    loopback addresses unless `listen` is LAN (bind), or on `sockets` already bound
+    loopback addresses (bind), or on `sockets` already bound
     (bind_all). `ready()` is called once the ports are bound and before the first request
     is answered: what opens the browser, since a page opened before that has nothing to
     reach."""
     if sockets is None:
-        sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR], listen,
+        sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR],
                            remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
-    logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (
+    logger.info("Serving %s, on this PC only", ", ".join("TagPup (%s door) on port %d" % (
         accounts.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
-                                            for port, app in apps.items()),
-                "on this PC only" if listen == LOCAL else "on every interface")
+                                            for port, app in apps.items()))
     # An interrupt ends the serve -- Ctrl+C, or the update's switch (tagpup.deploy.updater.Switch, which ready()
     # starts) -- and Waitress catches it only inside run(). One arriving before that, while a loaded machine is still
     # starting Waitress's threads, ends the serve the same way (docs/findings.md, #6296).

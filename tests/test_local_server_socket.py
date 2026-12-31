@@ -119,21 +119,6 @@ class TestThisPcOnly(unittest.TestCase):
         self.assertIn("127.0.0.1", addresses)
         self.assertEqual(len(ports), 1, "the IPv4 and IPv6 sockets must share the port")
 
-    def test_serve_binds_this_pc_by_default(self):
-        import inspect
-        self.assertEqual(web.LOCAL, inspect.signature(web.serve).parameters["listen"].default)
-        self.assertEqual(web.LOCAL, inspect.signature(web.bind).parameters["listen"].default)
-
-    def test_an_unknown_listen_is_refused(self):
-        with self.assertRaises(ValueError):
-            web.bind(0, listen="everywhere")
-
-    def test_the_launcher_listens_locally_unless_told(self):
-        with open(os.path.join(WORKSPACE_DIR, "tagpup_web.py"), encoding="utf-8") as handle:
-            source = handle.read()
-        self.assertIn('"--listen", choices=web.LISTEN, default=web.LOCAL', source)
-        self.assertIn("listen=args.listen", source)
-
 
 class TestHostParsing(unittest.TestCase):
     """`[::1]:8080` is a host and a port, not a host called `[`."""

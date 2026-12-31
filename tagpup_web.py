@@ -174,9 +174,6 @@ def main(argv=None):
                         help="load the models at start, for a first Suggest that does not wait for them. "
                              "Off by default: they load when Suggest or indexing first needs them (about 15 s), "
                              "and sit on the graphics card only while they are used")
-    parser.add_argument("--listen", choices=web.LISTEN, default=web.LOCAL,
-                        help="local (the default): answer this PC only. lan: every interface, for phase 10, "
-                             "when the apps have logins; until then the apps answer anyone who can reach them")
     parser.add_argument("--installed", default=None,
                         help="the installed app's folder, which the launchers name (kept so they need no change)")
     parser.add_argument("--check", action="store_true",
@@ -263,7 +260,7 @@ def main(argv=None):
             if args.reload:
                 break   # the reloader's child binds, in serve()
             try:
-                sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports + public_ports)
+                sockets = web.bind_all([args.tagpup_port], web.LOCAL, remote=remote_ports + public_ports)
                 break
             except OSError as e:
                 tell("The ports are not free yet (%s); trying again." % e)
@@ -277,7 +274,7 @@ def main(argv=None):
         # any model is started, so a start that loses them -- a launch took them while an
         # install waited out a job -- exits at once having begun nothing (docs/findings.md, #805).
         try:
-            sockets = web.bind_all([args.tagpup_port], args.listen, remote=remote_ports + public_ports)
+            sockets = web.bind_all([args.tagpup_port], web.LOCAL, remote=remote_ports + public_ports)
         except OSError as e:
             logger.warning("The ports are held by another server (%s); this one is not started.", e)
             return serving.PORTS_TAKEN
@@ -371,7 +368,7 @@ def main(argv=None):
         if args.open != "none" and not opened:
             open_page(page_url(args.tagpup_port))
     try:
-        web.serve(apps, ready=ready, listen=args.listen, sockets=sockets)
+        web.serve(apps, ready=ready, sockets=sockets)
     finally:
         if switch is not None:
             switch.stop()
