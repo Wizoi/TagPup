@@ -68,9 +68,11 @@ def is_guest(cursor, gathering_id, contributor_id):
 
 
 def guests(cursor, gathering_id):
-    """How many guests the gathering has through its drop link, every link it had: its contributors of the drop source
-    (contributors_by_gathering)."""
-    return cursor.execute("SELECT COUNT(*) FROM contributors WHERE gathering_id = ? AND source = ?",
+    """How many guests the gathering's drop link has taken since it was made or opened again (`drop_opened_at`, written
+    by set_link and reopen in the same instant format as a contributor's `created_at`): its contributors of the drop
+    source named since then (contributors_by_gathering)."""
+    return cursor.execute("SELECT COUNT(*) FROM contributors c JOIN gatherings g ON g.id = c.gathering_id"
+                          " WHERE c.gathering_id = ? AND c.source = ? AND c.created_at >= g.drop_opened_at",
                           (gathering_id, SOURCE)).fetchone()[0]
 
 

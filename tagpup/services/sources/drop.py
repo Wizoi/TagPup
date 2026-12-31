@@ -47,9 +47,10 @@ sender's same bytes). One whose header does not decode is removed there, and so 
 again meanwhile: its guest was told it was received, and nothing more.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
-limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_GUESTS guests a gathering's drop link in all,
-counted in the write that adds one (`welcome`), so a link a stranger names again and again past the hours' limits holds a
-bounded list for the owner; at most MOST_OPEN uploads being sent a link, of which
+limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_GUESTS guests a gathering's drop link takes
+from its making or opening again, counted in the write that adds one (`welcome`), so a link a stranger names again and
+again past the hours' limits holds a bounded list for the owner, and the owner's Make a new link (or Open again) takes
+guests once more; at most MOST_OPEN uploads being sent a link, of which
 OPEN_A_GUEST a guest and OPEN_AN_ADDRESS an address (the address's limit key, kept in the upload's note), so no one guest
 holds the link's every place, and MOST_HELD bytes a link holds (taken in and not yet imported or rejected, whole and
 waiting, and being sent); a whole upload waiting for the fetch job holds no place of a file being sent, so a guest's
@@ -128,8 +129,9 @@ UPLOADS_PER_ADDRESS = accounts.Limit(500, 60 * 60.0, 0.0)
 UPLOADS_PER_LINK = accounts.Limit(5000, 60 * 60.0, 0.0)
 CHUNKS_PER_ADDRESS = accounts.Limit(40, 1.0, 0.0)
 CHUNKS_PER_LINK = accounts.Limit(200, 1.0, 0.0)
-#: The most guests a gathering takes through its drop link, every link it had, in all: a team's or a wedding's guests
-#: many times over, each phone handed on a name of its own (live: at most 1 a gathering, counted 2026-12-31).
+#: The most guests a gathering's drop link takes from its making or opening again (gather_drop.guests): a team's or a
+#: wedding's guests many times over, each phone handed on a name of its own (live: at most 1 a gathering, counted
+#: 2026-12-31). A new link starts a new count, so a link a stranger filled is the owner's to replace.
 MOST_GUESTS = 500
 #: The most boxes kind_of walks at a clip's top level, and inside its movie box: a phone's clip has fewer than ten of each.
 MOST_BOXES = 64
@@ -404,8 +406,8 @@ def _mac(secret, token, gathering_id, contributor_id):
 def welcome(data_folder, link, token, name, address):
     """A guest who gave `name`: a contributor of the link's gathering, through the drop source. {guest}: the word
     their uploads are begun with. Refused for a name that cannot be one (accounts.display_name_refusal), and past
-    MOST_GUESTS guests of the gathering's drop link, asked in the write that adds this one (GUESTS_FULL); TooMany past
-    GUESTS_PER_ADDRESS or GUESTS_PER_LINK."""
+    MOST_GUESTS guests the gathering's drop link took since it was made or opened again, asked in the write that adds
+    this one (GUESTS_FULL); TooMany past GUESTS_PER_ADDRESS or GUESTS_PER_LINK."""
     refusal = accounts.display_name_refusal(name)
     if refusal is not None:
         raise Refused(refusal)
