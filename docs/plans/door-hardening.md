@@ -114,6 +114,26 @@ Another plan (linux-install, on hold) later touches `web/auth.py`, `web/security
 merges. Its key-file sealing (L8) takes the sign-in providers file and also the alert settings file; its L2 owns a
 rename that never lands on a file.
 
+## Stages (2026-12-31)
+
+Merged before the stages: DV1, DH1, DN3, DV2, DC1, DN2, DN5, DV7. The rest run as stages side by side, each ending with
+one run of the tests its owners picked. An order is kept only for a real dependency, a function one unit adds that
+another calls or the same function (main session, 2026-12-31); units in one file but different functions run side by
+side and are resolved at the merge. For the units not yet merged this replaces the `Depends on` column and the
+paragraph on the files that stack them.
+
+| Stage | Wave | Units (order inside the stage) | Starts when |
+|---|---|---|---|
+| H0, the two in review | 0 | DH6a (its second quick review); DH4 (its fixes, quick review) | now |
+| H1 remote answers, Suggest held, copies bounded | 0 | DH7; DH9; DH6b after DH7 (`photos.page_copy`) | now |
+| H2 refusals counted, the local bind, browser rules | 0 | DH8; DN4; DH10 after DH8 (`auth.Dressed`) | now |
+| H3 undo by person, other sessions confirmed | 0 | DC2; DV6 | now |
+| H4 sign-in, joining and changes under a flood | 1 | DH2; DH3; DC3 | DH4 merged (`alerts.tell`) |
+| H5 close the public address, watch it | 1 | DH5a; DH5b and DH11 after DH5a (its route, `public_door.closed`) | DH4 merged |
+| H6 what a person or a guest takes, counted and bounded | 1 | DV4; DN1 | DH4 and DH6a merged |
+| H7 a person's passkeys and links | 1 | DV3; DV5 after DV3 (the sign-out answer) | DH4 merged |
+| Feature end | last | the whole suite on the trunk's tip, then the release | every stage closed |
+
 ## How it fails, across the units
 
 - Two processes at once (an update's hand-over): each counts alone in memory; both read the same account events and
