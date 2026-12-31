@@ -444,14 +444,15 @@ class ATestLeavesAProcessHoldingItsOutput(unittest.TestCase):
 
 
 class AMachineShortOfCommit(unittest.TestCase):
-    def test_four_files_at_most_and_fewer_as_the_commit_free_above_the_floor_shrinks(self):
-        self.assertEqual(4, run_tests.jobs_for(60 * GB))
-        self.assertEqual(4, run_tests.jobs_for(run_tests.FLOOR + 9 * run_tests.PER_FILE))
+    def test_twelve_files_at_most_and_fewer_as_the_commit_free_above_the_floor_shrinks(self):
+        self.assertEqual(12, run_tests.MAX_JOBS)
+        self.assertEqual(12, run_tests.jobs_for(60 * GB))
+        self.assertEqual(9, run_tests.jobs_for(run_tests.FLOOR + 9 * run_tests.PER_FILE))
         self.assertEqual(2, run_tests.jobs_for(run_tests.FLOOR + 2.5 * run_tests.PER_FILE))
         self.assertEqual(1, run_tests.jobs_for(run_tests.FLOOR + 0.2 * run_tests.PER_FILE))
 
     def test_the_run_takes_the_jobs_the_machine_allows_unless_told(self):
-        for argv, free, expected in (([], 60 * GB, 4), ([], run_tests.FLOOR + 2.5 * run_tests.PER_FILE, 2),
+        for argv, free, expected in (([], 60 * GB, 12), ([], run_tests.FLOOR + 2.5 * run_tests.PER_FILE, 2),
                                      (["--jobs", "3"], 60 * GB, 3)):
             printed = io.StringIO()
             with mock.patch.object(run_tests, "available_commit", return_value=free), \

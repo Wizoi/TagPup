@@ -171,8 +171,9 @@ FLOOR = 8 * 2**30
 #: What one test file's processes take, with room to spare: the largest fast-tier file's process tree peaked at 660 MB
 #: and a whole --fast run's at 1.5 GB, four files at once (2026-12-10, sampled every 2 s, BLAS on one thread).
 PER_FILE = 2**30
-#: The most files at once, however much is free.
-MAX_JOBS = 4
+#: The most files at once, however much is free: a whole run at twelve took 716 s for 744 files and hit no ceiling
+#: (2026-12-30; owner: "12"), four since the exhaustion of 2026-12-10. FLOOR and PER_FILE keep a smaller machine to fewer.
+MAX_JOBS = 12
 #: How often a lane waiting for commit looks again (seconds).
 COMMIT_POLL = 5.0
 #: How long the output of a file is waited for once its processes are ended (seconds).

@@ -88,7 +88,7 @@ a whole job, a crash or two writers at once, slow ones, the hand-over and the 68
 the `tests/frontend/*.test.mjs` files (175 on 2026-12-09) (each run as `node --test <file>`; never the folder, which holds `harness.mjs`),
 are left out; `--no-slow` leaves out slow and page. The default is every tier, run only by GitHub's nightly run on the trunk, never on the owner's PC (owner, 2026-12-11): about 3,600
 Python tests and 2,200 page tests; the page tier alone is about 2,550 file-seconds, about 320 s across 8 processes
-(2026-11-24; four at most since 2026-12-10). `--fast` took 215 s with four (306 files, 2026-12-10). `--owner` and `--scenarios` run an owner's Python files and print the `node --test` line for its page
+(2026-11-24; four at most from 2026-12-10, twelve since 2026-12-30). `--fast` took 215 s with four (306 files, 2026-12-10); every tier took 716 s with twelve (744 files, 2026-12-30). `--owner` and `--scenarios` run an owner's Python files and print the `node --test` line for its page
 tests. `--size sqlite` runs only the files that start no process (pure and sqlite; `tests/owners.py` SIZES, derived
 from the names each file uses and kept by `tests/test_every_test_file_has_its_size.py`, which prints the lines to
 paste). `--owner X --size sqlite` took 1 to 47 s an owner (2026-11-24, 8 processes); data's 47 s is the slow tier's
@@ -205,7 +205,7 @@ editor, the browser and the sessions; `tests/test_a_test_run_takes_its_turn_and_
   for every worktree and the main checkout, for the whole run (`tools/test_map.py` and `affected_tests.py --run` too). A
   second run waits, saying once which run holds it (its pid, checkout and start) and again each minute, and starts when
   it is let go; a run killed lets go with it.
-- *Jobs from the free commit.* `--jobs` defaults to at most 4, fewer when the machine's available commit above a floor of
+- *Jobs from the free commit.* `--jobs` defaults to at most 12, fewer when the machine's available commit above a floor of
   8 GB holds fewer files of 1 GB (`FLOOR`, `PER_FILE`, `MAX_JOBS`). Below the floor a run refuses at once, saying the
   commit free and the floor; a lane waits before its next file while the machine is below it. A whole `--fast` run's
   processes peaked at 1.5 GB (2026-12-10), where each of eight files at once could hold 2.4 GB before.
