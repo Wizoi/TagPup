@@ -112,7 +112,7 @@ class ThePhonesBarInABrowser(unittest.TestCase):
         page.route("**/*", self.answer)
         page.goto(base + "/library/mobile.html")
         page.locator("#tabs").wait_for(state="visible", timeout=SETTLED_MS)
-        page.wait_for_function("document.documentElement.dataset.may !== undefined && "
+        page.wait_for_function("() => document.documentElement.dataset.may !== undefined && "
                                "document.documentElement.dataset.may !== ''", timeout=SETTLED_MS)
         return page
 
@@ -132,7 +132,7 @@ class ThePhonesBarInABrowser(unittest.TestCase):
         self.assertEqual(0, page.locator('[data-tab="review"], [data-screen="review"]').count())
         self.saved(page, "phone-bar-private-door-phone.png")
         page.locator('#tabs [data-tab="collections"]').click()
-        page.wait_for_function("history.state && history.state.screen === 'collections'", timeout=SETTLED_MS)
+        page.wait_for_function("() => history.state && history.state.screen === 'collections'", timeout=SETTLED_MS)
         steps = page.evaluate("history.length")
 
         account.dblclick()   # the second tap cuts the first one's way short: wait for the page, not a navigation
