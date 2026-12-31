@@ -280,6 +280,26 @@ class AContributorsSessionUndone(RemoteDoor):
         self.assertEqual(0, status, said)
         self.assertIn("Put back 0, refused 0 (1 put back before).", said)
 
+    def test_a_photo_the_admin_made_again_by_hand_counts_as_put_back_and_is_never_listed_again(self):
+        with self.months_ago():
+            change = self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg", "pier_2.jpg"])
+        self.undone_in_history(self.tern, change)
+        self.bulk(self.warden, "tags", [TRIP], ["pier_2.jpg"])
+        status, said = self.cli("--by", "tern", "--since", self.since, "--apply")
+        self.assertEqual(0, status, "pier_2 holds what the change gave it, by the admin's hand: " + said)
+        self.assertIn("Put back 1, refused 0 (0 put back before).", said)
+        tags = self.held()[1]
+        self.assertNotIn(TRIP, tags["pier_1.jpg"])
+        self.assertNotIn(TRIP, tags["pier_2.jpg"])
+        [put] = self.put_backs(change)
+        self.assertEqual(1, self.rows("SELECT COUNT(*) FROM change_files WHERE change_id = ?", (put,))[0][0],
+                         "the file the admin wrote is not written again")
+        for arguments in ((), ("--apply",)):
+            status, said = self.cli("--by", "tern", "--since", self.since, *arguments)
+            self.assertEqual(0, status, "nothing is left to put back: " + said)
+            self.assertIn("(1 put back before)", said)
+        self.assertEqual([put], self.put_backs(change), "nothing written twice")
+
     def test_a_put_back_stopped_between_two_photos_is_finished_by_the_same_call_again(self):
         with self.months_ago():
             change = self.bulk(self.tern, "tags", [TRIP], ["pier_1.jpg", "pier_2.jpg"])

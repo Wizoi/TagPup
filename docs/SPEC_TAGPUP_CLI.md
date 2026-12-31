@@ -231,7 +231,7 @@ written over; a Smart Rename, a bulk naming of faces and a change of a kind that
 roots, the settings -- are refused, saying how to do it again), or `put back before` (by an earlier run), then `Put back N,
 refused M (K put back before).` Exit status 1 while any change they undid is left not put back, a dry run with one to put
 back included. What is put back is counted by photo file: a change is `put back` once every photo file its undo put back
-is written again, and `refused`, naming what is left, while any is (a file changed since, one that could not be written,
+is written again or holds what the change gave it already (the edit made again by hand: not written), and `refused`, naming what is left, while any is (a file changed since, one that could not be written,
 the rest of a run stopped part way); the next run tries those files again. Interrupted part way, the same command again
 puts back the rest: none twice. Two kinds ride with the change they follow and are not listed: the unnaming of the faces
 of a person the change took off (its put back takes the faces' names off again, as the change did, an unnaming its own
