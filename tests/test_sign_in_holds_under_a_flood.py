@@ -6,7 +6,9 @@ from new addresses held to a budget an hour; a phone that moves inside its IPv6 
 across a restart, by a server started afresh too, and ends on time; a flood from many addresses holds its door's ceiling
 for a minute, refusing new addresses before any password is checked while known addresses go on, and the owner's phone
 is told; a link's passcodes and a signed-in confirm neither feed the ceiling nor are refused by it, and each door holds
-its own. Every refusal says the one sentence, accounts.FAILED.
+its own. Every refusal says the one sentence, accounts.FAILED. A session held (left open, or its cookie taken) guesses
+its person's password, asked again while signed in, five times a login whatever the address: the fifth ends the session
+that guessed and holds every check of the login while signed in for the lock's length, across a restart too.
 
 Each test runs in a home of its own, with scrypt made cheap by the service's test hook. Fictional names only.
 """
@@ -192,6 +194,44 @@ class AFloodFromManyAddresses(AFlood):
         confirmed = accounts.confirm_by_password(self.path, accounts.session(self.path, token), token, PASSWORD,
                                                  "remote", address="198.51.100.60")
         self.assertTrue(confirmed.ok, "a signed-in confirm from a new address is not refused")
+
+
+class AStolenSessionGuessesFromManyAddresses(AFlood):
+    """One session of wren.ashby asks for her password again from a new /64 each time (D13: a session left open is no
+    way to guess it): one count of the login, whatever the address."""
+
+    def confirm(self, token, password, address):
+        return accounts.confirm_by_password(self.path, accounts.session(self.path, token), token, password, "remote",
+                                            address=address)
+
+    def test_a_confirm_guessed_from_a_new_address_each_time_ends_the_session_at_the_fifth(self):
+        taken = self.sign_in("wren.ashby", address=HOME).details["token"]
+        theirs = self.sign_in("wren.ashby", address=HOME).details["token"]
+        counted = self.hashes_counted()
+        said = [self.confirm(taken, WRONG, stranger(n)).refused for n in range(accounts.ACCOUNT_LIMIT.failures)]
+        self.assertEqual([accounts.NOT_YOUR_PASSWORD] * 4 + [accounts.SIGNED_OUT], said, "the fifth ends it")
+        self.assertIsNone(accounts.session(self.path, taken))
+        self.assertEqual((accounts.ACCOUNT_LIMIT.failures, [(alerts.SIGN_IN_LOCKED, None)]), (len(counted), self.told))
+        self.assertEqual(["the login while signed in, after repeated failures, and the session that asked ended"],
+                         [e[4] for e in accounts.events(self.path) if e[2] == accounts.LOCKED])
+        self.assertEqual(accounts.NOT_YOUR_PASSWORD, self.confirm(theirs, PASSWORD, HOME).refused,
+                         "every session of the login is held while signed in, the right password too")
+        self.assertEqual(accounts.ACCOUNT_LIMIT.failures, len(counted), "before its hash")
+        accounts.forget_limits()   # as a restart is
+        self.assertEqual(accounts.NOT_YOUR_PASSWORD, self.confirm(theirs, PASSWORD, stranger(77)).refused,
+                         "the lock is read back from its event")
+        self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok, "a sign-in is counted by its own pair")
+        self.advance(minutes=15, seconds=1)
+        self.assertTrue(self.confirm(theirs, PASSWORD, HOME).ok, "it ends on time")
+
+    def test_a_password_change_guessed_from_a_new_address_each_time_ends_the_session_at_the_fifth(self):
+        taken = self.sign_in("wren.ashby", address=HOME).details["token"]
+        for n in range(accounts.ACCOUNT_LIMIT.failures):
+            self.assertEqual(accounts.NOT_YOUR_PASSWORD, accounts.change_your_password(
+                self.path, taken, WRONG, "a new password for wren", "remote", address=stranger(n)).refused)
+        self.assertIsNone(accounts.session(self.path, taken), "the fifth ended the session that guessed")
+        self.assertEqual(accounts.SIGNED_OUT, accounts.change_your_password(
+            self.path, taken, PASSWORD, "a new password for wren", "remote", address=stranger(9)).refused)
 
 
 if __name__ == "__main__":

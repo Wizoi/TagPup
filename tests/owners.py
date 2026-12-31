@@ -95,7 +95,8 @@ SCENARIOS = {
             "one address, the guesses from new addresses held to a budget an hour; a lock is kept across a restart "
             "and a server started afresh and ends on time; a flood from many addresses holds its door's ceiling a "
             "minute, new addresses refused before any hash and the owner's phone told, while link passcodes and a "
-            "signed-in confirm are neither counted nor refused."),
+            "signed-in confirm are neither counted nor refused; a session held guesses its person's password five "
+            "times a login whatever the address, the fifth ending it and holding the login's checks while signed in."),
     "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
             "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
             "every Google account bound to them, keeping an email the admin set, and their own invite then works; "
