@@ -7,9 +7,12 @@ it was, and the owner ended old servers by hand to reach the version installed. 
 
 - Every server, once its ports are bound, says where it answers in a record per port in
   the user's servers folder (`folder()`: %LOCALAPPDATA%\\TagPup\\servers, or
-  TAGPUP_SERVERS), with a token of its own, the launcher's authority to drain it (HEADER).
-  The folder is in the user's own profile, so another user's launcher finds no record; and
+  TAGPUP_SERVERS), with a token of its own, the launcher's authority to drain it (HEADER),
+  and the home it serves. The folder is in the user's own profile, so another user's launcher finds no record; and
   the server takes the token only from this machine (tagpup.web.lifecycle).
+- An entry point asks the server of its own home (`ask_this_homes_server`, the CLI's phone alerts): the record of
+  this folder whose home is its own (`of_this_home`), never the first record of another home's; none, and it is not
+  asked.
 - A launcher (`make_way`) asks the server answering on its port which version it is
   (GET /api/server). The version being launched: its page is opened. Any other -- older,
   newer, or one run from a checkout (no version) -- is asked to drain with the record's
@@ -48,8 +51,6 @@ import os
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 
 from tagpup import config
 from tagpup import logs
@@ -57,7 +58,8 @@ from tagpup.core import byte_lock
 from tagpup.core import dates
 from tagpup.core import library as libraries
 from tagpup.core import processes, serving
-from tagpup.core.serving import (CHECK_WAIT, HUNG_TIMEOUT, STOP_WAIT, answering, ask, name_of, read_current,
+from tagpup.core import paths
+from tagpup.core.serving import (CHECK_WAIT, HUNG_TIMEOUT, STOP_WAIT, answering, ask, name_of, post, read_current,
                                  start_wait, wait_for)
 
 logger = logging.getLogger(__name__)
@@ -223,7 +225,7 @@ def say_where(ports, version, token):
     -- killed, or its machine turned off -- leaves its own."""
     clear_stale()
     found = {"pid": os.getpid(), "started": processes.started(os.getpid()), "ports": dict(ports),
-             "version": version, "token": token}
+             "version": version, "token": token, "home": config.home()}
     for port in sorted(set(ports.values())):
         write_json(record_path(port), found)
 
@@ -278,6 +280,26 @@ def running():
     return list(seen.values())
 
 
+def of_this_home():
+    """The record of the live server of this process's home (config.home(); the record's "home"), or None. One of
+    another home's, or of a version from before records named their home, is not it."""
+    home = config.home()
+    for found in running():
+        if isinstance(found.get("home"), str) and paths.same(found["home"], home):
+            return found
+    return None
+
+
+def ask_this_homes_server(path, body, timeout):
+    """POST `body` to `path` of the server of this process's home (of_this_home, its local door's port), through no
+    proxy (serving.post): (status, the JSON object answered, or None); None when no server of this home runs.
+    OSError or http.client.HTTPException when it did not answer."""
+    found = of_this_home()
+    if found is None:
+        return None
+    return post(found["ports"]["tagpup"], path, body, timeout=timeout)
+
+
 def versions_running():
     """The installed versions a live server runs from: what an install must not remove."""
     return {found["version"] for found in running() if found.get("version")}
@@ -290,18 +312,14 @@ def drain(port, token, quiet=QUIET, seconds=None):
     for LEASE: {"drained": bool, "waiting_for": [...]}, "refused": the status when the server
     refused it, "no_answer" when nothing answered."""
     seconds = DRAIN_SECONDS if seconds is None else seconds
-    request = urllib.request.Request(
-        "http://127.0.0.1:%d/api/server/drain" % port, method="POST",
-        data=json.dumps({"seconds": seconds, "quiet": quiet, "lease": LEASE}).encode("utf-8"),
-        headers={"Content-Type": "application/json", HEADER: token or ""})
     try:
-        with urllib.request.urlopen(request, timeout=seconds + 30) as reply:
-            value = json.loads(reply.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        return {"drained": False, "refused": e.code}
-    except (OSError, ValueError, http.client.HTTPException) as e:
+        status, value = post(port, "/api/server/drain", {"seconds": seconds, "quiet": quiet, "lease": LEASE},
+                             headers={HEADER: token or ""}, timeout=seconds + 30)
+    except (OSError, http.client.HTTPException) as e:
         return {"drained": False, "no_answer": str(e) or type(e).__name__}
-    return value if isinstance(value, dict) else {"drained": False, "no_answer": "not JSON"}
+    if status >= 400:
+        return {"drained": False, "refused": status}
+    return value if value is not None else {"drained": False, "no_answer": "not JSON"}
 
 
 def end(found, port, answering, wait=END_WAIT, sleep=time.sleep):

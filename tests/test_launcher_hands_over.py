@@ -264,6 +264,8 @@ class Records(unittest.TestCase):
         sent = []
 
         class Reply:
+            status = 200
+
             def __enter__(self):
                 return self
 
@@ -277,7 +279,7 @@ class Records(unittest.TestCase):
             sent.append((request.get_header(launcher.HEADER.capitalize()) or request.headers.get(launcher.HEADER),
                          json.loads(request.data.decode("utf-8"))))
             return Reply()
-        with mock.patch.object(launcher.urllib.request, "urlopen", side_effect=urlopen):
+        with mock.patch.object(serving.LOCAL, "open", side_effect=urlopen):
             self.assertTrue(launcher.drain(5, TOKEN)["drained"])
         self.assertEqual({"seconds": launcher.DRAIN_SECONDS, "quiet": launcher.QUIET, "lease": launcher.LEASE},
                          sent[0][1])

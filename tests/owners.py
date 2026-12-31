@@ -851,6 +851,11 @@ SCENARIOS = {
              "waiting their turn at the public address and remote browsers' idle connections fill every connection "
              "the remote doors' server holds, this PC's page answers at once; an interrupt (Ctrl+C, the update's "
              "switch) or one door's loop failing stops every door, no port left held."),
+    "I98": ("apps", "Thirty requests to join arrive in an hour, then a sign-in is locked: the owner's phone hears of the "
+            "requests a few times, the last saying that kind is paused, and still hears of the lock; an ntfy server "
+            "that does not answer delays nothing that tells, a full queue dropping and counting; the server and topic "
+            "are set at this PC alone, by the CLI asking the running server, and appear in no answer and no log line; "
+            "a disk running low reaches the phone once, with its free GB alone."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "
@@ -1172,6 +1177,7 @@ _SCENARIO_FILES = {
     "I100": "test_a_flood_at_the_public_address_leaves_this_pc_its_threads",
     "I101": "test_a_failure_tells_a_remote_person_nothing_of_the_house",
     "I102": "test_a_flood_of_refusals_leaves_its_count",
+    "I98": "test_the_owners_phone_is_told_in_one_plain_sentence",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
     "I86": "test_a_server_is_installed_from_a_release",
@@ -1610,6 +1616,7 @@ _SIZES = {
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_a_flood_of_refusals_leaves_its_count "
+        "test_the_owners_phone_is_told_in_one_plain_sentence "
         "test_github_tests_what_a_server_installs "
         "test_the_service_is_set_up_for_winsw test_the_server_installer_runs_once_from_a_verified_release "
         "test_the_server_installer_repairs_trusting_only_its_tools_folder "

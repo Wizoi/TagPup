@@ -32,6 +32,11 @@ raw, downloaded) show background work. What it asks:
   the host started, where the job `updates` is registered; elsewhere only that it does not check (its updates are
   installed by hand). POST /api/activity/updates/check (Check now: that job started on the runner, one run at a time)
   and /api/activity/updates/hold (Hold updates, or let them go on: who did, at which door, is logged).
+- POST /api/alerts/set {"server", "topic"}, /api/alerts/remove and /api/alerts/test: the
+  phone alerts' settings (tagpup.services.alerts), written only here, the server being their one writer (owner,
+  2026-12-30, Q-H10), and a test alert sent now; asked by the CLI (`tagpup_cli.py alerts`). This PC's own browser's
+  alone (security.own_browser, beside THIS_PC_ONLY, which refuses them at the remote door whoever asks): never a proxy
+  on this PC. Each answers `alerts`, "set" or "not set", never the server or the topic.
 - GET /api/activity/sync, /snapshots, /server, /timeline: each library's syncs and
   watched folders, its snapshots, the server, and one timeline of what was done.
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
@@ -70,7 +75,8 @@ from tagpup.core import library as libraries
 from tagpup.core import paths, runs
 from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
-from tagpup.services import accounts, activity, batches, home_status, resource_health, storage
+from tagpup.core.result import Unavailable
+from tagpup.services import accounts, activity, alerts, batches, home_status, resource_health, storage
 from tagpup.services import indexing
 from tagpup.services import job_runs, usage
 from tagpup.services import journal
@@ -386,6 +392,47 @@ def hold_updates():
         logger.info("Updates %s by %s at the %s door.", "held" if now else "resumed",
                     who.login if who else "this PC", security.door())
     return _updates_said(changed=int(now != before))
+
+
+# ---- Phone alerts ----------------------------------------------------------------------------
+
+def _alerts_answer(act):
+    """`act(data folder)`'s Result answered with `alerts` ("set" or "not set") and `changed`; refused with its sentence;
+    before `act` runs, a 403 with THIS_PC_ONLY's sentence to anything but this PC's own browser (security.own_browser):
+    a proxy on this PC (`tailscale serve`) reaches the local door from this PC's address."""
+    if not security.own_browser():
+        return responses.error(403, security.this_pc_only(request.path))
+    data = tagpup_config.data_dir()
+    try:
+        result = act(data)
+        said = alerts.shown(data)
+    except Unavailable as e:
+        logger.warning("Phone alerts: %s", e)
+        return responses.of(e)
+    if result.refused:
+        return responses.refused(result, alerts=said)
+    return jsonify({"success": True, "alerts": said, "changed": result.changed})
+
+
+@routes.post("/api/alerts/set")
+def set_alerts():
+    """{"server", "topic"}: the ntfy server and topic phone alerts go to, written (alerts.save): _alerts_answer's."""
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    return _alerts_answer(lambda data: alerts.save(data, body.get("server"), body.get("topic")))
+
+
+@routes.post("/api/alerts/remove")
+def remove_alerts():
+    """The phone alerts' settings removed (alerts.remove): _alerts_answer's, `changed` 0 when none were set."""
+    return _alerts_answer(alerts.remove)
+
+
+@routes.post("/api/alerts/test")
+def test_alerts():
+    """A test alert sent now (alerts.send_test), answered once the ntfy server took it, 503 with why when it did not:
+    _alerts_answer's."""
+    return _alerts_answer(alerts.send_test)
 
 
 # ---- Sync and the watcher -----------------------------------------------------------------

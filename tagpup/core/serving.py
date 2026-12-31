@@ -5,13 +5,17 @@
 - current.txt, the version an installed folder starts (`read_current`, `write_current`), and the command line of its
   server (`server_command`);
 - GET /api/server, which version answers on a port (`ask`, `answering`), and the wait for a server just started to
-  answer as its version (`wait_for`), as long as `start_wait` gives from what its --check took.
+  answer as its version (`wait_for`), as long as `start_wait` gives from what its --check took;
+- a POST to this PC's server (`post`: the launcher's drain, the CLI's commands the server is the one writer of). Each
+  is asked through no proxy (LOCAL): HTTP_PROXY, or Windows' own proxy, passes no loopback address by, and would be
+  handed a drain token or the phone alerts' topic over plain http.
 """
 import http.client
 import json
 import os
 import socket
 import time
+import urllib.error
 import urllib.request
 
 # ---- How a server exits: one table (docs/plans/server-install-and-updates.md, U4) ----------------------------------
@@ -25,6 +29,9 @@ MISSING_PREREQUISITE = 4
 START_NEW = 5
 #: The host's own: the version it is to start carries another host, copied into its place; the service starts it again.
 HOST_CHANGED = 6
+
+#: How this PC's own servers are asked: never through a proxy (the module's doc).
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 #: How long /api/server has to answer (closer together than a background process would: the owner is waiting at the
 #: window).
@@ -84,13 +91,32 @@ def ask(port, timeout=None):
     server does within `timeout` (HUNG_TIMEOUT)."""
     timeout = HUNG_TIMEOUT if timeout is None else timeout
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/api/server" % port, timeout=timeout) as reply:
+        with LOCAL.open("http://127.0.0.1:%d/api/server" % port, timeout=timeout) as reply:
             value = json.loads(reply.read().decode("utf-8"))
     except (OSError, ValueError, http.client.HTTPException):
         # Not HTTP is no answer too: a port reached as it is let go, or a connection to
         # itself -- the request read back as the reply (http.client.BadStatusLine).
         return None
     return value if isinstance(value, dict) and "version" in value else None
+
+
+def post(port, path, body, headers=None, timeout=None):
+    """POST `body` as JSON to `path` of this PC's server on `port`, through no proxy (LOCAL), waiting at most `timeout`
+    seconds: (its status, the JSON object it answered, or None). OSError or http.client.HTTPException when nothing
+    answered as a server does."""
+    request = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), method="POST",
+                                     data=json.dumps(body).encode("utf-8"),
+                                     headers=dict(headers or {}, **{"Content-Type": "application/json"}))
+    try:
+        with LOCAL.open(request, timeout=timeout) as reply:
+            status, raw = reply.status, reply.read()
+    except urllib.error.HTTPError as e:
+        status, raw = e.code, e.read()
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        answer = None
+    return status, answer if isinstance(answer, dict) else None
 
 
 def answering(port):

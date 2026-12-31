@@ -5,6 +5,7 @@ math_threads.use(math_threads.WORKING)   # first: before anything loads numpy (t
 
 import contextlib
 import functools
+import http.client
 from collections import Counter
 import os
 import sys
@@ -2059,6 +2060,68 @@ def snapshots_restore(ctx, name, apply_):
     console.print("Restored %s from %s. The library as it was is %s: `snapshots restore %s --apply` puts it back."
                   % (library.name, name, result.details["before_restore"], result.details["before_restore"]),
                   markup=False)
+
+
+# ---- Phone alerts: asked of the running server, their settings' one writer ----------------------------------------
+
+#: What a command that asks the running server says when none of this home runs on this PC.
+NO_SERVER = "No TagPup server of this home is running on this PC: start TagPup, then run this again."
+#: The most a command waits for the server, in seconds: a test alert waits for ntfy (alerts.TIMEOUT, TRIES).
+ASK_SECONDS = 60
+
+
+def _ask_the_server(path, body):
+    """POST `body` to `path` of the TagPup server of this home running on this PC (tagpup.launcher.ask_this_homes_server):
+    (status, the JSON object answered, {} when none). NO_SERVER, as click's error, when none runs; a server that does
+    not answer said with its failure's class alone."""
+    try:
+        asked = launcher.ask_this_homes_server(path, body, ASK_SECONDS)
+    except (OSError, http.client.HTTPException) as e:
+        raise click.ClickException("The TagPup server did not answer (%s)." % type(e).__name__) from None
+    if asked is None:
+        raise click.ClickException(NO_SERVER)
+    status, answer = asked
+    return status, answer or {}
+
+
+def _say_alerts(status, answer, done):
+    """`done` when the server did it, else its sentence, as click's error; then whether alerts are set."""
+    if status != 200 or not answer.get("success"):
+        raise click.ClickException(answer.get("error") or "The TagPup server refused it (status %d)." % status)
+    console.print(done, markup=False)
+    console.print("Phone alerts: %s." % answer.get("alerts"), markup=False)
+
+
+@cli.group("alerts")
+def alerts_command():
+    """Phone alerts through ntfy: one plain sentence to the owner's phone when something needs them (a burst of failed
+    sign-ins, a request to join, the server struggling). Set, removed and tested by asking the TagPup server running on
+    this PC, the one writer of their settings: no server, nothing changes."""
+
+
+@alerts_command.command("set")
+@click.option("--server", prompt="The ntfy server's address (https://...)",
+              help="The ntfy server's https address. The topic is asked for, never given on the command line.")
+def alerts_set(server):
+    """Send phone alerts to an ntfy server and topic. The topic is read from a prompt, not shown as it is typed, so it is
+    in no command history."""
+    topic = click.prompt("The ntfy topic (not shown)", hide_input=True)
+    status, answer = _ask_the_server("/api/alerts/set", {"server": server, "topic": topic})
+    _say_alerts(status, answer, "Phone alerts are set." if answer.get("changed") else "Phone alerts were set so already.")
+
+
+@alerts_command.command("remove")
+def alerts_remove():
+    """Stop phone alerts: their settings removed."""
+    status, answer = _ask_the_server("/api/alerts/remove", {})
+    _say_alerts(status, answer, "Phone alerts are removed." if answer.get("changed") else "No phone alerts were set.")
+
+
+@alerts_command.command("test")
+def alerts_test():
+    """Send a test alert now: said once the ntfy server took it, or why it did not."""
+    status, answer = _ask_the_server("/api/alerts/test", {})
+    _say_alerts(status, answer, "A test alert was sent: look at the phone.")
 
 
 @cli.command("cluster-faces")
