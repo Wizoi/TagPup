@@ -60,7 +60,8 @@ const LOOKED = { days: 30, detail_days: 90, recording: true,
   people: [{ login: "wren", name: "Wren Holloway", status: "", days: 4, last: "2026-03-30" }, { login: "plover", name: null, status: "gone", days: 0, last: null }],
   folders: [{ library: "cedar-yard", id: 2, path: "E:\\Yard\\Sheds", name: "Sheds", photos: 9, days: 4, people: 1 },
     { library: LIBRARY, id: 2, path: "D:\\Pictures\\Coast", name: "Coast", photos: 3, days: 1, people: 1 }],
-  unread: [{ name: "east-pier", error: "it is held by another process" }] };
+  unread: [{ name: "east-pier", error: "it is held by another process" }],
+  sent: { today: { full: 3, views: 41, bytes: 950 }, days: 30, last_days: { full: 12, views: 380, bytes: 4200000 } } };
 const EVERY = `http://localhost:8090/${LIBRARY}/workbench/#admin/activity/looked`;
 
 describe("every library", () => {
@@ -75,6 +76,8 @@ describe("every library", () => {
     assert.equal(document.querySelector(".usage-body").firstChild.textContent, "east-pier could not be read: it is held by another process");
     assert.deepEqual(cells(document, 0), [["Sheds", "cedar-yard", "4"], ["Coast", LIBRARY, "1"]]);
     assert.deepEqual(cells(document, 1), [["Wren Holloway (wren)", "4", "2026-03-30"], ["plover, no longer in the accounts", "0", "Never"]]);
+    assert.deepEqual([...document.querySelectorAll(".usage-sent tbody tr")].map((row) => [...row.children].map((cell) => cell.textContent)),
+      [["Today", "3", "41", "950 bytes"], ["Last 30 days", "12", "380", "4.2 MB"]], "what was sent, above the lists");
     assert.equal(document.querySelector(".usage-folder").getAttribute("href"),
       `/cedar-yard/?view=folder&value=${encodeURIComponent("E:\\Yard\\Sheds")}&recursive=0`);
   });

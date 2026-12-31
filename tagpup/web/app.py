@@ -391,7 +391,8 @@ def _log_slow(response):
 def _count_what_is_served(response):
     """after_request: a photo's bytes sent at a remote door (tagpup.web.bytes_served, its one table) counted as its
     person's or its public link's (tagpup.services.usage.served), which may tell the owner's phone and refuses nothing.
-    Only what was sent (200, or a range's 206); never this PC's door, never the admin's, at either remote door."""
+    Only what was sent (200, or a range's 206), its bytes (its Content-Length, from its range's start; a ZIP's, a
+    bytes_served.Counted, when it ends); never this PC's door, never the admin's, at either remote door."""
     if response.status_code not in (200, 206) or security.door() == security.LOCAL_DOOR or request.url_rule is None:
         return response
     who = auth.person()
@@ -399,7 +400,12 @@ def _count_what_is_served(response):
         return response
     taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who)
     if taken is not None:
-        usage.served(*taken, library=state.current())
+        library, home = state.current(), tagpup_config.data_dir()
+        if isinstance(response.response, bytes_served.Counted):
+            response.response.told = lambda sent: usage.served(*taken, home=home, library=library, sent=sent)
+        else:
+            usage.served(*taken, home=home, library=library, sent=response.content_length or 0,
+                         start=response.content_range.start or 0)
     return response
 
 

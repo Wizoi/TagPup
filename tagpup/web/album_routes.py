@@ -22,7 +22,7 @@ from flask import Blueprint, Response, jsonify, request
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import albums
-from tagpup.web import auth, responses, share_routes, state
+from tagpup.web import auth, bytes_served, responses, share_routes, state
 
 routes = Blueprint("albums", __name__)
 
@@ -130,6 +130,6 @@ def album_download():
     except responses.ANSWERED as why:
         return responses.of(why)
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
-    return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
+    return Response(bytes_served.Counted(made), mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name)),
         "Cache-Control": "no-store"})

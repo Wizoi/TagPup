@@ -40,7 +40,7 @@ from tagpup import config as tagpup_config
 from tagpup.core import actor
 from tagpup.core.result import Refused
 from tagpup.services import link_tokens, photos, share_links
-from tagpup.web import auth, libraries, responses, state
+from tagpup.web import auth, bytes_served, libraries, responses, state
 
 public = Blueprint("share_links", __name__)
 robots = Blueprint("robots", __name__)
@@ -259,8 +259,14 @@ def shared_download(token):
         made = share_links.download(tagpup_config.data_dir(), link, asker(), _turn(link))
     except _REFUSED as why:
         return plain_refusal(why)
+    return _sent_zip(made)
+
+
+def _sent_zip(made):
+    """The answer of a link's ZIP (photos.Download), streamed as it is made, its bytes counted when it ends
+    (bytes_served.Counted: the day's total of what was sent, docs/plans/door-hardening.md, DV8)."""
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
-    return Response(made, mimetype="application/zip", direct_passthrough=True, headers={
+    return Response(bytes_served.Counted(made), mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})
 
 

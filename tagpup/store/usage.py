@@ -10,7 +10,9 @@ Its schema has a version of its own, made whole by its first write (tagpup.store
 there answers as nothing recorded (it is made at the first report, and nothing else depends on it).
 
 Written only by tagpup.services.usage. `who` is a login (this PC is never recorded); `day` is the UTC day `2026-12-11`,
-`month` `2026-12`, fixed width so they compare as text. There are no sittings (the plan's `visits`, dropped for good
+`month` `2026-12`, fixed width so they compare as text. `sent_days` (version 2, docs/plans/door-hardening.md, DV8) is
+the home's one total a UTC day of what the remote doors sent, people and links together: the photos sent whole, the
+views and the bytes; no library, no login, kept with recording off and left by a clear. There are no sittings (the plan's `visits`, dropped for good
 in cut 2): a person's day in a folder is read from seen_days.
 
 The admin's reads (tagpup.services.usage) are below each a GROUP BY of one library's rows in a period, days from
@@ -26,10 +28,15 @@ from tagpup.store import roots as store_roots
 FOLDER = "usage"
 FILE = "usage.db"
 
-#: The version the code below reads and writes.
-SCHEMA_VERSION = 1
+#: The version the code below reads and writes: 2 added sent_days (DECISIONS 2026-12-31, "USAGE SAYS WHAT THE SERVER
+#: SENT EACH DAY"), the older tables untouched.
+SCHEMA_VERSION = 2
 
 _COUNTS = "seen INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0"
+
+#: Version 2's table, declared once: made by a new file's schema and by the upgrade of a version 1 file.
+_SENT_DAYS = ("CREATE TABLE sent_days (day TEXT PRIMARY KEY, full INTEGER NOT NULL DEFAULT 0, "
+              "views INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID")
 
 _TABLES = (
     """CREATE TABLE seen_days (library TEXT NOT NULL, photo_id INTEGER NOT NULL, who TEXT NOT NULL, day TEXT NOT NULL,
@@ -38,7 +45,10 @@ _TABLES = (
     """CREATE TABLE seen_months (library TEXT NOT NULL, photo_id INTEGER NOT NULL, who TEXT NOT NULL, month TEXT NOT NULL,
            %s, PRIMARY KEY (library, photo_id, who, month)) WITHOUT ROWID""" % _COUNTS,
     "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    _SENT_DAYS,
 )
+#: What brings a file of the version before each up to it: additive, the rows a version 1 file holds kept as they are.
+_UPGRADES = {2: (_SENT_DAYS,)}
 
 #: How many ids one statement names: well under SQLite's limit of bound values.
 CHUNK = 500
@@ -55,7 +65,7 @@ def file_in(data_folder):
 
 #: Read and written through the home file's one owner (tagpup.store.home_file): `read(path, work, nothing)`, `write(path,
 #: work)`.
-_FILE = home_file.HomeFile("The usage file", _TABLES, SCHEMA_VERSION)
+_FILE = home_file.HomeFile("The usage file", _TABLES, SCHEMA_VERSION, upgrades=_UPGRADES)
 read, write = _FILE.read, _FILE.write
 
 
@@ -84,6 +94,26 @@ def fold(conn, before_day):
         "ON CONFLICT (library, photo_id, who, month) DO UPDATE SET seen = seen + excluded.seen, "
         "opened = opened + excluded.opened, ms = ms + excluded.ms", (before_day,))
     return conn.execute("DELETE FROM seen_days WHERE day < ?", (before_day,)).rowcount
+
+
+# --- what the server sent, a day ---
+
+def add_sent(conn, days):
+    """Each (day, full, views, bytes) added to its day's row, made when it has none. Days written."""
+    conn.executemany("INSERT INTO sent_days (day, full, views, bytes) VALUES (?, ?, ?, ?) ON CONFLICT (day) DO UPDATE "
+                     "SET full = full + excluded.full, views = views + excluded.views, bytes = bytes + excluded.bytes",
+                     days)
+    return len(days)
+
+
+def forget_sent(conn, before_day):
+    """The days of what was sent before `before_day` deleted. Days deleted."""
+    return conn.execute("DELETE FROM sent_days WHERE day < ?", (before_day,)).rowcount
+
+
+def sent_since(conn, since):
+    """(day, full, views, bytes) of each day from `since` on that something was sent, oldest first."""
+    return conn.execute("SELECT day, full, views, bytes FROM sent_days WHERE day >= ? ORDER BY day", (since,)).fetchall()
 
 
 def libraries(conn):
