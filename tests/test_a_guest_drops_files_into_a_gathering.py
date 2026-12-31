@@ -960,6 +960,26 @@ class AGuestDrops(RemoteDoor):
             status, _told = self.ask("POST", token, "guest", json={"name": "Cal Fenwick"})
             self.assertEqual(429, status)
 
+    def test_a_link_takes_a_bounded_number_of_names_in_all_whatever_the_hours_limits(self):
+        """Names given again and again, from addresses enough to pass the hours' limits, end at MOST_GUESTS in all: the
+        next is refused with one sentence and adds no row; a link made again counts the gathering's guests it had."""
+        self.assertEqual(500, drop.MOST_GUESTS)
+        token = self.link()
+        names = ("Ana Pell", "Ben Corrow", "Cal Fenwick")
+        with mock.patch.object(drop, "MOST_GUESTS", len(names)):
+            for number, name in enumerate(names):
+                self.guest(token, name, {"X-Forwarded-For": "203.0.113.%d" % (60 + number), "X-TagPup": "1"})
+            status, told = self.ask("POST", token, "guest", {"X-Forwarded-For": "203.0.113.70", "X-TagPup": "1"},
+                                    json={"name": "Dora Quint"})
+            self.assertEqual((400, drop.GUESTS_FULL), (status, told.get("error")), told)
+            again = self.link()
+            status, told = self.ask("POST", again, "guest", json={"name": "Dora Quint"})
+            self.assertEqual((400, drop.GUESTS_FULL), (status, told.get("error")), "a link made again starts no new list")
+        added = gather.read(self.gather_path, lambda cursor: cursor.execute(
+            "SELECT display_name FROM contributors WHERE gathering_id = ? AND source = 'drop' ORDER BY id",
+            (self.gathering,)).fetchall(), [])
+        self.assertEqual([(name,) for name in names], added, "no row for a name refused")
+
 
 if __name__ == "__main__":
     unittest.main()

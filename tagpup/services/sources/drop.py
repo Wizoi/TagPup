@@ -41,7 +41,9 @@ kept, so a finish cut off and asked again is taken in once (take_in finds the se
 the library takes is refused and removed.
 
 **Limits**: per address and per link, guests (GUESTS_*), uploads begun (UPLOADS_*) and chunks (CHUNKS_*), by the sign-in
-limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_OPEN unfinished uploads a link, of which
+limits' code (accounts.admitted), kept in memory as theirs are; at most MOST_GUESTS guests a gathering's drop link in all,
+counted in the write that adds one (`welcome`), so a link a stranger names again and again past the hours' limits holds a
+bounded list for the owner; at most MOST_OPEN unfinished uploads a link, of which
 OPEN_A_GUEST a guest and OPEN_AN_ADDRESS an address (the address's limit key, kept in the upload's note), so no one guest
 holds the link's every place, and MOST_HELD bytes a link holds (taken in and not yet imported or rejected, and open); the disk is never filled: each
 unfinished upload of the home claims the rest of its part and the copy take_in makes of it, and none is begun, nor a
@@ -114,6 +116,9 @@ UPLOADS_PER_ADDRESS = accounts.Limit(500, 60 * 60.0, 0.0)
 UPLOADS_PER_LINK = accounts.Limit(5000, 60 * 60.0, 0.0)
 CHUNKS_PER_ADDRESS = accounts.Limit(40, 1.0, 0.0)
 CHUNKS_PER_LINK = accounts.Limit(200, 1.0, 0.0)
+#: The most guests a gathering takes through its drop link, every link it had, in all: a team's or a wedding's guests
+#: many times over, each phone handed on a name of its own (live: at most 1 a gathering, counted 2026-12-31).
+MOST_GUESTS = 500
 #: The most boxes kind_of walks at a clip's top level, and inside its movie box: a phone's clip has fewer than ten of each.
 MOST_BOXES = 64
 #: The most markers kind_of walks before a JPEG's first scan: a phone's photo has some twenty, one with a depth map's
@@ -150,6 +155,7 @@ BUSY = "Too many files are being sent to this link just now. Try again in a whil
 SENDING = "%d files are being sent from here already: wait for one to finish." % OPEN_A_GUEST
 NO_ROOM = "There is no room for this file just now. Ask the person who shared the link."
 HELD_FULL = "This link has taken all it can hold for now. Ask the person who shared it."
+GUESTS_FULL = "This link has taken all the names it can. Ask the person who shared it."
 NOT_TAKEN = "Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither."
 BEHIND = "This part was not the next one: go on from the offset given."
 NOT_KEPT = "This part could not be kept just now. Send it again in a moment."
@@ -362,15 +368,20 @@ def _mac(secret, token, gathering_id, contributor_id):
 
 def welcome(data_folder, link, token, name, address):
     """A guest who gave `name`: a contributor of the link's gathering, through the drop source. {guest}: the word
-    their uploads are begun with. Refused for a name that cannot be one (accounts.display_name_refusal); TooMany past
+    their uploads are begun with. Refused for a name that cannot be one (accounts.display_name_refusal), and past
+    MOST_GUESTS guests of the gathering's drop link, asked in the write that adds this one (GUESTS_FULL); TooMany past
     GUESTS_PER_ADDRESS or GUESTS_PER_LINK."""
     refusal = accounts.display_name_refusal(name)
     if refusal is not None:
         raise Refused(refusal)
     _admit(data_folder, link, address, GUESTS_PER_ADDRESS, GUESTS_PER_LINK, "drop guests")
     secret = share_links.home_secret(data_folder, make=True)
-    contributor_id = gather.write(_gather_path(data_folder), lambda conn: gather.add_contributor(
-        conn, link.gathering_id, name.strip(), gather_drop.SOURCE, _now()))
+
+    def added(conn):
+        if gather_drop.guests(conn, link.gathering_id) >= MOST_GUESTS:
+            raise Refused(GUESTS_FULL)
+        return gather.add_contributor(conn, link.gathering_id, name.strip(), gather_drop.SOURCE, _now())
+    contributor_id = gather.write(_gather_path(data_folder), added)
     return {"guest": "%d.%s" % (contributor_id, _mac(secret, token, link.gathering_id, contributor_id))}
 
 
