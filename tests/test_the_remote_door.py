@@ -293,7 +293,7 @@ class AViewer(RemoteDoor):
         with mock.patch.object(accounts, "_scrypt", side_effect=lambda *a: hashed.append(1) or real_scrypt(*a)), \
                 mock.patch.object(accounts_store, "read", side_effect=lambda *a: reads.append(1) or real_read(*a)):
             for _ in range(50):
-                reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id, "size": 100})
+                reply = self.get(client, "/library/api/photo-file", query_string={"id": self.photo_id, "size": 300})
                 self.assertEqual(200, reply.status_code)
         self.assertEqual((0, 50), (len(hashed), len(reads)))
 
