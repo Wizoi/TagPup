@@ -51,7 +51,7 @@ flowchart LR
     browser1["browser"] -->|tailnet, private door| doors
   end
   subgraph GH["GitHub (public repo)"]
-    tests["tests.yml --fast"] -->|success on main| rel["release.yml: zip + locks + SHA256SUMS + attestation"]
+    stageend["a stage end, its whole run green here"] -->|dispatch on main, its sha| rel["release.yml: zip + locks + SHA256SUMS + attestation"]
   end
   subgraph Server["Home server"]
     svc["Windows service (WinSW)"] --> host["host: start, watch, roll back"]
@@ -228,7 +228,7 @@ so what GitHub tests is what the server runs; a test fails when the runtime list
 Fails how: a lock that cannot resolve on Windows (compiled with `--python-platform windows`); a package only the tests
 import left in the runtime list (a test walks `tagpup/` imports against the runtime list).
 
-**U2. The release workflow.** `.github/workflows/release.yml`: after `tests` succeeds on `main`, check out its commit,
+**U2. The release workflow.** `.github/workflows/release.yml`: started by a stage end on `main` with the sha its whole run was green on (refused unless it is `main`'s tip), check out that commit,
 make the zip with `copy_code` (one list of what the code is), write `VERSION.txt` (`<UTC stamp>-<short commit>`, the
 name `commit_of` already reads) and `release.json` (version, commit, schema `LATEST` and baseline (D1), the lock hashes, the minimum host
 version), `SHA256SUMS`, attest, publish a prerelease; promote per Q1; delete prereleases older than 30 days. Immutable

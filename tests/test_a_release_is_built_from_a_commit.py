@@ -1,14 +1,13 @@
-"""I71: a run of every tier of main's tip passes on GitHub and GitHub makes a prerelease of the commit it tested
-(.github/workflows/release.yml, scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
+"""I71: a stage end starts the release of main's tip once its whole run is green here, and GitHub makes a prerelease
+of that commit (.github/workflows/release.yml, scripts/build_release.py; docs/plans/server-install-and-updates.md, U2).
 
 A small repository of a test's own is released: the zip holds that commit's programs and locks and nothing else -- not
 tests/, not docs/, not a file of the repository's top, not a file left untracked (the libraries' folder is never in git:
 .gitignore) -- its release.json and SHA256SUMS agree with the files, and the version
 names the commit as install_app.commit_of reads it. A commit whose zip lacks a program is refused by the zip's own
 --check, and one missing a launcher by its file list, each leaving the output folder empty. Two builds of one commit are
-the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a successful `tests`
-run of every tier of main in this repository releases (its tier read from the run's name, which tests.yml gives it), and
-only such a run is in the releasing group, every run value
+the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a run started by hand
+on main, of the commit it is given, releases, and only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
 nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
 marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
@@ -213,8 +212,10 @@ class TheReleaseWorkflow(unittest.TestCase):
         tested = [step for _job, step in self.steps if step.get("env", {}).get("TESTED")]
         self.assertEqual(1, len(tested))
         self.assertEqual({"HEAD_SHA": "${{ github.sha }}", "TESTED": "${{ inputs.commit }}"}, tested[0]["env"])
-        self.assertTrue(tested[0]["run"].startswith('[ "$TESTED" = "$HEAD_SHA" ] || {'),
-                        "the built commit is refused, before anything else, unless it is the one the suite was green on")
+        self.assertEqual(['[ "$TESTED" = "$HEAD_SHA" ] || {',
+                          '  echo "::error::main\'s tip is $HEAD_SHA, not $TESTED, the commit the suite was green on: '
+                          'no release"; exit 1; }'], tested[0]["run"].splitlines()[:2],
+                         "the built commit is refused, before anything else, unless it is the one the suite was green on")
 
     def test_only_the_publish_job_writes(self):
         self.assertEqual({}, self.release["permissions"])

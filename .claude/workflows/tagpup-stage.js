@@ -245,9 +245,10 @@ call under 10 minutes; a wait that runs out is followed by another wait, never b
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
 merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
-Last, once this run is green on main's tip with any fix pushed: \`gh workflow run release.yml --ref main -f commit=<the
-full sha this run was green on>\` (a green whole run here is what lets a release be made; no GitHub run of the suite gates
-it; the workflow refuses a main whose tip has moved past that sha) and give its run id; do not wait for it.
+Last, once a whole run is green on main's tip (a fix commit means a new whole run first: the release is of the sha a
+whole run passed on, never of a fix it did not run on): \`gh workflow run release.yml --ref main -f commit=<that full
+sha>\` (a green whole run here is what lets a release be made; no GitHub run of the suite gates it; the workflow refuses
+a main whose tip has moved past that sha). Give its run id; do not wait for it: the closing run reads its conclusion.
 Quote \`tools/add_findings.py --open\`. ${TIMES}`,
     { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
 }

@@ -1,5 +1,5 @@
 # A release of main's tip, started by hand once the whole suite is green on the owner's PC: each stage end starts one
-# (`gh workflow run release.yml --ref main`) after its whole run there (docs/plans/server-install-and-updates.md, U2;
+# (`gh workflow run release.yml --ref main -f commit=<sha>`) after its whole run there (docs/plans/server-install-and-updates.md, U2;
 # owner, 2026-12-31: no GitHub run of the suite gates a release, it takes too long). A PRERELEASE on this repository,
 # its zip, release.json and SHA256SUMS made by scripts/build_release.py from the commit the run was started on. Nothing
 # here marks a release "latest": the owner alone promotes one (Q1): GitHub never lets a prerelease
