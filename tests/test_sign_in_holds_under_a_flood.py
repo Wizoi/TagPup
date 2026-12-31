@@ -72,11 +72,28 @@ class AHundredAddressesGuessOneLogin(AFlood):
         self.assertEqual([], counted, "the pair is refused before its hash")
         self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok, "another address is not locked out")
         self.assertTrue(self.sign_in("wren.ashby", address="198.51.100.8").ok, "a new one neither")
-        [held] = [p for p in accounts.people(self.path) if p["id"] == self.wren]
-        self.assertTrue(held["locked"], "Admin, People says Locked for a while while any address is locked out")
         self.assertEqual([(alerts.SIGN_IN_LOCKED, None)], self.told)
         self.advance(minutes=15, seconds=1)
         self.assertTrue(self.sign_in("wren.ashby", address="198.51.100.7").ok)
+
+    def shown_locked(self):
+        [person] = [p for p in accounts.people(self.path) if p["id"] == self.wren]
+        return person["locked"]
+
+    def test_admin_people_says_locked_while_a_way_of_the_persons_own_is_held(self):
+        for _ in range(accounts.ACCOUNT_LIMIT.failures):
+            self.sign_in("wren.ashby", WRONG, address="198.51.100.7")
+        self.assertFalse(self.shown_locked(), "a stranger's address held out keeps her out of nothing")
+        for _ in range(accounts.ACCOUNT_LIMIT.failures):
+            self.sign_in("wren.ashby", WRONG, address=HOME)
+        self.assertTrue(self.shown_locked(), "her own home is held")
+        self.advance(minutes=15, seconds=1)
+        self.assertFalse(self.shown_locked())
+        for n in range(accounts.NEW_ADDRESS_LIMIT.failures):
+            self.sign_in("wren.ashby", WRONG, address=stranger(n))
+        self.assertTrue(self.shown_locked(), "a new device of hers waits out the hour")
+        self.advance(hours=1, seconds=1)
+        self.assertFalse(self.shown_locked())
 
     def test_a_phone_moving_inside_its_64_is_one_address(self):
         for n in range(accounts.ACCOUNT_LIMIT.failures):
@@ -103,8 +120,6 @@ class ALockAcrossARestart(AFlood):
         counted = self.hashes_counted()
         self.assertEqual(accounts.FAILED, self.sign_in("wren.ashby", address="198.51.100.7").refused, "still locked")
         self.assertEqual([1], counted, "checked against a decoy, as a login nobody has is after a restart")
-        [held] = [p for p in accounts.people(self.path) if p["id"] == self.wren]
-        self.assertTrue(held["locked"])
         self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok)
         self.advance(minutes=5, seconds=1)
         self.assertTrue(self.sign_in("wren.ashby", address="198.51.100.7").ok, "it ends when it would have")
@@ -236,6 +251,8 @@ class AStolenSessionGuessesFromManyAddresses(AFlood):
         accounts.forget_limits()   # as a restart is
         self.assertEqual(accounts.NOT_YOUR_PASSWORD, self.confirm(theirs, PASSWORD, stranger(77)).refused,
                          "the lock is read back from its event")
+        [person] = [p for p in accounts.people(self.path) if p["id"] == self.wren]
+        self.assertTrue(person["locked"], "Admin, People says Locked for a while: her checks while signed in are held")
         self.assertTrue(self.sign_in("wren.ashby", address=HOME).ok, "a sign-in is counted by its own pair")
         self.advance(minutes=15, seconds=1)
         self.assertTrue(self.confirm(theirs, PASSWORD, HOME).ok, "it ends on time")

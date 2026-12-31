@@ -355,9 +355,9 @@ def has_people(path):
 def people(path):
     """Everyone with an account, by login, for Admin, People: dicts of id, login, display_name, email, admin, grants
     ({library file name, case-folded: role}), disabled (when, or None), has_password, passkeys (how many), last_seen (or
-    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (the
-    sign-in limit holds their login from at least one address now: Admin, People says "Locked for a while" while any
-    address is locked out of it, though they still sign in from any other), asked (when they asked to join, or None: not asking),
+    None), email_theirs (they set the email themselves: no provider's way in until the admin sets it) and locked (a
+    way in of their own is held now, _held_out: Admin, People says "Locked for a while"), asked (when they asked to
+    join, or None: not asking),
     may_share (the admin lets them make public links; an admin always may), last_admin (the last admin who can sign
     in, whom neither Turn off nor the Admin switch may lower: `_last_admin`, asked of each admin in the same read). []
     when the file is not there yet; Unavailable when it cannot be read."""
@@ -368,10 +368,7 @@ def people(path):
         rows = store.everyone(cur)
         return rows, store.every_grant(cur), {row[0] for row in rows if _last_admin(cur, row[0], row[4], row[5])}
     rows, grants, last = store.read(path, look)
-    _locks_kept(path)
-    home, now = paths.key(path), _tick()
-    with _limits_guard:
-        locked = {key[2] for key in list(_locked_until) if key[:2] == ("login", home) and _held(key, now)}
+    locked = _held_out(path, {row[1]: row[0] for row in rows})
     held = {}
     for person_id, library, role in grants:
         held.setdefault(person_id, {})[library] = role
@@ -1502,6 +1499,25 @@ def _held_back(keys):
     now = _tick()
     with _limits_guard:
         return any(key in _read_back and _held(key, now) for key, _limit in keys)
+
+
+def _held_out(path, ids):
+    """The logins of `ids` ({login: person id}) kept out of a way in of their own now, for Admin, People: their checks
+    while signed in locked, a pair of theirs locked at an address they signed in from (_known), or their sign-ins from
+    new addresses past NEW_ADDRESS_LIMIT (a new device waits out the hour). A pair held at a stranger's address alone
+    keeps nobody out, and is not said; nor is a door's ceiling, which is no person's."""
+    _locks_kept(path)
+    home, now = paths.key(path), _tick()
+    since = now - NEW_ADDRESS_LIMIT.window
+    with _limits_guard:
+        held = [key for key in list(_locked_until) if key[1] == home and _held(key, now)]
+        out = {key[2] for key, seen in _failures.items() if key[:2] == ("new addresses", home)
+               and sum(1 for tick in seen if tick > since) >= NEW_ADDRESS_LIMIT.failures}
+    out.update(key[2] for key in held if key[0] == "asked again")
+    for key in held:
+        if key[0] == "login" and key[2] not in out and key[2] in ids and _known(path, ids[key[2]], key[3]):
+            out.add(key[2])
+    return out
 
 
 def _locked(keys):
