@@ -1157,7 +1157,7 @@ def main(argv=None, exclusive=False):
         parser.error("--owner and --scenarios name one owner")
     chosen = args.owner or args.scenarios
     if args.with_guards and not args.files:
-        parser.error("--with-guards adds to the files named: without them the run would be the whole suite")
+        parser.error("--with-guards adds the guards to the files named, and names none")
     if args.with_guards:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         import affected_tests

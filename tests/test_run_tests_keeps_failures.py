@@ -424,9 +424,13 @@ class AStageEndRunsItsPickWithTheGuards(unittest.TestCase):
         self.assertEqual(["test_schema", "tag-vocabulary.test.mjs"], modules[:2])
         self.assertEqual(set(affected_tests.TEXT_GUARDS), set(modules[2:]))
 
-    def test_guards_without_a_pick_is_refused_rather_than_run_as_the_whole_suite(self):
-        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+    def test_guards_without_a_pick_is_refused_and_runs_nothing(self):
+        said = io.StringIO()
+        with mock.patch.object(run_tests, "run") as ran, self.assertRaises(SystemExit), \
+                contextlib.redirect_stderr(said):
             run_tests.main(["--with-guards"])
+        self.assertIn("--with-guards", said.getvalue())
+        ran.assert_not_called()
 
 
 if __name__ == "__main__":

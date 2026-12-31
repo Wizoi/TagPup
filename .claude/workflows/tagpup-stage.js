@@ -250,7 +250,7 @@ tests' \`node --test\` files with it), and give its summary line and its time (t
   : `This stage does not end its feature: run ONCE only the test files its owners named at planning, with the guards that
 read the tree's text (owner, 2026-12-31: the whole suite runs at a feature's end). The pick, as planned: ${PICKED.join(' ')}.
 Before running, bring it up to date and say what changed: add each test file (tests/test_*.py, tests/frontend/*.test.mjs)
-the stage's merges added or changed (\`git diff --name-only --diff-filter=AM <the oldest merge above>^1 HEAD -- tests/\`),
+the stage's merges added or changed (\`git diff --name-only --diff-filter=AMR <the oldest merge above>^1 HEAD -- tests/\`, a renamed file by its new name),
 and drop each named file that no longer exists. Then, as one line:
 \`${PY} tools/run_tests.py --with-guards <the pick>\` (the runner takes the page tests' names too). Give its summary line
 and its time. After a fix, this command again, not only the file that failed.`
@@ -270,7 +270,7 @@ command is cut at 10 minutes, less than a whole run takes: start a long one in t
 folder followed by \`echo "exit $?"\` into the same log, and wait for that \`exit\` line with a loop that has a deadline, each
 call under 10 minutes; a wait that runs out is followed by another wait, never by a second run. A file it
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
-merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
+merge that broke it, fix it as a commit of its own (a test with it), push, and run again what failed (a picked stage end: its whole command). A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
 ${RELEASE}
 Quote \`tools/add_findings.py --open\`. ${TIMES}`,
