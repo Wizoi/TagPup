@@ -232,7 +232,7 @@ class _Taken:
 _taken = _Taken()
 
 
-def served(who, kind, thing, *, home, library=None, sent=0, start=0):
+def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     """Count that `who`, (PERSON, a login) or (LINK, a link's token hash), was sent `thing` (("photo", id), ("face", id),
     a link's ("item", n)) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
     file's byte `start` (a range's; 0 for an answer from the first): the answer added to the day's total of the home's
@@ -243,16 +243,19 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
     opened, recording on or off. A person's thing is their library's (its file key): ids start again in
     each library, so photo 7 of two libraries is two photos; a link's items are its own. An alert alerts.tell did not queue (no sender yet, its queue full, the
-    kind's budget spent) is asked again at the next thing taken. Answers at once and refuses nothing. The alerts told
+    kind's budget spent) is asked again at the next thing taken. A ZIP's `holds` (its photos or a link's items, each a
+    thing) are each taken whole toward the alert, as the answer begins, never added to the day's photos: a ZIP adds
+    its bytes alone, which its end tells in a call of its own. Answers at once and refuses nothing. The alerts told
     (queued), [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
     told = []
-    distinct = (library.file_key,) + thing if library is not None and who[0] == PERSON else thing
-    for key, alert, n in _taken.add(who, kind, distinct) if taken else []:
-        if alerts.tell(alert, n):
-            told.append((alert, n))
-        else:
-            _taken.untold(key)
+    for each_kind, each in [(kind, thing)] if taken else [(FULL, held) for held in holds]:
+        distinct = (library.file_key,) + each if library is not None and who[0] == PERSON else each
+        for key, alert, n in _taken.add(who, each_kind, distinct):
+            if alerts.tell(alert, n):
+                told.append((alert, n))
+            else:
+                _taken.untold(key)
     _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(
         kind if taken and start == 0 else None, sent)
     return told

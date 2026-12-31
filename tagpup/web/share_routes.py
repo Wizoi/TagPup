@@ -266,7 +266,7 @@ def _sent_zip(made):
     """The answer of a link's ZIP (photos.Download), streamed as it is made, its bytes counted when it ends
     (bytes_served.Counted: the day's total of what was sent, docs/plans/door-hardening.md, DV8)."""
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
-    return Response(bytes_served.Counted(made), mimetype="application/zip", direct_passthrough=True, headers={
+    return Response(bytes_served.Counted(made, "item"), mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})
 
 

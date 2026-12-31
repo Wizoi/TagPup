@@ -796,11 +796,12 @@ _sending_lock = threading.Lock()
 
 
 class Download:
-    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes): close() -- the server's, when the answer
-    ended, was cut or never began -- ends the sender's turn (`download`)."""
+    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes; `holds`, what it is made of: an album's photo
+    ids, a link's item numbers, for tagpup.web.bytes_served to count): close() -- the server's, when the answer ended,
+    was cut or never began -- ends the sender's turn (`download`)."""
 
-    def __init__(self, name, chunks, key):
-        self.name, self._chunks, self._key = name, chunks, key
+    def __init__(self, name, chunks, key, holds=()):
+        self.name, self._chunks, self._key, self.holds = name, chunks, key, tuple(holds)
 
     def __iter__(self):
         return self
@@ -814,11 +815,11 @@ class Download:
             _sending.discard(self._key)
 
 
-def download(title, chunks, key, most=None):
+def download(title, chunks, key, most=None, holds=()):
     """A Download of the ZIP `chunks` (originals_zip's or pictures_zip's, not begun), named for `title`, the turn of
     `key` (who asks: one ZIP at a time each, both senders) taken here; Refused(ONE_DOWNLOAD) while another of theirs is
     being sent. With `most`, at most so many at once of every key alike but for its last part (a home's link visitors,
-    whatever their addresses): Refused(MANY_DOWNLOADS) past it."""
+    whatever their addresses): Refused(MANY_DOWNLOADS) past it. `holds`: what the ZIP is made of (Download.holds)."""
     with _sending_lock:
         refused = ONE_DOWNLOAD if key in _sending else MANY_DOWNLOADS if most is not None and sum(
             1 for each in _sending if each[:-1] == key[:-1]) >= most else None
@@ -826,7 +827,7 @@ def download(title, chunks, key, most=None):
             chunks.close()
             raise Refused(refused)
         _sending.add(key)
-    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key)
+    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key, holds)
 
 
 class _Sink:

@@ -614,7 +614,8 @@ def download(data_folder, link, address, turn=None):
                 for n, (photo_id, document) in enumerate(held, 1)]
     try:
         return photos.download(album["title"], photos.pictures_zip(pictures),
-                               ("link", paths.key(data_folder), accounts.address_key(address)), LINK_DOWNLOADS)
+                               ("link", paths.key(data_folder), accounts.address_key(address)), LINK_DOWNLOADS,
+                               holds=range(1, len(held) + 1))
     except Refused as why:
         raise TooMany(str(why)) from None
 

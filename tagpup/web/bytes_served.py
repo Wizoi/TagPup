@@ -8,8 +8,10 @@ usage.FULL (the file whole, or every pixel of it), usage.VIEW (a copy made small
 album's ZIP, its bytes alone), thing what is distinct (("photo", id), ("face", id), a link's ("item", n), the ZIP's
 album), or None when the request names none by id (a path, which only this PC's own browser may ask). Where only the
 sender knows the kind (/api/photo-file: tagpup.services.photos.page_copy sent the file itself, every pixel, or a copy
-made smaller), the answer says it (`sent`), never the request's text: a size is the asker's to choose. A ZIP is streamed, its length not known when it is answered: its
-route sends it as a Counted, whose bytes are told when it ends (docs/plans/door-hardening.md, DV8).
+made smaller), the answer says it (`sent`), never the request's text: a size is the asker's to choose. A ZIP is
+streamed, its length not known when it is answered: its route sends it as a Counted, which says what it holds (an
+album's photos, a link's items), each counted as taken whole when the answer begins, and whose bytes are told when it
+ends (docs/plans/door-hardening.md, DV4 and DV8).
 
 The guard tests/test_every_route_that_serves_bytes_is_counted_or_says_why.py fails a route that serves bytes and is in
 neither table, and a key that is no route.
@@ -85,10 +87,13 @@ APART = {
 class Counted:
     """A ZIP as it is sent (iterate it for its bytes), counting them: `told(n)`, set by the after_request that counts
     what is served (tagpup.web.app) when the answer is counted, is called once with the bytes handed to the server when
-    it ends -- sent whole, cut, or never begun -- after the ZIP's own close (which ends its sender's turn)."""
+    it ends -- sent whole, cut, or never begun -- after the ZIP's own close (which ends its sender's turn). `holds` is
+    what it is made of, each a thing named `of` ("photo" an album's, "item" a link's: as /api/photo-file and
+    /s/<token>/i/<n> name theirs), from `made`'s (tagpup.services.photos.Download.holds)."""
 
-    def __init__(self, made):
+    def __init__(self, made, of):
         self._made, self.sent, self.told = made, 0, None
+        self.holds = tuple((of, each) for each in made.holds)
 
     def __iter__(self):
         return self

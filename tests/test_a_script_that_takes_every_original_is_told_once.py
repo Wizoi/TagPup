@@ -17,10 +17,13 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
+from test_a_person_keeps_collections import Collections  # noqa: E402
+from test_a_stranger_opens_a_public_link import STRANGER  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.services import accounts, alerts, usage  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as usage_store  # noqa: E402
 from tagpup.web import bytes_served, security  # noqa: E402
@@ -209,6 +212,86 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
             self.assertEqual(0, tell.call_count, "one each: two links count apart")
             usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None, None), home=self.home)
             tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
+
+
+class AnAlbumsZipAndALinkAreCounted(Collections):
+    """An album's ZIP is each of its photos taken whole, when the answer begins, a viewer's at the remote door; a public
+    link's pictures and its ZIP are its link's, asked through the public door with nobody signed in. Their bytes are the
+    day's total alone (a ZIP adds its bytes: tests/test_recording_what_family_look_at.py)."""
+
+    def add_photo(self, name, metadata):
+        """A photo as the indexer records one, its DocumentID in its row (as a public link's tests seed them)."""
+        return super().add_photo(name, dict(metadata, **{"XMP-xmpMM:DocumentID": "xmp.did:" + name}))
+
+    def setUp(self):
+        super().setUp()
+        self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
+        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 2),
+                        mock.patch.object(usage._Writer, "_start", return_value="not started")):
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.told = []
+        telling = mock.patch.object(alerts, "tell", side_effect=lambda kind, n=None: self.told.append((kind, n)) or True)
+        telling.start()
+        self.addCleanup(telling.stop)
+        self.shore_days = self.made(self.warden, "Shore days")
+        self.assertEqual(1, self.post(self.warden, "/add", {"id": self.shore_days, "folder": self.shore})[1]["added"])
+        reply = self.warden.post("/library/api/albums/publish", base_url=REMOTE, headers=SIGNED,
+                                 json={"id": self.shore_days, "visibility": "unlisted"})
+        self.assertEqual((200, True), (reply.status_code, reply.get_json().get("published")), reply.get_json())
+        self.told.clear()   # the link made public, told as it was published: the takes' are what follows
+        self.place = usage.file_of(self.library)
+
+    def link_path(self):
+        reply = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)})
+        return reply.get_json()["link"]["path"]
+
+    def zip_of_the_album(self, buffered=True):
+        reply = self.wren.get("/library/api/albums/download", base_url=REMOTE, query_string={"id": str(self.shore_days)},
+                              buffered=buffered)
+        self.assertEqual((200, "application/zip"), (reply.status_code, reply.mimetype))
+        return reply
+
+    def test_a_viewer_downloading_an_albums_zip_has_taken_each_photo_whole(self):
+        zipped = self.zip_of_the_album()
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "its three photos the viewer is shown, past two")
+        usage.flush(self.place)
+        days = usage_store.read(self.place, lambda cursor: cursor.execute(
+            "SELECT full, views, bytes FROM sent_days").fetchall())
+        self.assertEqual([(0, 0, len(zipped.get_data()))], days, "a ZIP adds its bytes alone to the day's total")
+
+    def test_a_zip_cut_half_way_has_taken_its_photos_and_adds_what_was_sent(self):
+        """The visitor closes the tab after the first piece: the photos were counted as the answer began, and the day's
+        total holds the bytes handed over, no more."""
+        reply = self.zip_of_the_album(buffered=False)
+        first = next(iter(reply.response))
+        reply.close()
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "counted as it began, whatever followed")
+        usage.flush(self.place)
+        days = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT bytes FROM sent_days").fetchall())
+        self.assertEqual([(len(first),)], days)
+
+    def test_the_albums_photos_opened_after_its_zip_are_the_same_photos(self):
+        with mock.patch.object(usage, "MOST_FULL", 3):
+            self.zip_of_the_album()
+            for name in ("Shore/dune.jpg", "Shore/pier.jpg", "Shore/Rocks/gull.jpg", "Garden/rose.jpg"):
+                photo = self.wren.get("/library/api/photo-file", base_url=REMOTE, query_string={"id": self.ids[name]})
+                self.assertEqual(200, photo.status_code)
+                if name == "Shore/Rocks/gull.jpg":
+                    self.assertEqual([], self.told, "three photos, taken twice: still three")
+            self.assertEqual([(alerts.MANY_DOWNLOADS, 4)], self.told, "the fourth photo, of no album")
+
+    def test_a_links_pictures_are_counted_by_its_link_through_the_public_door(self):
+        public, path = self.app(public=True).test_client(), self.link_path()
+        for n in (1, 2, 3, 3):
+            self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "told once, as the link went past")
+
+    def test_a_links_zip_is_each_of_its_pictures(self):
+        public = self.app(public=True).test_client()
+        reply = public.get(self.link_path() + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
+        self.assertEqual((200, "application/zip"), (reply.status_code, reply.mimetype))
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
 
 
 class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
