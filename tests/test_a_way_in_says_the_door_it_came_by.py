@@ -157,8 +157,8 @@ class EveryWayInSaysItsDoor(EachDoor):
             self.assertEqual(400, self.post(browser, route, body, base)[0], route)
             self.assertEqual([("failed", why, door)], self.last(1), route)
         self.assertEqual(401, self.post(browser, "/api/account/confirm", {"password": WRONG}, base)[0])
-        self.assertEqual([("locked", "the login, after repeated failures, and the session that asked ended", door)],
-                         self.last(1))
+        self.assertEqual([("locked", "the login while signed in, after repeated failures, and the session that asked "
+                                     "ended", door)], self.last(1))
         accounts.forget_limits()
 
     def test_the_admin_refused_at_the_public_door_is_a_failure_of_that_door(self):
