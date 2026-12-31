@@ -307,10 +307,19 @@ def make_folder(folder):
 #: its drive letter), never the folder, whose path names people; the owner is told to try again, not that the folder is
 #: wrong (#2129).
 SHARE_AWAY_SENTENCE = "The network share %s is not answering just now. Try again when it is back."
+#: SHARE_AWAY_SENTENCE as a person away from home is told it (unnamed): the server and the share are the house's.
+SHARE_AWAY_UNNAMED = "The network share is not answering just now. Try again when it is back."
 #: What a folder that is not there, or is not a folder, is refused with.
 NOT_A_FOLDER_SENTENCE = "Path is not a valid directory: %s"
 #: What a photo that is not there, or cannot be read, is refused with by a route that acts on one photo.
 NOT_A_FILE_SENTENCE = "Invalid file path"
+
+
+def unnamed(sentence):
+    """`sentence` naming no share: SHARE_AWAY_UNNAMED for SHARE_AWAY_SENTENCE of any share, any other sentence as it is.
+    What a person at a remote door is told of a share that did not answer (tagpup.web.responses)."""
+    before, after = SHARE_AWAY_SENTENCE.split("%s")
+    return SHARE_AWAY_UNNAMED if sentence.startswith(before) and sentence.endswith(after) else sentence
 
 
 def _refused_as_away(result, path):

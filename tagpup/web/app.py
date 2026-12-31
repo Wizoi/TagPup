@@ -339,7 +339,8 @@ def _log_slow(response):
 def _api_failure(error):
     """A request to /api/ that failed with no answer of its own -- a service raised (a library whose write lock a CLI
     run holds past the busy timeout), or a route aborted 500 -- answered with the JSON error both pages read
-    (responses.error), the exception's own sentence: Flask's HTML page read as JSON was "Unexpected token '<'" (#3199).
+    (responses.error), the exception's own sentence at this PC and a fixed one with its log reference at a remote door
+    (responses.told): Flask's HTML page read as JSON was "Unexpected token '<'" (#3199).
     Flask has logged it already, and _log_failure logs it with its traceback. Any other path keeps Flask's page. A 500
     handler, not one for Exception: an app in testing mode still lets the exception out to the test."""
     if "/api/" not in request.path:

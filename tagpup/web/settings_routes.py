@@ -27,6 +27,7 @@ def library_settings():
     try:
         described = settings_service.described(state.settings(library))
     except Exception as e:
+        logger.error("Could not read the library's settings: %s", e, exc_info=True)
         return responses.error(500, str(e))
     described["library"] = library.name
     return jsonify(described)
@@ -46,6 +47,7 @@ def change_settings():
         state.settings(library)   # a library holding none is stamped before it is changed
         result = settings_service.change(library, values, acknowledged=acknowledged)
     except Exception as e:
+        logger.error("Could not change the library's settings: %s", e, exc_info=True)
         return responses.error(500, str(e))
     if result.refused:
         return responses.error(400, result.refused)

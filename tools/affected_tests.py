@@ -54,6 +54,7 @@ TEXT_GUARDS = tuple("""
     test_the_admin_signs_in_while_others_start_passkeys test_the_block_editors_have_one_caller
     test_the_pages_wear_one_theme test_the_remote_door test_the_repository_names_no_real_machine
     test_the_service_is_set_up_for_winsw test_the_test_map test_vocabulary test_what_counts_as_a_photo
+    test_a_route_tells_a_failure_through_responses
 """.split())
 
 #: The Python test that runs the pages against the real server (the node suite skips those describes).

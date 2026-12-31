@@ -13,11 +13,14 @@ A rename or a delete also writes faces' names, which Name faces from tags would 
 while it writes. The Faces page's own writes were refused meanwhile and these were not, on either
 port; they ask the same guard now (tagpup.web.faces_page_routes.naming_refusal).
 """
+import logging
+
 from flask import Blueprint, jsonify, request
 
 from tagpup.services import tags as tags_service
 from tagpup.web import responses, state, faces_page_routes
 
+logger = logging.getLogger(__name__)
 routes = Blueprint("taxonomy", __name__)
 
 
@@ -26,6 +29,7 @@ def taxonomy_tree():
     try:
         return jsonify(tags_service.tree(state.require(), state.withheld()))
     except Exception as e:
+        logger.error("Could not read the tag tree: %s", e, exc_info=True)
         return responses.error(500, str(e))
 
 
@@ -38,6 +42,7 @@ def _tree_edit(edit):
     except responses.ANSWERED as why:
         return None, responses.of(why)
     except Exception as e:
+        logger.error("Could not edit the tag tree: %s", e, exc_info=True)
         return None, responses.error(500, str(e))
     if result.refused:
         return None, responses.error(400, result.refused)
@@ -78,6 +83,7 @@ def taxonomy_delete_check():
     except responses.ANSWERED as why:
         return responses.of(why)
     except Exception as e:
+        logger.error("Could not count a tag's use: %s", e, exc_info=True)
         return responses.error(500, str(e))
     return jsonify(dict(usage, success=True))
 

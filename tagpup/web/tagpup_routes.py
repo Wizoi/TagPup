@@ -315,6 +315,7 @@ def browse_folder():
     try:
         return jsonify({"path": desktop.ask_for_folder()})
     except Exception as e:
+        logger.error("Could not ask for a folder: %s", e, exc_info=True)
         return responses.error(500, str(e))
 
 
@@ -393,7 +394,7 @@ def folder_membership():
         mark = folder_marks.mark_of(library, folder, state.runtime().index_queues.of(library).active,
                                     own=answer.get("photos_direct"))
     except OSError as e:     # the folder was there; Windows will not list it
-        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or e))
+        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or type(e).__name__))
     return jsonify(dict(answer, mark=mark))
 
 
@@ -458,7 +459,7 @@ def folder_suggest_start():
         # in the library.
         logger.error("Could not ask %s whether it holds %s: %s", library.name, folder, e)
         return responses.error(503, "Could not ask %s what it holds just now (%s): nothing was started. Try again."
-                               % (picker_name(os.path.basename(library.path)), e))
+                               % (picker_name(os.path.basename(library.path)), responses.told(e)))
     if refusal:
         return responses.error(409, refusal)
 
@@ -688,7 +689,7 @@ def library_folder_children():
         refusal = photo_actions.folder_refusal(folder)
         if refusal is not None:
             return responses.refused(refusal)
-        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or e))
+        return responses.error(403, "TagPup could not list the folders in %s: %s" % (folder, e.strerror or type(e).__name__))
     if found is None:
         return responses.refused(photo_actions.folder_refusal(folder, "unanswered"))
     return jsonify(found)
@@ -1766,6 +1767,7 @@ def tags():
     try:
         return jsonify(tags_service.autocomplete(state.require(), state.withheld()))
     except Exception as e:
+        logger.error("Could not list the tags: %s", e, exc_info=True)
         return responses.error(500, str(e))
 
 
@@ -1778,4 +1780,5 @@ def people():
         return jsonify(people_service.records(library, include_hidden=request.args.get("include_hidden") == "1",
                                               withheld=state.withheld()))
     except Exception as e:
+        logger.error("Could not list the people: %s", e, exc_info=True)
         return responses.error(500, str(e))

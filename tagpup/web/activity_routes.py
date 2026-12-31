@@ -260,7 +260,7 @@ def jobs():
                     run["logs"] = _logs_for(run["run"], children)
         except Exception as e:
             logger.warning("Could not read the jobs of %s: %s", library.name, e)
-            listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": str(e)})
+            listed.append({"name": library.name, "jobs": [], "last_finished": None, "error": responses.told(e)})
     return jsonify({"runs_jobs": recurring_runner() is not None, "check_every": recurring.CHECK_EVERY, "libraries": listed,
                     "needs_you": needs_you})
 
@@ -290,7 +290,7 @@ def dismiss_resource_warning():
     try:
         dismissed = resource_health.dismiss(key)
     except (OSError, ValueError) as e:
-        return responses.error(503, "TagPup could not dismiss the warning: %s" % e)
+        return responses.error(503, "TagPup could not dismiss the warning: %s" % responses.told(e))
     return jsonify({"success": True, "dismissed": dismissed})
 
 
@@ -404,7 +404,7 @@ def sync_state():
                     entry[which]["logs"] = _logs_for(entry[which]["run"], children)
         except Exception as e:
             logger.warning("Could not read the syncs of %s: %s", library.name, e)
-            entry["error"] = str(e)
+            entry["error"] = responses.told(e)
         try:
             roots = runtimes.peek_settings(library).roots
         except Exception:
@@ -430,7 +430,7 @@ def snapshot_list():
         try:
             listed.append(dict(activity.snapshot_list(library), name=library.name))
         except Exception as e:
-            listed.append({"name": library.name, "snapshots": [], "bytes": 0, "error": str(e)})
+            listed.append({"name": library.name, "snapshots": [], "bytes": 0, "error": responses.told(e)})
     return jsonify({"libraries": listed, "bytes": sum(each["bytes"] for each in listed)})
 
 
@@ -555,7 +555,7 @@ def timeline():
             entries += found
         except Exception as e:
             logger.warning("Could not read what was done in %s: %s", library.name, e)
-            unreadable.append({"library": library.name, "error": str(e)})
+            unreadable.append({"library": library.name, "error": responses.told(e)})
     entries.sort(key=lambda entry: entry["time"] or "", reverse=True)
     for entry in entries[:limit]:
         entry["logs"] = _logs_for(entry["run"], children.get(entry["library"]))

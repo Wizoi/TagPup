@@ -109,6 +109,12 @@ def folder_state(folder):
     return shares.folder_state(folder)
 
 
+def share_unnamed(sentence):
+    """`sentence`, a refusal's or an Unavailable's, naming no network share (tagpup.files.shares.unnamed): what a person
+    at a remote door is told of a share that did not answer."""
+    return shares.unnamed(sentence)
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, 503's for a share that did
     not answer (tagpup.files.shares.folder_refusal): the refusal of a folder for the pages, the jobs and the CLI."""
@@ -399,17 +405,23 @@ def rederive_texts(record):
     record["title"], record["caption"] = _texts(record["raw_metadata"])
 
 
+#: What page_copy refuses a photo whose file is not there with: the request named the photo, so its path is not said
+#: back (at a remote door it would name the share and its folders).
+NO_FILE = "The photo's file is not there."
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
     `upright`. A copy that cannot be made falls back to the file.
 
-    Refused for a file the servers do not send: the path is the page's to name.
+    Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
+    or one there that cannot be read, is Unavailable, try again (shares.reachable_stamp), never NotFound.
     """
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
-    if not shares.there(photo_path):
-        raise NotFound("Photo file not found: %s" % photo_path)
+    if shares.reachable_stamp(photo_path) is None:
+        raise NotFound(NO_FILE)
     if max_size:
         try:
             return images.smaller_copy(photo_path, max_size, upright), "image/jpeg"

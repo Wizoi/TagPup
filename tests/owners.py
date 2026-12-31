@@ -811,6 +811,11 @@ SCENARIOS = {
             "never half of one, and loses no staged one; a release that migrates is taken when idle like any other; two "
             "switches at once are one; a hold pressed while it drains, an install by hand since and a library the "
             "release cannot open switch nothing and work goes on; the check's own run never holds its switch off."),
+    "I101": ("apps", "A relative opens a photo, its thumbnail or a page of the library while the share the photo is "
+             "on is away or drops mid-read, or the admin away from home opens Activity with a library that cannot be "
+             "read: they are told one fixed sentence with a short reference, never the share's address, the home's "
+             "folders or the photo's path, and the server's log holds the detail under that reference; at this PC the "
+             "owner is told the detail as before."),
     "I102": ("apps", "A flood of refused requests at the public address while nobody watches leaves its count, a line "
              "a minute in a log of the process's own: by the address asked at, the status and the rule that refused "
              "it, never the path asked, the ten addresses that asked most and the rest as others, errors in the same "
@@ -1134,6 +1139,7 @@ _SCENARIO_FILES = {
     "I77": "test_the_service_is_set_up_for_winsw",
     "I78": "test_the_server_switches_to_a_staged_release",
     "I97": "test_a_person_holds_back_an_update_at_most_a_day",
+    "I101": "test_a_failure_tells_a_remote_person_nothing_of_the_house",
     "I102": "test_a_flood_of_refusals_leaves_its_count",
     "I79": "test_the_admin_holds_or_checks_for_updates test_admin_updates_in_a_browser status-updates",
     "I80": "test_the_server_installer_runs_once_from_a_verified_release",
@@ -1468,6 +1474,7 @@ _FILES = {
             "test_fixtures_make_photo_rows_like_the_indexer test_layers test_lint test_no_test_waits_a_fixed_time "
             "test_no_colour_or_corner_outside_the_theme "
             "test_page_module_names test_processes_single_owner test_rules_have_one_owner test_sandbox_has_all_the_code "
+            "test_a_route_tells_a_failure_through_responses "
             "test_spec_accuracy test_sync_entry_points "
             "test_tests_have_homes_of_their_own test_the_repository_names_no_real_machine "
             "test_every_file_a_page_links_is_served test_every_rail_destination_is_served test_the_pages_wear_one_theme test_the_test_map "
@@ -1501,7 +1508,7 @@ SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
 #: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
 _SIZES = {
     "pure": (
-        "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back "
+        "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back test_a_route_tells_a_failure_through_responses "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "
         "test_clip_sees_photos_upright test_cluster_candidates test_code_tool "
@@ -1702,6 +1709,7 @@ _SIZES = {
         "test_verify_workflow_is_sandboxed test_web_app test_what_a_clip_needs_to_play "
         "test_the_admin_sees_what_tagpup_keeps_on_disk "
         "test_the_admin_signs_in_while_others_start_passkeys "
+        "test_a_failure_tells_a_remote_person_nothing_of_the_house "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),
     "browser": (
