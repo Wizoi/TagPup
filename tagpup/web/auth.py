@@ -227,7 +227,7 @@ NEEDS = {
     **_each(ADMIN, "/api/accounts /api/accounts/events /api/accounts/sessions"),
     **_each(ADMIN, "/api/accounts/add /api/accounts/invite /api/accounts/grant /api/accounts/disable /api/accounts/let-in "
                    "/api/accounts/enable "
-                   "/api/accounts/remove-request /api/accounts/may-share /api/accounts/admin "
+                   "/api/accounts/remove-request /api/accounts/turn-away-waiting /api/accounts/may-share /api/accounts/admin "
                    "/api/accounts/sign-out-everywhere /api/accounts/email /api/accounts/sessions/end "
                    "/api/accounts/passkeys/remove", "POST"),
     # Connected accounts (tagpup.web.connected_routes; docs/plans/event-gathering.md, G1): the admin's at the private

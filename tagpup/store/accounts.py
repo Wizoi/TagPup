@@ -306,33 +306,63 @@ def free_login(conn, stem):
     return login
 
 
+#: Asked: one who asked to join and is not let in, waiting or turned away (who they are; asked_at, let_in and
+#: remove_asker ask it).
+_ASKED = "asked_at IS NOT NULL"
+#: Waiting: asked, not turned away, and asked after `?` (the service's now less how long a request is kept).
+_WAITING = _ASKED + " AND disabled_at IS NULL AND asked_at > ?"
+#: Expired: asked, and asked (waiting) or turned away at `?` or before: the rows expire_askers deletes, and the ones
+#: everyone() and expired() pass over until it has. Never true of one let in (asked_at cleared).
+_EXPIRED = _ASKED + " AND COALESCE(disabled_at, asked_at) <= ?"
+#: The rows of a person that go with them.
+_THEIRS = ("sessions", "invites", "ceremonies", "passkeys", "grants")
+
+
 def asked_at(conn, person_id):
     """When the person asked to join, or None: not asking (or made by the admin)."""
     row = conn.execute("SELECT asked_at FROM people WHERE id = ?", (person_id,)).fetchone()
     return row[0] if row else None
 
 
-def asking(conn):
-    """How many people are asking to join: asked, not let in, not turned away."""
-    return conn.execute("SELECT COUNT(*) FROM people WHERE asked_at IS NOT NULL AND disabled_at IS NULL").fetchone()[0]
+def waiting(conn, since):
+    """How many wait to be let in (_WAITING): asked after `since`, not let in, not turned away."""
+    return conn.execute("SELECT COUNT(*) FROM people WHERE " + _WAITING, (since,)).fetchone()[0]
+
+
+def waiting_through(conn, since, through):
+    """The ids of those waiting (_WAITING, asked after `since`) who asked at `through` or before, oldest first."""
+    return [person_id for person_id, in conn.execute(
+        "SELECT id FROM people WHERE " + _WAITING + " AND asked_at <= ? ORDER BY asked_at, id", (since, through))]
+
+
+def expired(conn, person_id, before):
+    """Is the person one whose request expired (_EXPIRED at `before`), not yet deleted?"""
+    return conn.execute("SELECT 1 FROM people WHERE id = ? AND " + _EXPIRED, (person_id, before)).fetchone() is not None
+
+
+def expire_askers(conn, before):
+    """Every request expired at `before` (_EXPIRED), waiting or turned away, deleted with every row of theirs, as
+    remove_asker deletes one. Their events stay. How many people were deleted."""
+    for table in _THEIRS:
+        conn.execute("DELETE FROM %s WHERE person_id IN (SELECT id FROM people WHERE %s)" % (table, _EXPIRED), (before,))
+    return conn.execute("DELETE FROM people WHERE " + _EXPIRED, (before,)).rowcount
 
 
 def let_in(conn, person_id, enable=True):
     """The person no longer asking: the admin let them in, and with `enable` a turn away undone (disabled_at cleared
     too); without, only their asking ended (a library granted them by set_grant). Rows changed: 0 when they were not
     asking."""
-    return conn.execute("UPDATE people SET asked_at = NULL%s WHERE id = ? AND asked_at IS NOT NULL"
-                        % (", disabled_at = NULL" if enable else ""), (person_id,)).rowcount
+    return conn.execute("UPDATE people SET asked_at = NULL%s WHERE id = ? AND %s"
+                        % (", disabled_at = NULL" if enable else "", _ASKED), (person_id,)).rowcount
 
 
 def remove_asker(conn, person_id):
     """One who asked to join, asking or turned away (asked_at set; never an admin), removed with every row of theirs:
     sessions, invites, ceremonies, passkeys and grants. Their events stay, naming an id no one has again (people's ids
     are AUTOINCREMENT). Rows changed of people: 0 when they are not one who asks."""
-    if not conn.execute("SELECT 1 FROM people WHERE id = ? AND asked_at IS NOT NULL AND is_admin = 0",
-                        (person_id,)).fetchone():
+    if not conn.execute("SELECT 1 FROM people WHERE id = ? AND %s AND is_admin = 0" % _ASKED, (person_id,)).fetchone():
         return 0
-    for table in ("sessions", "invites", "ceremonies", "passkeys", "grants"):
+    for table in _THEIRS:
         conn.execute("DELETE FROM %s WHERE person_id = ?" % table, (person_id,))
     return conn.execute("DELETE FROM people WHERE id = ?", (person_id,)).rowcount
 
@@ -412,17 +442,19 @@ def forget_provider(conn, person_id):
         "WHERE id = ? AND provider_subject IS NOT NULL", (SET_BY_THEMSELVES, person_id)).rowcount
 
 
-def everyone(conn):
-    """Every person, by login: (id, login, email, display_name, is_admin, disabled_at, has_password, last_seen_at,
-    passkeys, asked_at, may_share, email_theirs), email_theirs whether they set the email themselves
-    (SET_BY_THEMSELVES), last_seen_at the latest of their sessions' last sights and their sign-ins (a session signed out
-    is gone; its sign-in is not), passkeys how many they have, asked_at when they asked to join (None: not asking)."""
+def everyone(conn, expired_before):
+    """Every person, by login, but one whose request expired at `expired_before` (_EXPIRED): (id, login, email,
+    display_name, is_admin, disabled_at, has_password, last_seen_at, passkeys, asked_at, may_share, email_theirs),
+    email_theirs whether they set the email themselves (SET_BY_THEMSELVES), last_seen_at the latest of their sessions'
+    last sights and their sign-ins (a session signed out is gone; its sign-in is not), passkeys how many they have,
+    asked_at when they asked to join (None: not asking)."""
     return conn.execute(
         "SELECT p.id, p.login, p.email, p.display_name, p.is_admin, p.disabled_at, p.password_hash IS NOT NULL, "
         "(SELECT MAX(seen) FROM (SELECT s.last_seen_at AS seen FROM sessions s WHERE s.person_id = p.id "
         "UNION ALL SELECT e.at FROM events e WHERE e.person_id = p.id AND e.kind = 'signed in')), "
         "(SELECT COUNT(*) FROM passkeys k WHERE k.person_id = p.id), p.asked_at, p.may_share, "
-        "p.provider_subject IS ? FROM people p ORDER BY p.login", (SET_BY_THEMSELVES,)).fetchall()
+        "p.provider_subject IS ? FROM people p WHERE NOT (%s) ORDER BY p.login" % _EXPIRED,
+        (SET_BY_THEMSELVES, expired_before)).fetchall()
 
 
 def set_may_share(conn, person_id, may):

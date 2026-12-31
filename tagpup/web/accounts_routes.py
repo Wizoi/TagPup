@@ -334,6 +334,20 @@ def remove_request():
     return _about_a_person(body.get("person_id"), accounts.remove_request)
 
 
+@routes.post("/api/accounts/turn-away-waiting")
+def turn_away_waiting():
+    """{"through": the newest "asked" the page listed}: every request to join waiting that asked then or before turned
+    away in one write (accounts.turn_away_waiting); one that came after the page was read stays. Changed: how many."""
+    body = _body()
+    try:
+        result = accounts.turn_away_waiting(auth.accounts_file(), body.get("through"), _by(), _address())
+    except Unavailable as e:
+        return _unavailable(e)
+    if result.refused:
+        return responses.refused(result)
+    return jsonify({"success": True, "changed": result.changed})
+
+
 @routes.post("/api/accounts/disable")
 def disable():
     """{"person_id"}: they may no longer sign in, their sessions ended, their connected accounts removed

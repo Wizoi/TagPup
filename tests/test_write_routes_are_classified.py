@@ -102,6 +102,7 @@ ALLOWED = {
     "/api/accounts/enable": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/let-in": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/remove-request": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
+    "/api/accounts/turn-away-waiting": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/sign-out-everywhere": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/sessions/end": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",
     "/api/accounts/passkeys/remove": "the home's accounts file (tagpup.services.accounts), never the library: no face, tag or photo",

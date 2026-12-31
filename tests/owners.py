@@ -90,6 +90,10 @@ SCENARIOS = {
             "version in its sentence; an undo across a step it does not know is refused."),
     "D23": ("data", "A hand-over while the new server migrates a step that only adds: the old server, which found the "
             "library current, is not refused by its recheck, and both write without losing a row."),
+    "D26": ("data", "Twenty throwaway Google accounts ask to join: a relative's invite still works, a week later the "
+            "relative can ask, and a turned-away account cannot ask again within the week; at most two requests an "
+            "address a day and ten an hour are taken, counted from the accounts file's events; the admin turns away "
+            "every request the page listed at once, and one that came after stays."),
     "D27": ("data", "A new invite starts a person's ways in afresh: an email they set themselves is no Google way in "
             "until the admin sets it, through Sign out everywhere and a password change too; the invite removes it and "
             "every Google account bound to them, keeping an email the admin set, and their own invite then works; "
@@ -1089,6 +1093,7 @@ _SCENARIO_FILES = {
     "D21": "test_finding_a_setting_in_a_browser scenario-finding-a-setting",
     "D22": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
     "D23": "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to",
+    "D26": "test_requests_to_join_expire_and_are_counted test_the_admin_turns_away_every_waiting_request_in_a_browser",
     "D27": "test_a_new_invite_starts_a_persons_ways_in_afresh test_an_email_a_person_sets_waits_for_the_admin_in_a_browser",
     "D28": "test_the_admin_signs_in_while_others_start_passkeys",
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
@@ -1621,7 +1626,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
-        "test_a_new_invite_starts_a_persons_ways_in_afresh "
+        "test_a_new_invite_starts_a_persons_ways_in_afresh test_requests_to_join_expire_and_are_counted "
         "test_a_release_is_built_from_a_commit test_a_release_is_installed_whole "
         "test_a_server_is_installed_from_a_release test_config "
         "test_the_server_stages_a_newer_release test_the_admin_holds_or_checks_for_updates "
@@ -1663,7 +1668,7 @@ _SIZES = {
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_the_faces_header_fits_a_phone_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "
-        "test_the_admin_manages_a_person_in_a_browser "
+        "test_the_admin_manages_a_person_in_a_browser test_the_admin_turns_away_every_waiting_request_in_a_browser "
         "test_a_lost_device_is_signed_out_from_my_account_in_a_browser "
         "test_an_email_a_person_sets_waits_for_the_admin_in_a_browser "
         "test_the_admin_sees_who_shares_what_in_a_browser "
