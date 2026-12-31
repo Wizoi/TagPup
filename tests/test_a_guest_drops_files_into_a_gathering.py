@@ -494,6 +494,7 @@ class AGuestDrops(RemoteDoor):
         with self.clock(closes, 24 * 3600):
             guest = self.guest(token, "Jonah Brindlewood")
             self.send(token, guest, "PXL_5101.jpg", jpeg(2))
+            self.taken_in()   # before the Close below, which stops a file not yet taken in too (DECISIONS 2026-12-18)
             photo = jpeg(6, 300)
             upload = self.begin(token, guest, "PXL_5102.jpg", photo)
             self.assertEqual(200, self.chunk(token, upload, 0, photo[:SMALL_CHUNK])[0])
@@ -745,6 +746,7 @@ class AGuestDrops(RemoteDoor):
         photo = jpeg(14)
         with mock.patch.object(drop, "MOST_HELD", 2 * len(photo) + 10):
             self.send(token, guest, "IMG_1401.jpg", photo)
+            self.taken_in()
             self.begin(token, guest, "IMG_1402.jpg", photo)
             status, told = self.ask("POST", token, "upload", json={"guest": guest, "name": "IMG_1403.jpg", "size": 20})
             self.assertEqual((400, drop.HELD_FULL), (status, told.get("error")), "taken in, open and asked for")
@@ -854,7 +856,8 @@ class AGuestDrops(RemoteDoor):
     def test_a_note_held_open_as_its_file_is_taken_in_is_swept_and_holds_nothing_meanwhile(self):
         """The fetch job takes a whole file in while another program (a guest's chunk reading every note, an
         antivirus) holds its note open: the part is removed and the note left. It waits for nothing: the next pass
-        passes it by, it claims none of the disk, and the sweep removes it a quarter of an hour on."""
+        passes it by, it holds no place and claims none of the disk, and the sweep removes it a quarter of an hour
+        on."""
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         photo = jpeg(19)
@@ -876,8 +879,7 @@ class AGuestDrops(RemoteDoor):
         with self.assertNoLogs(drop.logger, "WARNING"):
             self.assertEqual(0, drop.take_in_whole(self.home.data, self.gathering, lambda: False),
                              "the next pass passes it by")
-        self.assertEqual([0], [upload_open.claim() for upload_open in drop._unfinished(self.home.data)],
-                         "it claims none of the disk")
+        self.assertEqual([], drop._unfinished(self.home.data), "its DONE note written: no place, no claim")
         folder = os.path.join(os.path.dirname(self.gather_path), drop.INCOMING, str(self.gathering))
         idle = datetime.datetime.now().timestamp() - drop.PARTIAL_SECONDS - 60
         for name in os.listdir(folder):
@@ -889,8 +891,9 @@ class AGuestDrops(RemoteDoor):
 
     def test_a_note_read_as_it_is_written_over_is_read_again_and_a_pass_goes_on_past_one_it_cannot_read(self):
         """Every begin and chunk reads every note of the home while a last chunk writes its own over (PermissionError
-        on Windows for that moment): a read that meets it reads again; one that meets it again is told to ask again
-        (503), and the fetch job's pass leaves that file whole and takes in the next."""
+        on Windows for that moment): a read that meets it reads again; one still held past NOTE_HELD_SECONDS is told
+        to ask again (503), and the fetch job's pass leaves that file whole and takes in the next. A note written over
+        while it is read is written once let go."""
         token = self.link()
         guest = self.guest(token, "Marta Quillfeather")
         fetch_job.FETCHER.stop()   # the files wait whole for the job's pass
@@ -921,6 +924,19 @@ class AGuestDrops(RemoteDoor):
         self.assertIn("left for the next pass", " ".join(logged.output))
         self.assertEqual([("IMG_2002.jpg",)], [row[3:4] for row in self.candidates()], "the pass went on past it")
         self.assertEqual(1, drop.take_in_whole(self.home.data, self.gathering, lambda: False), "and the next takes it")
+        replaced, replacing = os.replace, [2]
+
+        def read_meanwhile(source, target):
+            if replacing[0]:
+                replacing[0] -= 1
+                raise PermissionError(5, "Access is denied", target)
+            return replaced(source, target)
+        photo = jpeg(23)
+        upload = self.begin(token, guest, "IMG_2003.jpg", photo)
+        offset = self.send_all_but_the_last(token, upload, photo)
+        with mock.patch.object(drop.os, "replace", read_meanwhile):
+            status, told = self.chunk(token, upload, offset, photo[offset:])
+        self.assertEqual((200, True), (status, told.get("taking_in")), "written once the reader let go")
 
     def test_a_file_whose_take_in_fails_is_tried_once_more_at_once_and_then_waits(self):
         """The fetch job's pass cannot read a guest's file just now (another program holds it): its guest was told it

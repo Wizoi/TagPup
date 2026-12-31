@@ -67,6 +67,7 @@ chunk at a stale offset is Behind there too.
 """
 import base64
 import datetime
+import functools
 import hashlib
 import hmac
 import json
@@ -110,6 +111,9 @@ ROOM = 2 * _GB
 #: An unfinished upload no chunk has reached this long, in seconds, is removed and its place freed; a finished one's
 #: note too (a finish asked again after it is taken in once all the same: take_in finds the sender's same bytes).
 PARTIAL_SECONDS = 15 * 60
+#: How long, in seconds, a note another thread or program holds (PermissionError on Windows: read as it is written
+#: over or removed, or written over as it is read) is tried again for, before the request is told to ask again (503).
+NOTE_HELD_SECONDS = 0.5
 #: The longest a link may stay open, in days from now.
 MOST_DAYS = 30
 #: A link's passcode, made for it: its characters, none read as another (no 0, O, o, 1, l or I), and how many. Made, not
@@ -446,17 +450,32 @@ def _write_whole(path, value):
         json.dump(value, handle)
         handle.flush()
         os.fsync(handle.fileno())
-    os.replace(part, path)
+    _when_let_go(lambda: os.replace(part, path))
+
+
+def _when_let_go(act):
+    """act(), done again while another thread or program holds its note (PermissionError on Windows: every begin and
+    chunk reads every note of the home while a last chunk writes its own over and the fetch job removes those it took
+    in), for at most NOTE_HELD_SECONDS; then Unavailable(NOT_KEPT) (503: asked again)."""
+    deadline = time.monotonic() + NOTE_HELD_SECONDS
+    while True:
+        try:
+            return act()
+        except PermissionError as problem:
+            if time.monotonic() >= deadline:
+                raise Unavailable(NOT_KEPT) from problem
+        time.sleep(0.01)   # a reader's or a writer's moment, within the deadline above
 
 
 def _unfinished(data_folder):
-    """[_Open] of every unfinished upload of the home."""
+    """[_Open] of every unfinished upload of the home: not one whose DONE note says it is taken in, its files being
+    removed (it is in holding, gather_drop.held_bytes's)."""
     found = []
     for gathering in _gatherings(data_folder):
         folder = incoming_folder(data_folder, gathering)
         for upload in _uploads(data_folder, gathering):
             meta = _read_meta(os.path.join(folder, upload + META))
-            if meta is not None:   # finished or removed since it was listed
+            if meta is not None and not _held(os.path.join(folder, upload + DONE)):   # finished or removed since listed
                 found.append(_Open(gathering, meta["contributor"], meta["address"], meta["size"],
                                    _held(os.path.join(folder, upload + PART)), bool(meta.get("whole"))))
     return found
@@ -540,17 +559,15 @@ def _let_go(upload):
 
 
 def _read_meta(path):
-    """The upload note at `path`, None when there is none. A note being written over as it is read (`_write_whole`'s
-    os.replace, PermissionError on Windows for that moment) is read once more, then Unavailable (503: asked again)."""
-    for again in (False, True):
+    """The upload note at `path`, None when there is none; one held as it is written over or removed is read again
+    (`_when_let_go`)."""
+    def read():
         try:
             with open(path, encoding="utf-8") as handle:   # unbounded: the home's own folder, not a photo's
                 return json.load(handle)
         except FileNotFoundError:
             return None
-        except PermissionError as problem:
-            if again:
-                raise Unavailable(NOT_KEPT) from problem
+    return _when_let_go(read)
 
 
 def _held(part):
@@ -886,6 +903,8 @@ def _take_in(data_folder, gathering_id, base):
                 taken = gather_import.take_in(_gather_path(data_folder), gathering_id, meta["contributor"],
                                               gather_drop.SOURCE, stream, found[1], found[0], late=meta["late"],
                                               admit=lambda conn: _admitted(conn, gathering_id, meta["link"]))
+            if not taken.refused:   # a DONE note not written: the next pass takes it in once (the same bytes)
+                _write_whole(base + DONE, {"gathering": gathering_id, "size": meta["size"]})
     except (OSError, Unavailable):   # its note, its part or the holding area's write: it stays whole for the next
         # pass, and the pass goes on to the next upload
         logger.warning("A whole drop upload of gathering %d was not taken in just now: left for the next pass",
@@ -896,7 +915,6 @@ def _take_in(data_folder, gathering_id, base):
                     "its header does not decode" if found is None else taken.refused)
         _remove(base)
         return 0
-    _write_whole(base + DONE, {"gathering": gathering_id, "size": meta["size"]})
     _remove(base, keep_done=True)
     return int(bool(taken.details["new"]))
 
@@ -910,15 +928,21 @@ def _admitted(conn, gathering_id, mark):
 
 def _remove(base, keep_done=False):
     """Remove the upload's files at `base`, its note first, so one cut off part way leaves no note but a part (or a DONE
-    note) the sweep removes. One another program holds open (an antivirus, a backup: PermissionError on Windows) is left
-    for the sweep, and the log says so: a whole note left without its part waits for nothing (`_waiting`)."""
+    note) the sweep removes. One held open is removed once let go (`_when_let_go`: a request reading every note); one
+    another program holds open longer (an antivirus, a backup) is left for the sweep, and the log says so: a whole note
+    left without its part waits for nothing (`_waiting`)."""
     for ending in (META, PART) + (() if keep_done else (DONE,)):
         try:
-            os.remove(base + ending)
-        except FileNotFoundError:
-            pass
-        except PermissionError:
+            _when_let_go(functools.partial(_unlink, base + ending))
+        except Unavailable:
             logger.warning("A drop upload's %s file is held open by another program: left for the sweep", ending)
+
+
+def _unlink(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
 
 
 def remove_unfinished(data_folder, gathering_id):
