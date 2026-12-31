@@ -8,7 +8,9 @@ tagpup.store.share_links.secret_in), base64url, stored as its SHA-256 (`hash_of`
 given its address again (`address`). Nothing here logs a token; `address` alone returns one.
 
 **A link's limits** (`may_give`; owner, 2026-12-30: "cap them"): a link someone other than the admin gives ends within
-SHARER_DAYS, holds at most SHARER_MOST photos, and one of more than SHARER_OPEN photos has a passcode; the admin's, and
+SHARER_DAYS, holds at most SHARER_MOST photos, and one of more than SHARER_OPEN photos has a passcode; and that person
+gives at most SHARER_LIVE frozen links at once (owner, 2026-12-31), counted by share_links.make in the write that adds
+one (a link paused while its maker is away counts; drop links, another table, are not counted); the admin's, and
 this PC's, have none. Every writer of a public token asks it before its link is given: share_links.make and update,
 an album's link (keep_album_link), a drop link's make and reopen (tagpup.services.sources.drop). Who gives it is who
 acts now (tagpup.core.actor: the person signed in, or this PC).
@@ -42,6 +44,11 @@ PASSCODE_NEEDED = "Type a passcode for the album's link"
 SHARER_DAYS = 30
 SHARER_MOST = 500
 SHARER_OPEN = 100
+SHARER_LIVE = 10
+#: Refused an eleventh: no page lists a sharer's links, so it names each link's collection and library; a paused one
+#: may be in a library its maker can no longer open, which the admin alone can then revoke (too_many).
+TOO_MANY_LIVE = ("You have %d live links: end or revoke one first. They are of: %s. "
+                 "The admin can revoke one in a library you can no longer open.")
 ENDS_WITHIN = "A link you make ends within %d days" % SHARER_DAYS
 AT_MOST = "A link you make holds at most %d photos" % SHARER_MOST
 NEEDS_A_PASSCODE = "A link of more than %d photos needs a passcode" % SHARER_OPEN
@@ -83,15 +90,23 @@ def ended(row, instant):
     return revoked_at is not None or (expires_at is not None and expires_at <= text(instant)) or row[5] is None
 
 
-def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE):
+def too_many(live):
+    """TOO_MANY_LIVE of `live`, [(collection name, library file key)] as store.live_of_maker gives them."""
+    return TOO_MANY_LIVE % (len(live), ", ".join("%s (%s)" % (name, os.path.splitext(key)[0]) for name, key in live))
+
+
+def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None):
     """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
     revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
     or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
     (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
-    give None."""
+    give None. `live`, given only for a link being added, is the live links its maker gives already (store.live_of_maker):
+    SHARER_LIVE or more is refused (too_many), read in the write that adds it."""
     if actor.sees_all():
         return
+    if live is not None and len(live) >= SHARER_LIVE:
+        raise Refused(too_many(live))
     if ends is None or ends > (at or now()) + datetime.timedelta(days=SHARER_DAYS):
         raise Refused(ENDS_WITHIN)
     if count > SHARER_MOST:
@@ -101,9 +116,10 @@ def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE):
 
 
 def limits():
-    """{days, most, open}: may_give's limits on whoever acts now, told so a page offers no more than them; None for who
-    has none (the admin, this PC)."""
-    return None if actor.sees_all() else {"days": SHARER_DAYS, "most": SHARER_MOST, "open": SHARER_OPEN}
+    """{days, most, open, live}: may_give's limits on whoever acts now, told so a page offers no more than them; None
+    for who has none (the admin, this PC)."""
+    return None if actor.sees_all() else {"days": SHARER_DAYS, "most": SHARER_MOST, "open": SHARER_OPEN,
+                                         "live": SHARER_LIVE}
 
 
 def an_id(share_id):

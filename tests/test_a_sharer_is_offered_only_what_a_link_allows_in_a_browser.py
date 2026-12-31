@@ -3,7 +3,7 @@ docs/plans/door-hardening.md, DV5).
 
 On a desktop (1440 x 900) and a phone (390 x 844), at the public address: Wren, a viewer the admin allows to share,
 opens Share on her collection. How long offers no Never, and the passcode's label says past how many photos it is
-needed and the most a link holds; Make link then makes it. No page runs off the side of the screen.
+needed and the most a link holds, and it says how many live links one person has at most; Make link then makes it. No page runs off the side of the screen.
 
 PublicLinks' library; Flask's test client answers the page as Wren's session. Fictional names. With
 TAGPUP_SCREENSHOTS naming a folder, each width's sheet is saved there.
@@ -74,6 +74,7 @@ class ASharerIsOfferedOnlyWhatALinkAllows(links.PublicLinks):
         self.assertEqual(["1 day", "7 days", "30 days"], sheet.locator("select option").all_text_contents())
         self.assertIn("Passcode (6 characters or more, optional up to 100 photos, needed past that, 500 at most)",
                       sheet.inner_text())
+        self.assertIn("You can have 10 live links at once.", sheet.inner_text())
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"])
         folder = os.environ.get("TAGPUP_SCREENSHOTS")
         if folder:

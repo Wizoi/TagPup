@@ -102,6 +102,20 @@ def refreeze(conn, share_id, photos, now):
     conn.execute("UPDATE shares SET updated_at = ? WHERE id = ?", (now, share_id))
 
 
+#: A frozen link (the Share sheet's, never an album's) not ended at the instant given: not revoked, not expired. With
+#: its collection joined, so a deleted collection's link is none: the one predicate live_of and live_of_maker share.
+_LIVE = ("FROM shares s JOIN collections c ON c.id = s.collection_id "
+         "WHERE s.revoked_at IS NULL AND s.live = 0 AND (s.expires_at IS NULL OR s.expires_at > ?)")
+
+
+def live_of_maker(conn, made_by, now):
+    """[(its collection's name, the library's file key)] of the links of _LIVE's kind `made_by` gives at `now` (its
+    text), in every library of the home, by library then name: what a link's maker is capped by and told when refused
+    (link_tokens.may_give), asked in the write that adds one."""
+    return conn.execute("SELECT c.name, c.library %s AND s.made_by = ? ORDER BY c.library, c.name" % _LIVE,
+                        (now, made_by)).fetchall()
+
+
 def live_of(conn, owner, library, collection_id, now):
     """(id, made_at, expires_at, title, has a passcode, show_name, updated_at, count) of the newest frozen link of the
     owner's collection in `library` that has not ended at `now` (its text), or None: its album's live link is not the
@@ -109,10 +123,8 @@ def live_of(conn, owner, library, collection_id, now):
     return conn.execute(
         "SELECT s.id, s.made_at, s.expires_at, s.title, s.passcode_hash IS NOT NULL, s.show_name, s.updated_at, "
         "(SELECT COUNT(*) FROM share_items i WHERE i.share_id = s.id) "
-        "FROM shares s JOIN collections c ON c.id = s.collection_id "
-        "WHERE s.collection_id = ? AND c.owner = ? AND c.library = ? AND s.revoked_at IS NULL AND s.live = 0 "
-        "AND (s.expires_at IS NULL OR s.expires_at > ?) ORDER BY s.id DESC LIMIT 1",
-        (collection_id, owner, library, now)).fetchone()
+        "%s AND s.collection_id = ? AND c.owner = ? AND c.library = ? ORDER BY s.id DESC LIMIT 1" % _LIVE,
+        (now, collection_id, owner, library)).fetchone()
 
 
 def open_passcode(conn, share_id, now):

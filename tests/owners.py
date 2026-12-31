@@ -1092,7 +1092,8 @@ SCENARIOS = {
     "I105": ("apps", "A sharer's session puts a root folder in a collection and makes its link with no end: refused, "
              "and with 30 days but no passcode; with 30 days and a passcode it is made and the owner's phone says a "
              "link was made public, while the admin's links have no cap; the admin signs that person out everywhere, "
-             "is told the link stays open, and revokes it on their page, at a desk's width and a phone's."),
+             "is told the link stays open, and revokes it on their page, at a desk's width and a phone's. With ten "
+             "live links that person is refused an eleventh, two at once among them, until one ends or is revoked."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).

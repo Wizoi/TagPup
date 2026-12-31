@@ -125,8 +125,8 @@ function linkParts(link, made) {
     ];
 }
 
-/** The options of a new link, and Make link; `limits` ({days, open, most}, the server's, or null) leaves out what it
- * would refuse. */
+/** The options of a new link, and Make link; `limits` ({days, open, most, live}, the server's, or null) leaves out what
+ * it would refuse, and says how many live links one person has at most. */
 function newLinkParts(kept, limits) {
     const offered = HOW_LONG.filter(([value]) => !limits || Number(value) <= limits.days);
     const needed = limits
@@ -138,7 +138,9 @@ function newLinkParts(kept, limits) {
     const row = (words, control) => buildElement('label', { className: 'share-field' }, [buildElement('span', { text: words }), control]);
     const make = sheetButton('Make link', () => makeFromSheet(kept, { title, lasts, showName, passcode, make }), true);
     return [row('Title', title), row('Lasts', lasts), row('Show my name', showName),
-        row(`Passcode (${SHORTEST_PASSCODE} characters or more, ${needed})`, passcode), buildElement('div', { className: 'share-actions' }, [make])];
+        row(`Passcode (${SHORTEST_PASSCODE} characters or more, ${needed})`, passcode),
+        limits ? buildElement('p', { text: `You can have ${limits.live} live links at once.` }) : null,
+        buildElement('div', { className: 'share-actions' }, [make])];
 }
 
 function draw(kept, link, made = null, limits = null) {

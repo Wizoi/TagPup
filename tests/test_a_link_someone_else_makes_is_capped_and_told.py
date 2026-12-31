@@ -5,14 +5,17 @@ Wren, a viewer the admin allows to share, puts a whole folder of 150 photos in a
 private address and makes a link of it: with no end it is refused, and with 30 days but no passcode; with 30 days and a
 passcode it is made, and the owner's phone is told that a link to 150 photos was made public, once, after the write.
 Her collection grown past 500 photos, Update link is refused and the link holds what it held; a new collection of more
-than 500 is refused however it is asked. The admin's link of the same folder has no end, no passcode and no cap, and is
+than 500 is refused however it is asked. With ten live links of her own she is refused an eleventh, two at once
+among them, until one is revoked, ends or loses its collection; a paused one counts. The admin's link of the same folder has no end, no passcode and no cap, and is
 told too; an album the admin publishes unlisted is told with the photos it shows.
 
 Each in a home of its own through Flask's test client; rows seeded as the indexer stores them (tests/photo_rows.py);
 fictional names only.
 """
+import datetime
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -23,7 +26,9 @@ from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.config import data_dir  # noqa: E402
-from tagpup.services import alerts, link_tokens, share_links  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.services import accounts, alerts, link_tokens, share_links  # noqa: E402
+from tagpup.store import collections as collections_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
 PASSCODE = "lantern-hall"
@@ -95,7 +100,8 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
         status, made = self.make(self.wren, collection=few, base_url=REMOTE, days=30)
         self.assertEqual((200, 1), (status, made.get("count")), made)
         status, offered = self.get(self.wren, "/photos", id=few)
-        self.assertEqual({"days": 30, "most": 500, "open": 100}, offered["link_limits"], "what her sheet may offer")
+        self.assertEqual({"days": 30, "most": 500, "open": 100, "live": 10}, offered["link_limits"],
+                         "what her sheet may offer")
         status, mine = self.get(self.warden, "/photos", id=self.made(self.warden, "Mine"))
         self.assertIsNone(mine["link_limits"], "the admin has none")
 
@@ -131,6 +137,130 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
                                 json={"id": self.beach, "title": "Beach in June"})
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         self.assertEqual(2, len(self.told), "an album edited keeps its link: nothing new made public")
+
+
+class ASharerHoldsAtMostTenLiveLinks(links.PublicLinks):
+    """A relative with the sharer role makes a link for each event of a holiday, and keeps going (I105)."""
+    allow = links.WhoMakesALink.allow
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(alerts, "tell", return_value=True))
+        self.assertEqual(200, self.allow("wren", True)[0])
+        self.events = 0
+
+    def event(self, library="library", photo=None):
+        """A new collection of Wren's holding one photo."""
+        self.events += 1
+        collection = self.made(self.wren, "Event %d" % self.events, library=library)
+        status, body = self.post(self.wren, "/add", {"id": collection, "photos": [photo or self.ids["Garden/rose.jpg"]]},
+                                 library=library)
+        self.assertEqual((200, 1), (status, body.get("added")), body)
+        return collection
+
+    def asked(self, collection, client=None, days=7):
+        return self.make(client or self.wren, collection=collection, base_url=REMOTE, days=days)
+
+    def given(self, many, days=7):
+        made = []
+        for _ in range(many):
+            collection = self.event()
+            status, body = self.asked(collection, days=days)
+            self.assertEqual(200, status, body)
+            made.append((collection, body["id"]))
+        return made
+
+    def refused_an_eleventh(self):
+        """The sentence the eleventh link is refused with."""
+        status, body = self.asked(self.event())
+        said = body.get("error", "")
+        self.assertEqual(400, status, body)
+        self.assertTrue(said.startswith("You have 10 live links: end or revoke one first"), said)
+        return said
+
+    def live(self):
+        return sum(share["live"] for share in share_links.listed(data_dir())["shares"])
+
+    def test_at_ten_an_eleventh_is_refused_update_still_works_and_a_revoked_or_deleted_one_frees_its_place(self):
+        made = self.given(10)
+        said = self.refused_an_eleventh()
+        for number in range(1, 11):   # no page lists a sharer's links: the refusal says which collections hold them
+            self.assertIn("Event %d (library)" % number, said)
+        self.assertNotIn("Event 11 ", said)
+        self.assertEqual(10, self.live(), "nothing made")
+        reply = self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED, json={"id": made[0][1]})
+        self.assertEqual(200, reply.status_code, "changing a link is not capped")
+
+        reply = self.wren.post("/library/api/shares/revoke", base_url=REMOTE, headers=SIGNED, json={"id": made[0][1]})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.given(1)
+        self.refused_an_eleventh()
+
+        self.assertEqual(200, self.post(self.wren, "/delete", {"id": made[1][0]})[0])
+        self.given(1)
+        self.refused_an_eleventh()
+
+    def test_an_ended_link_frees_its_place(self):
+        self.given(1, days=1)
+        self.given(9)
+        self.refused_an_eleventh()
+        later = share_links._now() + datetime.timedelta(days=2)
+        with mock.patch.object(share_links, "_now", return_value=later):
+            self.given(1)
+            self.refused_an_eleventh()
+
+    def test_two_at_once_with_nine_live_make_one(self):
+        self.given(9)
+        phone = self.signed_in("wren")[0]
+        asked = [(self.wren, self.event()), (phone, self.event())]
+        both = threading.Barrier(2)
+        write = collections_store.write
+
+        def together(*args):
+            both.wait(30)   # each has asked all it asks before its write
+            return write(*args)
+        replies = []
+        with mock.patch.object(collections_store, "write", together):
+            threads = [threading.Thread(target=lambda c=client, k=kept: replies.append(self.asked(k, client=c)))
+                       for client, kept in asked]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(60)
+        self.assertEqual([200, 400], sorted(status for status, _body in replies), replies)
+        self.assertEqual(10, self.live())
+
+    def test_a_link_paused_while_she_has_no_role_in_its_library_counts(self):
+        meadow = Library(os.path.join(self.home.data, "meadow.db"))
+        wren = accounts.person_by_identity(self.accounts, login="wren").id
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "meadow.db", accounts.VIEWER).changed)
+        conn = db.connect(meadow.path)
+        try:
+            photo = photo_rows.add_read(conn, os.path.join(self.home.root, "Meadow", "path.jpg"),
+                                        {"XMP-xmpMM:DocumentID": "xmp.did:meadow-path"})
+            conn.commit()
+        finally:
+            conn.close()
+        kept = self.event(library="meadow", photo=photo)
+        reply = self.wren.post("/meadow/api/shares/make", base_url=REMOTE, headers=SIGNED,
+                               json={"collection": kept, "days": 7})
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual(1, accounts.set_grant(self.accounts, wren, "meadow.db", None).changed)
+        self.assertEqual([True], [share["paused"] for share in share_links.listed(data_dir())["shares"]])
+        self.given(9)
+        said = self.refused_an_eleventh()
+        self.assertIn("Event 1 (meadow)", said, "the one she can no longer open")
+        self.assertIn("The admin can revoke one in a library you can no longer open.", said)
+
+    def test_the_admin_has_no_cap(self):
+        for n in range(11):
+            collection = self.made(self.warden, "Walk %d" % n)
+            self.assertEqual(200, self.post(self.warden, "/add", {"id": collection,
+                                                                  "photos": [self.ids["Garden/rose.jpg"]]})[0])
+            status, body = self.make(self.warden, collection=collection, base_url=REMOTE, days=7)
+            self.assertEqual(200, status, body)
+        status, offered = self.get(self.warden, "/photos", id=collection)
+        self.assertIsNone(offered["link_limits"])
 
 
 if __name__ == "__main__":
