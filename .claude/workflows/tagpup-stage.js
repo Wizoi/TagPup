@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'The main session launches it with the args file a tagpup-orchestrator planning run wrote (.claude/agents/tagpup-orchestrator.md, "How a stage runs"): pass that file\'s JSON object as args, not its path.',
   phases: [
     { title: 'Units', detail: 'per unit, no barrier: build, reviews, fix, quick review, merge as it passes' },
-    { title: 'Stage end', detail: 'one --fast + node run on the merged trunk, GitHub full suite, bisect a red run' },
+    { title: 'Stage end', detail: 'one whole-suite run on the merged trunk, bisect a red run, start GitHub\'s (no wait)' },
   ],
 }
 
@@ -59,10 +59,10 @@ const MERGE = {
 const END = {
   type: 'object',
   properties: {
-    trunk_sha: { type: 'string' }, fast: { type: 'string' }, node: { type: 'string' },
+    trunk_sha: { type: 'string' }, suite: { type: 'string' },
     github_run: { type: 'string' }, broke: { type: 'string' }, open: { type: 'string' }, ...TIMED,
   },
-  required: ['trunk_sha', 'fast', 'node', 'open'],
+  required: ['trunk_sha', 'suite', 'open'],
 }
 
 const serious = rows => rows.filter(r => r.severity !== 'low')
@@ -206,11 +206,17 @@ if (mergedShas.length) {
   end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. Another stage may be running beside this one: first wait, up
 to 60 minutes and checking every minute, until no other \`tools/run_tests.py\` or \`node --test\` process is running on
 this PC (a loop with that deadline, never an open one; past it, say so and run anyway). Then in ${A.mergeWorktree}
-(fetched, on origin/main): run \`.venv/Scripts/python.exe tools/run_tests.py --fast\` and \`node --test tests/frontend/*.test.mjs\` ONCE each, then
-\`gh workflow run tests.yml --ref main -f tier=all\` and give its run id. If a run fails: re-run the failing file alone; if it
-still fails, \`git bisect\` it over the stage's merge commits above to name the merge that broke it, fix it as a commit of its
-own (a test with it), push, and run the failing file again. A file that fails only for a count it remembers (tests removed on
-purpose by a merged unit) is re-run once with --accept-fewer, saying so. Quote \`tools/add_findings.py --open\`. ${TIMES}`,
+(fetched, on origin/main): run the whole suite ONCE, \`.venv/Scripts/python.exe tools/run_tests.py\` (every tier, the page
+tests' \`node --test\` files with it), and give its summary line and its time (the target: 15 minutes or less). A foreground
+command is cut at 10 minutes, less than the run takes: start it in the background, its output to a log in your scratch
+folder followed by \`echo "exit $?"\` into the same log, and wait for that \`exit\` line with a loop that has a deadline, each
+call under 10 minutes; a wait that runs out is followed by another wait, never by a second run. A file it
+fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
+merge that broke it, fix it as a commit of its own (a test with it), push, and run the failing file again. A file that fails
+only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
+Last, on main's tip with any fix pushed: \`gh workflow run tests.yml --ref main -f tier=all\` (a green run of every tier of
+main's tip is what makes a release) and give its run id; do not wait for it: this run here is the stage's check.
+Quote \`tools/add_findings.py --open\`. ${TIMES}`,
     { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
 }
 

@@ -24,7 +24,8 @@ Security (who reaches the server's doors, passkeys, the update's authenticity). 
 
 ## The summary
 
-1. GitHub builds a **release** for every push to `main` that passes the `--fast` tier: one zip of the code (what
+1. GitHub builds a **release** for each green run of every tier of `main`'s newest commit, nightly or by hand
+   (owner, 2026-12-30; until then, for every push to `main` that passed `--fast`): one zip of the code (what
    `scripts/code_snapshot.copy_code` already calls the code), its lock files, a `VERSION.txt`, a SHA-256 list, and a
    GitHub attestation of where it was built. Releases are made immutable.
 2. A **one-time installer** on the server (a short PowerShell script attached to each release) installs `uv`, a pinned
@@ -115,7 +116,7 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    Alternatives: Actions artifacts (expire after 90 days at most, need a token to download); a package index (PyPI or
    GitHub Packages: a wheel cannot carry `web/` and the launchers simply, and installs from a public index we do not need);
    code signing with a certificate (costs, and Windows SmartScreen does not apply to a zip the updater unpacks).
-   Channels: every passing push is a **prerelease**; the release the server takes is GitHub's "latest" (not a
+   Channels: every release GitHub builds is a **prerelease**; the release the server takes is GitHub's "latest" (not a
    prerelease). Which pushes are promoted is the owner's question Q1.
 2. **Packages: `uv`, a lock file per machine kind, one environment per lock hash.** `uv pip compile` turns a short
    runtime list into a pinned lock with hashes, one per variant (`cpu`, `cu121`: torch's index differs; Windows gets CPU
@@ -160,8 +161,8 @@ than the code (`schema.newer_problem`), snapshots, and the recurring-job runner 
    that only adds, the previous code still opens the library (D1); after a destructive one it cannot, and a rollback
    is a restore of the `before-migration` copy, which loses the writes since, so it is never automatic. Whether a migrating release waits for the owner's click is Q3.
 6. **Dev, test, prod.** The desktop is development: the checkout, worktrees, sandboxes (`scripts/sandbox.py`, a home of
-   its own), the page tests in a browser the agent launches. GitHub is test: `--fast` on every push, the whole suite
-   nightly. The server is production. Config splits three ways: the product (the public repo: code, defaults, nothing of
+   its own), the page tests in a browser the agent launches. GitHub is test: the whole suite nightly
+   and by hand. The server is production. Config splits three ways: the product (the public repo: code, defaults, nothing of
    this family's); the deployment values (the private repo: the doors' host names, the channel, the repository to
    update from), copied once into the server's `machine.json`; secrets and data (`data/accounts/...`, the Google client
    file, the library files) in neither repo, moved once with the data folder. A staging install on the desktop is
@@ -365,8 +366,8 @@ install a Windows service.
 
 Design only: nothing is built until the owner says the move starts (2026-12-26: "we should not start this yet").
 
-- **Q1: (c)** the server takes only a release the owner promotes (GitHub's "latest"); every passing push is a
-  prerelease. Admin may say that a newer prerelease waits.
+- **Q1: (c)** the server takes only a release the owner promotes (GitHub's "latest"); every green run of the whole suite
+  on `main` is a prerelease (2026-12-30; until then every passing push). Admin may say that a newer prerelease waits.
 - **Q2: (b)** a staging install on the desktop: it takes every prerelease, through the same installer and update check
   as the server, in a sandbox home (`scripts/sandbox.py`'s kind: library copies, roots at empty folders, never the live
   share); the owner tries it there, then promotes. It is the first user of a release, so U2, U3 and U5 have a real
@@ -468,7 +469,7 @@ Split by whether it needs the server. None of it starts until the owner says so.
 **Code, proven on the desktop staging home first** (each a unit as above; the staging home is each one's instance):
 - P4 = U1, the runtime list and its locks. It also ends today's fragility: the installed copy runs the checkout's
   `.venv`, so a package change reaches a running version by hand (`install_app.default_python`).
-- P5 = U2, the release workflow: prereleases on each passing push, promotion by the owner.
+- P5 = U2, the release workflow: prereleases on each green whole-suite run of `main`, promotion by the owner.
 - P6 = U3, an install from a release with its own environment; the staging home is its first install.
 - P7 = U5, the update check, on the staging home's prerelease channel.
 - P8 = U4, the host: on the desktop it runs the staging install from a logon task; the Windows service is the server's.
@@ -804,7 +805,7 @@ account (Recommended)" and "No other account (Recommended)". Nothing is installe
 
 ## Owner's questions
 
-**Q1. Which pushes does the server take?** (a) every push to `main` that passes `--fast`; (b) only after that commit
+**Q1. Which pushes does the server take?** (Asked before 2026-12-30, when every passing push was released.) (a) every push to `main` that passes `--fast`; (b) only after that commit
 passes the nightly whole suite; (c) only when the owner promotes one (one click on GitHub).
 Recommended: (a), with "Hold updates" on Admin. It is what happens today (an install after each merge, the whole suite
 nightly), and (b) delays every fix by up to a day. The nightly run can still un-promote: a failing nightly marks its
@@ -851,7 +852,7 @@ through SSH, because the files are no longer on the desktop. Recommended: record
 - **The tailnet's trust.** Today "the tailnet is this PC" (DECISIONS 2026-12-11): any tailnet device reaching the local
   door through `tailscale serve` is trusted. On the server that trust is the same, but the machine is always on and holds
   everything; the security reviewer reads U4 and U7 against it.
-- **The repository the server updates from is a trust root.** Whoever can push to `main` and pass `--fast` can run code on
+- **The repository the server updates from is a trust root.** Whoever can push to `main` and pass the whole suite can run code on
   the server. Branch protection on `main` and the attestation check limit it to this repository's workflow; the owner's
   GitHub account needs two-factor sign-in.
 - **Disk.** Three versions are small; a CUDA environment is several GB, and two may exist while a lock changes. U3

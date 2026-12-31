@@ -13,7 +13,7 @@ machine.json is the owner's, copied from their private repository (its values ar
 writes it, no route and no job. Its keys:
 
     repo       the GitHub repository releases come from, "<owner>/<name>"
-    channel    "latest" (only a release the owner promoted) or "prerelease" (every passing push: a staging home)
+    channel    "latest" (only a release the owner promoted) or "prerelease" (every release built: a staging home)
     variant    the lock a version's environment is built from: "cpu" or "cu121" (locks/<variant>.txt)
     api_base   GitHub's API, https://api.github.com when left out; any other only an https address of this machine
                (a test's own server)

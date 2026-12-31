@@ -1,5 +1,11 @@
-# The suite on GitHub's Windows machines, so the owner's PC does not run it (owner, 2026-12-11):
-# the fast tier on every push, every tier each night on the trunk.
+# The suite on GitHub's Windows machines (owner, 2026-12-11): every tier each night on the trunk, and a run by hand. No
+# push starts one (owner, 2026-12-30): a stage ends with the whole suite on the owner's PC, on its merged trunk, and then
+# starts one here on main (`gh workflow run tests.yml --ref main -f tier=all`) without waiting for it.
+#
+# A green run of every tier of main's tip, the nightly one or one by hand, is what release.yml releases. A workflow_run
+# carries no dispatch inputs, so the run's name says its tier (run-name, read there as display_title; the test holds the
+# name, the plan step's tier and release.yml's condition equal), and the commit the run tests is its own github.sha (the
+# checkout names no ref), which release.yml builds as the workflow_run's head_sha, never main's tip at checkout time.
 #
 # Nothing here reaches a real library: the checkout has no data/ (it is not in git), tools/run_tests.py gives each
 # test file an empty home of its own (tests/own_home.py), and every photo, clip and library a test uses is made from
@@ -13,15 +19,17 @@
 # the owner's PC) instead of running the suite, and keeps tests/coverage_map.txt.xz as the run's artifact, for a commit
 # on top of the one it names.
 name: tests
+run-name: tests, tier ${{ inputs.tier || 'all' }}
 
 on:
-  push:
   schedule:
     - cron: "0 10 * * *"   # 10:00 UTC each day
   workflow_dispatch:
     inputs:
       tier:
-        description: "fast; all for every tier; or map to make tests/coverage_map.txt.xz"
+        description: "all for every tier; fast; or map to make tests/coverage_map.txt.xz"
+        type: choice
+        options: [all, fast, map]
         default: all
 
 # A newer run of one kind supersedes the older; a dispatch's tier is part of its kind, so a tier=map dispatch never
@@ -34,7 +42,6 @@ permissions:
   contents: read
 
 env:
-  TRUNK: main
   EXIFTOOL_VERSION: "13.69"
   EXIFTOOL_SHA256: 76a88a7bc13b0235b2d01f633cfb7964536ea9fe0dbafc2382a382b7d52d1c04
   PYTHONUTF8: "1"
@@ -47,22 +54,21 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: Which tier, on which commit
+      # The nightly run has no inputs: every tier, as the run's name says.
+      - name: Which tier
         id: plan
+        env:
+          TIER: ${{ inputs.tier || 'all' }}
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
-            echo "ref=$TRUNK" >> "$GITHUB_OUTPUT"; echo "args=" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tier }}" = "map" ]; then
-            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"; echo "args=map" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.tier }}" != "fast" ]; then
-            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"; echo "args=" >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=${{ github.ref }}" >> "$GITHUB_OUTPUT"; echo "args=--fast" >> "$GITHUB_OUTPUT"
-          fi
+          case "$TIER" in
+            all) echo "args=" ;;
+            fast) echo "args=--fast" ;;
+            map) echo "args=map" ;;
+          esac >> "$GITHUB_OUTPUT"
 
+      # No ref: the run's own commit (github.sha), the one release.yml builds.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.plan.outputs.ref }}
           fetch-depth: 0   # tests of the install, the findings and the retro tools read the history
 
       # The page tests' fixtures spell a fixed clock in local time, written on the owner's PC; a runner is UTC.
@@ -132,9 +138,11 @@ jobs:
           key: tagpup-test-cache-${{ github.run_id }}
           restore-keys: tagpup-test-cache-
 
+      # --jobs 4, the runner's cores: tools/run_tests.py's own default reads only free memory, and its MAX_JOBS was
+      # measured on a 16-core PC. A green run here is what releases.
       - name: The suite
         if: steps.plan.outputs.args != 'map'
-        run: .venv/Scripts/python.exe -u tools/run_tests.py ${{ steps.plan.outputs.args }}
+        run: .venv/Scripts/python.exe -u tools/run_tests.py --jobs 4 ${{ steps.plan.outputs.args }}
 
       - name: The coverage map
         if: steps.plan.outputs.args == 'map'
