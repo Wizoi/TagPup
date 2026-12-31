@@ -16,9 +16,10 @@ The app is made once for each door (`door`; docs/plans/logins-roles-and-public-a
 on this PC's port; the remote door on a port of its own (tagpup_web.REMOTE_PORT), bound on loopback for a proxy on this
 PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to its
 port's app, so no route asks which door it is on, and counts what each remote door and each person there has in
-flight, a request past a share waiting its turn, so this PC's pages keep their share of the threads whatever arrives at
-the private and public addresses. Of the threads only: the three doors are one Waitress server, with one limit on the
-connections it holds open.
+flight, a request past a share waiting its turn. This PC's door is served by a Waitress server of its own and the remote
+doors by another (`server`), so this PC's pages keep their connections and their threads whatever arrives at the private
+and public addresses: a request waiting its turn there, or a remote browser's idle connection, holds the remote
+server's, never this PC's.
 """
 import collections
 import errno
@@ -30,7 +31,9 @@ import threading
 import time
 
 import waitress
+import waitress.server
 from flask import Flask, Response, abort, g, request
+from waitress import wasyncore
 from werkzeug.wsgi import ClosingIterator
 
 from tagpup import config as tagpup_config
@@ -104,22 +107,24 @@ NO_CACHE = libraries.NO_CACHE
 #: A request that takes this long is logged, with its time.
 SLOW_REQUEST_SECONDS = 1.0
 
-#: Threads answering requests. The old servers gave every request a thread of its own;
-#: a page loading a folder asks for dozens of thumbnails at once.
+#: Threads answering this PC's door's requests, on a server of its own (server). The old servers gave every request a
+#: thread of its own; a page loading a folder asks for dozens of thumbnails at once.
 THREADS = 16
 
-#: Threads of THREADS no remote door takes: the remote doors share the rest equally (by_port), so this PC's pages answer
-#: whatever arrives at the private and public addresses.
+#: Of THREADS' worth of work at once, what no remote door takes: the remote doors work on THREADS less this at most,
+#: split equally (by_port), so what this PC's pages wait on (a share's reads, a decode) competes with no more than that.
 LOCAL_SHARE = 4
 #: Requests one person's may be worked on at once at the remote doors: a handful, fewer than a door's share, so one
 #: viewer cannot hold it; the rest wait their turn.
 PERSON_SHARE = 4
-#: Connections the server holds open at once, over every door (Waitress's own default, said here because the threads
-#: follow from it). A connection carries one request at a time, so a server of remote doors starts this many threads
-#: (server): a request past a share waits its turn on a thread that does nothing meanwhile, and none is refused for
-#: arriving with the others, however many files a page asks at once through the proxy (the desktop page's 62 module
-#: scripts, a grid's screen of covers); nor does this PC's request ever wait for a thread.
+#: Connections each server holds open at once (Waitress's own default, said here because the remote doors' threads
+#: follow from it): this PC's door's server and the remote doors' each their own (server). A connection carries one
+#: request at a time, so the remote doors' server starts this many threads: a request past a share waits its turn on a
+#: thread that does nothing meanwhile, and none is refused for arriving with the others, however many files a page asks
+#: at once through the proxy (the desktop page's 62 module scripts, a grid's screen of covers).
 CONNECTIONS = 100
+#: How long stopping the servers waits for a loop to end once its sockets are closed (each ends at its next wake).
+STOP_SECONDS = 10
 #: How long a request waits its turn at most: longer than a screen of covers takes from a share, shorter than the
 #: proxy in front waits for an answer.
 WAIT_SECONDS = 20
@@ -417,11 +422,11 @@ def _log_failure(error):
 class _InFlight:
     """The requests in flight at the remote doors, each from when by_port hands it to its door's app until its body has
     been sent or closed: at most `share` worked on at each remote door, and at most PERSON_SHARE of one person's across
-    them. A request past either waits its turn, at most WAIT_SECONDS, then is refused (server gives every connection
-    a thread to wait on, so the connections it holds bound the waiting); a person's request waiting for their own gives its door's place back meanwhile, so their requests do
-    not hold the door against the next person. A refusal's few bytes, sent at once, count nowhere. One for the process,
-    which serves every door from one pool of threads (one Waitress server: servers of their own would share asyncore's
-    socket map, and the end of an update's switch interrupts the one main thread)."""
+    them. A request past either waits its turn, at most WAIT_SECONDS, then is refused (the remote doors' server gives
+    every connection a thread to wait on, so the connections it holds bound the waiting); a person's request waiting for
+    their own gives its door's place back meanwhile, so their requests do not hold the door against the next person. A
+    refusal's few bytes, sent at once, count nowhere. One for the remote doors' server, so a person is counted across
+    both remote doors."""
 
     def __init__(self, share):
         self.share = share
@@ -641,8 +646,9 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
                                             for port, app in apps.items()),
                 "on this PC only" if listen == LOCAL else "on every interface")
     # An interrupt ends the serve -- Ctrl+C, or the update's switch (tagpup.deploy.updater.Switch, which ready()
-    # starts) -- and Waitress catches it only inside run(). One arriving before that, while a loaded machine is still
-    # starting Waitress's threads, ends the serve the same way (docs/findings.md, #6296).
+    # starts) -- and the servers' run catches it only in this PC's door's loop, stopping every door's (_Servers). One
+    # arriving before that, while a loaded machine is still starting Waitress's threads, ends the serve the same way
+    # (docs/findings.md, #6296).
     try:
         if ready is not None:
             ready()
@@ -652,14 +658,103 @@ def serve(apps, ready=None, threads=THREADS, listen=LOCAL, sockets=None):
 
 
 def server(apps, sockets, threads=THREADS):
-    """The Waitress server of `apps` (port -> app) on `sockets`, not yet running (serve runs it). Every header a
-    request carries reaches the apps: Waitress would strip X-Forwarded-For, X-Forwarded-Host and Forwarded from a
-    request that came through no proxy it trusts, and those are what tell tagpup.web.security that a proxy, not
-    this PC's own browser, made it (own_browser, #4293). No app reads them as the client's address. A body over
-    MOST_BODY is refused by Waitress before it is read in. Each remote door works on at most its share of `threads`
-    (by_port), and the rest wait their turn: a server of remote doors holds at most CONNECTIONS connections and starts
-    a thread for each, so a request that has a connection has a thread to wait on; one of this PC's door alone starts
-    `threads`, where nothing waits."""
-    return waitress.create_server(by_port(apps, threads), sockets=sockets, connection_limit=CONNECTIONS,
-                                  threads=CONNECTIONS if _remote_ports(apps) else threads, ident="TagPup",
-                                  clear_untrusted_proxy_headers=False, max_request_body_size=MOST_BODY)
+    """The Waitress servers of `apps` (port -> app) on `sockets`, not yet running (serve runs them, _Servers): one for
+    this PC's door, with `threads` and CONNECTIONS connections of its own, and one for the remote doors, so nothing that
+    arrives at the private or public address takes a connection or a thread from this PC's pages. Each remote door works
+    on at most its share of `threads` (by_port), and the rest wait their turn: the remote doors' server holds at most
+    CONNECTIONS connections and starts a thread for each, so a request that has a connection has a thread to wait on.
+    A socket whose port no remote door has is this PC's door's. Every header a request carries reaches the apps:
+    Waitress would strip X-Forwarded-For, X-Forwarded-Host and Forwarded from a request that came through no proxy it
+    trusts, and those are what tell tagpup.web.security that a proxy, not this PC's own browser, made it (own_browser,
+    #4293). No app reads them as the client's address. A body over MOST_BODY is refused by Waitress before it is read
+    in."""
+    remote = _remote_ports(apps)
+    groups = (({port: app for port, app in apps.items() if port not in remote},
+               [sock for sock in sockets if sock.getsockname()[1] not in remote], threads),
+              ({port: apps[port] for port in remote}, [sock for sock in sockets if sock.getsockname()[1] in remote],
+               CONNECTIONS))
+    served = []
+    for doors, bound, count in groups:
+        if not doors:
+            continue
+        socket_map = {}
+        made = waitress.create_server(by_port(doors, threads), map=socket_map, sockets=bound,
+                                      connection_limit=CONNECTIONS, threads=count, ident="TagPup",
+                                      clear_untrusted_proxy_headers=False, max_request_body_size=MOST_BODY)
+        served.append((made, socket_map))
+    return _Servers(served)
+
+
+class _Servers:
+    """The doors' Waitress servers, run as one: each with its own loop, socket map, connections and threads. `run` runs
+    the first (this PC's door's) on the calling thread, where an interrupt lands (Ctrl+C, the update's switch,
+    tagpup.deploy.updater.Switch), and each other on a thread of its own. Whichever loop ends, by an interrupt, `close`
+    or an error, ends the others, and `run` returns once every loop has ended and every socket is closed: no door is
+    left served alone and no port held. A loop's error is raised from `run` once all are stopped."""
+
+    def __init__(self, served):
+        self._served = served       # [(waitress server, its socket map)], this PC's door's first
+        # Each loop's trigger, which runs a call on that loop's own thread (a socket closed from another thread is met
+        # closed by its select), pulled once to stop it: once its loop has closed it, never again.
+        self._triggers = [next((each.trigger for each in list(socket_map.values())
+                                if isinstance(each, waitress.server.BaseWSGIServer)), None)
+                          for _made, socket_map in served]
+        self._turn = threading.Lock()
+        self._started = False
+        self._running = [trigger is not None for trigger in self._triggers]
+
+    def run(self):
+        with self._turn:
+            if self._started or not any(self._running):
+                return
+            self._started = True
+        failed = []
+        beside = [threading.Thread(target=self._beside, args=(each, failed), name="TagPup remote addresses", daemon=True)
+                  for each in self._served[1:]]
+        try:
+            for thread in beside:
+                thread.start()
+            try:
+                self._loop(*self._served[0])
+            except (KeyboardInterrupt, SystemExit):
+                pass   # Ctrl+C at the window, or the update's switch: every door stops
+        finally:
+            self.close()
+            for thread in beside:
+                thread.join(STOP_SECONDS)
+                if thread.is_alive():
+                    logger.warning("A server's loop did not end within %d s of being stopped.", STOP_SECONDS)
+            with self._turn:
+                self._running = [False] * len(self._served)
+            for made, socket_map in self._served:
+                wasyncore.close_all(socket_map)
+                made.task_dispatcher.set_thread_count(0)   # every pool told at once, then each waited for
+            for made, _map in self._served:
+                made.task_dispatcher.shutdown()
+        if failed:
+            raise failed[0]
+
+    @staticmethod
+    def _loop(made, socket_map):
+        wasyncore.loop(timeout=made.adj.asyncore_loop_timeout, map=socket_map, use_poll=made.adj.asyncore_use_poll)
+
+    def _beside(self, served, failed):
+        """A loop beside the first: however it ends, every other ends with it."""
+        try:
+            self._loop(*served)
+        except BaseException as error:
+            logger.exception("A server's loop failed: every door stops.")
+            failed.append(error)
+        finally:
+            self.close()
+
+    def close(self):
+        """End every loop: its sockets closed on its own thread, or here when nothing runs them yet."""
+        with self._turn:
+            for n, ((_made, socket_map), trigger) in enumerate(zip(self._served, self._triggers)):
+                if not self._started:
+                    wasyncore.close_all(socket_map)
+                    self._running[n] = False
+                elif self._running[n]:
+                    self._running[n] = False
+                    trigger.pull_trigger(lambda socket_map=socket_map: wasyncore.close_all(socket_map))

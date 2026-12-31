@@ -819,7 +819,10 @@ SCENARIOS = {
              "answer every request, the relative's are worked on a handful at a time and the rest wait their turn, a "
              "second relative there gets the address's remainder and one at the private address that address's own "
              "share; only past the wait is a request told the server is busy (never as an "
-             "update), and a photo sent, dropped half read or failing frees its place at once."),
+             "update), and a photo sent, dropped half read or failing frees its place at once. While the requests "
+             "waiting their turn at the public address and remote browsers' idle connections fill every connection "
+             "the remote doors' server holds, this PC's page answers at once; an interrupt (Ctrl+C, the update's "
+             "switch) or one door's loop failing stops every door, no port left held."),
     "I79": ("apps", "The admin opens Status on a server the host started and sees what its update check last found, the "
             "release staged and what it waits for; presses Check now several times and one check runs; holds updates "
             "while a release waits for the switch and it stays staged, the check asking nothing until updates go on; a "

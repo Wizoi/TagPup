@@ -1,10 +1,15 @@
 """I100: a flood of slow requests at the public address leaves this PC its threads, and a relative's own page still
 loads whole (Integration; docs/plans/door-hardening.md, DH6a). The server as the host runs it: this PC's door, the
-private address and the public address, one app each, served by `web.server` (one Waitress server, one `by_port`) on
-three loopback ports of a home of its own (tests/test_the_remote_door.py's accounts and library). Each request is a
-connection of its own, as the proxy in front sends a page's requests at once. A request held is one slow inside the
-app (a share that reads slowly, a decode): Waitress buffers a body it is handed, so a slow phone reading never held a
-thread; slow work does.
+private address and the public address, one app each, served by `web.server` (this PC's door's Waitress server and the
+remote doors') on three loopback ports of a home of its own (tests/test_the_remote_door.py's accounts and library). Each
+request sent together is on a connection of its own, as the proxy in front sends a page's requests at once, and the
+proxy keeps its connections between waves. A request held is one slow inside the app (a share that reads slowly, a
+decode): Waitress buffers a body it is handed, so a slow phone reading never held a thread; slow work does.
+
+While the requests waiting their turn at the public address and remote browsers' idle connections fill every
+connection the remote doors' server holds, this PC's page answers at once: its door's connections are its own. The
+doors stop together: an interrupt (Ctrl+C, the update's switch) or one loop failing ends every door's, and no listening
+socket is left open.
 
 A relative opens a page at a remote door: its module scripts (as many as the desktop page imports at once), a desktop
 grid's screen of covers, its JSON, all asked at once, and as a browser asks over six connections, are every one
@@ -15,17 +20,18 @@ second relative there gets the door's remainder and one at the private address t
 wait is a request told plainly the server is busy (503, Retry-After, never as an update). A request answered, closed
 half read or failing frees its place at once. Fictional names only.
 """
+import _thread
 import collections
 import concurrent.futures
 import http.client
 import json
+import logging
 import os
 import sys
 import threading
 import unittest
 from unittest import mock
 
-import waitress.server
 from flask import request
 from werkzeug.test import Client
 
@@ -83,6 +89,18 @@ class Holds:
             self.turn.notify_all()
 
 
+class Full(logging.Handler):
+    """Set once Waitress says a server holds as many connections as it may (the waitress logger's own warning)."""
+
+    def __init__(self):
+        super().__init__(logging.WARNING)
+        self.reached = threading.Event()
+
+    def emit(self, record):
+        if "connection limit" in record.getMessage():
+            self.reached.set()
+
+
 class TheDoorsServed(RemoteDoor):
     """The three doors on a real server, as tagpup_web serves them."""
 
@@ -93,8 +111,13 @@ class TheDoorsServed(RemoteDoor):
         self.holds = Holds()
         self.pool = concurrent.futures.ThreadPoolExecutor(128)
         self.addCleanup(self.pool.shutdown)
+        self.full = Full()
+        waitress_log = logging.getLogger("waitress")
+        waitress_log.addHandler(self.full)
+        self.addCleanup(waitress_log.removeHandler, self.full)
 
-    def serve(self):
+    def serve(self, running=True):
+        """The three doors' server, run on a thread of its own unless `running` is False (then the caller runs it)."""
         lifecycle = lifecycles.Lifecycle(version="test", runtime=self.runtime)
         apps, sockets = {}, []
         for door, public in ((security.LOCAL_DOOR, False), (security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True)):
@@ -104,18 +127,25 @@ class TheDoorsServed(RemoteDoor):
             apps[bound[0].getsockname()[1]] = made
             sockets += bound
         self.this_pc, self.private, self.public = apps
+        self.sockets = sockets
         server = web.server(apps, sockets)
-        running = threading.Thread(target=server.run, daemon=True)
-        running.start()
-        self.addCleanup(self.stop, server, running)
+        self.addCleanup(self.holds.release)
+        if not running:
+            self.addCleanup(server.close)
+            return server
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, PROMPTLY)
+        self.addCleanup(server.close)
         self.addCleanup(self.holds.release)   # first, so the server's threads end as it closes
+        return server
 
-    @staticmethod
-    def stop(server, running):
-        """Close the server on its own loop's thread (closed from another, its select meets a closed socket)."""
-        listening = next(each for each in server.map.values() if isinstance(each, waitress.server.BaseWSGIServer))
-        listening.trigger.pull_trigger(server.close)
-        running.join(PROMPTLY)
+    def connections(self, port, count):
+        """`count` connections at `port`, kept open between requests as the proxy keeps them, closed at the end."""
+        kept = [http.client.HTTPConnection("127.0.0.1", port, timeout=PROMPTLY * 2) for _ in range(count)]
+        for connection in kept:
+            self.addCleanup(connection.close)
+        return kept
 
     def ask(self, port, path, cookie=None, method="GET", body=None, hold=None, connection=None):
         """One request at `port`, on a connection of its own unless `connection` is given: (status, headers, body)."""
@@ -143,9 +173,11 @@ class TheDoorsServed(RemoteDoor):
         self.assertEqual(200, status, body)
         return headers["Set-Cookie"].split(";")[0]
 
-    def at_once(self, times, port, path, **kwargs):
-        """`times` requests sent together, each on its own connection: the futures of their answers."""
-        return [self.pool.submit(self.ask, port, path, **kwargs) for _ in range(times)]
+    def at_once(self, times, port, path, kept=(), **kwargs):
+        """`times` requests sent together, each on its own connection, the first on the `kept` connections and the rest
+        on new ones closed once answered: the futures of their answers."""
+        return [self.pool.submit(self.ask, port, path, connection=kept[n] if n < len(kept) else None, **kwargs)
+                for n in range(times)]
 
     def answered(self, futures):
         return [future.result(PROMPTLY * 2)[0] for future in futures]
@@ -166,9 +198,11 @@ class ARelativesPageAtARemoteDoor(TheDoorsServed):
         thumb = "/library/api/photo-thumb?id=%d" % self.photo_id
         wave = widest_wave()
         self.assertGreaterEqual(wave, 62, "the desktop page's own first wave, counted 2026-12-30")
+        kept = self.connections(self.private, wave)   # what the proxy keeps from one wave to the next
         for path in ("/common/api.js", thumb, "/library/api/tags"):
             for together in (24, wave, 100):
-                answers = collections.Counter(self.answered(self.at_once(together, self.private, path, cookie=wren)))
+                answers = collections.Counter(self.answered(self.at_once(together, self.private, path, cookie=wren,
+                                                                         kept=kept)))
                 self.assertEqual({200: together}, dict(answers),
                                  "%s: a page's files and a screen of covers through the proxy, every one answered" % path)
 
@@ -199,6 +233,98 @@ class ARelativesPageAtARemoteDoor(TheDoorsServed):
                 connection.close()
         answers = [future.result(PROMPTLY * 2) for future in [self.pool.submit(browser_connection) for _ in range(6)]]
         self.assertEqual([[200] * 10] * 6, answers, "a folder's grid at the public address, every picture shown")
+
+
+class ThisPCWhileTheRemoteDoorsAreFull(TheDoorsServed):
+    #: Remote browsers' connections left open between requests at the private address.
+    IDLE = 10
+
+    def test_this_pcs_page_answers_at_once_while_the_remote_doors_connections_are_full(self):
+        self.serve()
+        tern = self.signed_in_at(self.private, "tern")
+        idle = self.connections(self.private, self.IDLE)
+        self.assertEqual([200] * self.IDLE, self.answered(self.at_once(self.IDLE, self.private, "/library/api/tags",
+                                                                       cookie=tern, kept=idle)), "left open, idle")
+        with mock.patch.object(web, "WAIT_SECONDS", PROMPTLY * 2):   # none of the waiters gives up meanwhile
+            strangers = self.at_once(DOOR_SHARE, self.public, "/signin", hold="stranger")
+            self.holds.until("stranger", DOOR_SHARE)
+            waiting = self.at_once(web.CONNECTIONS, self.public, "/signin")
+            self.assertTrue(self.full.reached.wait(PROMPTLY), "the remote doors' connections were never full")
+
+            self.assertEqual(200, self.ask(self.this_pc, "/library/api/tags")[0])
+            self.assertEqual(0, sum(future.done() for future in waiting),
+                             "this PC's page answered while every one of the public address's waiters still waits")
+            self.assertEqual(DOOR_SHARE, self.holds.inside["stranger"])
+            self.holds.release()
+            self.assertEqual([200] * DOOR_SHARE, self.answered(strangers))
+            self.assertEqual({200: web.CONNECTIONS}, dict(collections.Counter(self.answered(waiting))),
+                             "each waited its turn, those past the connections in the listening socket's queue")
+
+
+class TheDoorsStopTogether(TheDoorsServed):
+    def answering(self):
+        return (self.ask(self.this_pc, "/library/api/tags")[0], self.ask(self.private, "/signin")[0],
+                self.ask(self.public, "/signin")[0])
+
+    def assertClosed(self):
+        self.assertEqual([-1] * len(self.sockets), [sock.fileno() for sock in self.sockets], "a port left held")
+        self.assertEqual([], [thread.name for thread in threading.enumerate() if thread.name == "TagPup remote addresses"])
+
+    def test_an_interrupt_ends_every_doors_loop(self):
+        server = self.serve(running=False)
+        seen = []
+
+        def then_interrupt():
+            """Once all three answer, this PC's door's loop is running on the main thread, where the interrupt lands."""
+            try:
+                seen.append(self.answering())
+            finally:
+                _thread.interrupt_main()   # as Ctrl+C at the window and the update's switch end the serve
+        threading.Thread(target=then_interrupt, daemon=True).start()
+        server.run()
+        self.assertEqual([(200, 200, 200)], seen)
+        self.assertClosed()
+
+    def test_a_loop_that_fails_ends_every_door(self):
+        made, real = [], web.waitress.create_server
+
+        def recorded(*args, **kwargs):
+            made.append(kwargs["map"])
+            return real(*args, **kwargs)
+        with mock.patch.object(web.waitress, "create_server", side_effect=recorded):
+            server = self.serve(running=False)
+        failing, failed = threading.Event(), []
+
+        class Fails:
+            """A socket of the remote doors' loop that fails it once told to."""
+            accepting = False
+
+            def readable(self):
+                if failing.is_set():
+                    raise RuntimeError("the remote doors' loop failed")
+                return False
+
+            def writable(self):
+                return False
+
+            def close(self):
+                pass
+        made[-1][-1] = Fails()
+
+        def running():
+            try:
+                server.run()
+            except RuntimeError as error:
+                failed.append(error)
+        thread = threading.Thread(target=running, daemon=True)
+        thread.start()
+        self.assertEqual((200, 200, 200), self.answering())
+        with self.assertLogs(web.logger, "ERROR"):
+            failing.set()
+            thread.join(PROMPTLY)
+        self.assertFalse(thread.is_alive(), "this PC's door served on alone")
+        self.assertEqual(["the remote doors' loop failed"], [str(error) for error in failed])
+        self.assertClosed()
 
 
 class AFloodAtThePublicAddress(TheDoorsServed):
