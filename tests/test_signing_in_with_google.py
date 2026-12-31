@@ -362,13 +362,14 @@ class AnOlderAccountsFile(unittest.TestCase):
     @staticmethod
     def of_version(version):
         """The accounts file as the code of `version` made, read and wrote it: before version 7 an event held no door,
-        and before version 4 a person no may_share (one who may not share)."""
+        and before version 4 a person no may_share (one who may not share) and no request to join, so none expired."""
         def add_event(conn, at, person_id, kind, address=None, detail=None, keep_after=None, door=None):
             conn.execute("INSERT INTO events (at, person_id, kind, address, detail) VALUES (?, ?, ?, ?, ?)",
                          (at, person_id, kind, address, detail))
         person = "id, login, email, display_name, password_hash, is_admin, disabled_at, 0 AS may_share"
         return mock.patch.multiple(store, SCHEMA_VERSION=version, add_event=add_event,
-                                   _PERSON=person if version < 4 else store._PERSON)
+                                   _PERSON=person if version < 4 else store._PERSON,
+                                   expire_askers=(lambda conn, before: 0) if version < 4 else store.expire_askers)
 
 
 class AVersionTwoAccountsFile(AnOlderAccountsFile):
