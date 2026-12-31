@@ -1089,6 +1089,10 @@ SCENARIOS = {
     "I104": ("apps", "A script signed in as a relative lists the library's ids and fetches every original: every answer "
              "is sent, nothing refused, the owner's phone hears of it once that day (again the next day), and Usage "
              "holds what it took; the admin and this PC are not counted, and a public link is counted by its link."),
+    "I105": ("apps", "A sharer's session puts a root folder in a collection and makes its link with no end: refused, "
+             "and with 30 days but no passcode; with 30 days and a passcode it is made and the owner's phone says a "
+             "link was made public, while the admin's links have no cap; the admin signs that person out everywhere, "
+             "is told the link stays open, and revokes it on their page, at a desk's width and a phone's."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1310,6 +1314,8 @@ _SCENARIO_FILES = {
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
     "I104": "test_a_script_that_takes_every_original_is_told_once",
+    "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
+            "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1719,6 +1725,7 @@ _SIZES = {
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_another_device_is_signed_out_once_it_is_confirmed "
         "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser "
+        "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
         "test_the_admin_s_own_device_and_an_invite_wait_on_the_box_in_a_browser "
         "test_a_way_in_says_the_door_it_came_by test_an_admin_ends_a_session_and_removes_a_passkey "
         "test_a_photo_opens_while_its_folder_s_thumbnails_load_in_a_browser "

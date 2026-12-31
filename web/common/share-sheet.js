@@ -10,7 +10,8 @@
  * made.
  *
  * One write at a time (sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
- * link. After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
+ * link. Someone with limits on a link is offered only what they allow (`link_limits` of the collection's reply).
+ * After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
  * sheet drawn from what it holds: a link revoked from Admin's Sharing meanwhile, or the collection deleted, is
  * said in the server's sentence and the sheet shows what is there now.
  */
@@ -124,22 +125,26 @@ function linkParts(link, made) {
     ];
 }
 
-/** The options of a new link, and Make link. */
-function newLinkParts(kept) {
+/** The options of a new link, and Make link; `limits` ({days, open, most}, the server's, or null) leaves out what it
+ * would refuse. */
+function newLinkParts(kept, limits) {
+    const offered = HOW_LONG.filter(([value]) => !limits || Number(value) <= limits.days);
+    const needed = limits
+        ? `optional up to ${limits.open} photos, needed past that, ${limits.most} at most` : 'optional';
     const title = buildElement('input', { attrs: { type: 'text', maxlength: 80, value: kept.name, autocomplete: 'off' } });
-    const lasts = buildElement('select', {}, HOW_LONG.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
+    const lasts = buildElement('select', {}, offered.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
     const showName = buildElement('input', { attrs: { type: 'checkbox' } });
     const passcode = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'None' } });
     const row = (words, control) => buildElement('label', { className: 'share-field' }, [buildElement('span', { text: words }), control]);
     const make = sheetButton('Make link', () => makeFromSheet(kept, { title, lasts, showName, passcode, make }), true);
     return [row('Title', title), row('Lasts', lasts), row('Show my name', showName),
-        row(`Passcode (${SHORTEST_PASSCODE} characters or more, optional)`, passcode), buildElement('div', { className: 'share-actions' }, [make])];
+        row(`Passcode (${SHORTEST_PASSCODE} characters or more, ${needed})`, passcode), buildElement('div', { className: 'share-actions' }, [make])];
 }
 
-function draw(kept, link, made = null) {
+function draw(kept, link, made = null, limits = null) {
     const sheet = sharing.sheet;
     if (!sheet || sheet.kept.id !== kept.id) return;
-    replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept)));
+    replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept, limits)));
 }
 
 /**
@@ -149,7 +154,7 @@ function draw(kept, link, made = null) {
 function redraw(kept, said, made = null) {
     return readCollections(openedPath(kept.id)).then(reply => (reply.link && !made ? addressOf(reply.link) : Promise.resolve(made))
         .then(given => {
-            draw(kept, reply.link, given);
+            draw(kept, reply.link, given, reply.link_limits);
             tell(said);
         }), err => {
         if (sharing.sheet) replaceContent(sharing.sheet.body);

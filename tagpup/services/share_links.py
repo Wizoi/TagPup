@@ -24,6 +24,10 @@ NotFound, and that item's kept picture is dropped. The picture is made once for 
 collections file's folder, `shared/<link id>/` (the grid's in its `grid/`), so a second view reads no photo file; a link revoked takes its pictures
 with it, and an ended link's go at its next request, or when the admin lists or makes links.
 
+A link someone other than the admin makes ends within 30 days, holds at most 500 photos, and past 100 has a passcode
+(link_tokens.may_give, asked by `make` and `update`). Each link made is told to the owner's phone (alerts'
+LINK_MADE_PUBLIC, its photos), after its write.
+
 A link may carry a passcode (`make`), kept as scrypt by the sign-in's own hasher (accounts.hash_password). Its page's
 data and pictures are then let in (`let_in`) only by a pass. `unlock` admits every try, right or wrong, before its
 hash (accounts.admitted: PASSCODE_TRIES' 10 at one link from one address in 15 minutes), so
@@ -73,7 +77,7 @@ from tagpup.core import paths
 from tagpup.core import library as core_library
 from tagpup.core.result import Conflict, NotFound, Refused
 from tagpup.files import thumbs
-from tagpup.services import accounts, albums, collections, link_tokens, photos
+from tagpup.services import accounts, albums, alerts, collections, link_tokens, photos
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
@@ -192,7 +196,8 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
     to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
     this answer and link_tokens.address's alone. Conflict(ONE_LIVE) for a collection with a live link, asked in the write
-    itself, so two at once on one collection make one link."""
+    itself, so two at once on one collection make one link. Refused past the limits of whoever makes it
+    (link_tokens.may_give). The owner's phone is told, after the write (alerts.LINK_MADE_PUBLIC, its photos)."""
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
@@ -207,7 +212,9 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
     passcode_hash = accounts.hash_password(passcode) if passcode else None
     frozen = _frozen(library, owner, collection_id)
     now, place = _now(), collections.file_of(library)
-    expires_at = link_tokens.text(now + datetime.timedelta(days=days)) if days else None
+    ends = now + datetime.timedelta(days=days) if days else None
+    link_tokens.may_give(ends, len(frozen), passcode_hash is not None, now)
+    expires_at = link_tokens.text(ends) if ends else None
 
     def made(conn):
         if collections_store.one(conn, owner, library.file_key, collection_id) is None:
@@ -220,6 +227,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
         return share_id, link_tokens.token_of(secret, share_id, link_tokens.text(now))
     share_id, token = collections_store.write(place, made)
     _sweep(library.folder, now)
+    alerts.tell(alerts.LINK_MADE_PUBLIC, len(frozen))
     return {"id": share_id, "token": token, "path": "/s/" + token, "count": len(frozen), "expires_at": expires_at,
             "passcode": passcode_hash is not None}
 
@@ -232,8 +240,10 @@ def update(library, share_id, asker):
     that ended (its collection deleted among them), before or while the photos were read; Refused(NOTHING_TO_SHARE),
     the link left as it was, for a
     collection that holds no photo to share now, Refused(NO_IDENTITY) for one whose photos have no document id yet: a
-    photo of none is left out (_held), so `count` can be smaller than the collection. Two at once are one after the
-    other: the second changes nothing."""
+    photo of none is left out (_held), so `count` can be smaller than the collection; refused, the link left as it was,
+    past the limits of whoever asks (link_tokens.may_give: its end, the photos it would hold, its passcode). One that
+    gained a photo is told to the owner's phone as `make` tells it. Two at once
+    are one after the other: the second changes nothing."""
     if not link_tokens.an_id(share_id):
         raise NotFound(link_tokens.NO_SUCH)
     row = collections_store.read(collections.file_of(library), lambda cursor: store.by_id(cursor, share_id))
@@ -244,6 +254,8 @@ def update(library, share_id, asker):
     owner, collection_id = row[5], row[1]
     frozen = _frozen(library, owner, collection_id)
     now = _now()
+    link_tokens.may_give(datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen), bool(row[10]), now,
+                         link_tokens.NEEDS_A_NEW_LINK)
 
     def refrozen(conn):
         if link_tokens.ended(store.by_id(conn, share_id), now):   # revoked, or its collection deleted, while the photos were read
@@ -258,6 +270,8 @@ def update(library, share_id, asker):
             thumbs.remove(whole, n)
             thumbs.remove(os.path.join(whole, GRID), n)
     was, now_held = {photo_id for _n, photo_id, _document in old}, {photo_id for photo_id, _document in frozen}
+    if now_held - was:
+        alerts.tell(alerts.LINK_MADE_PUBLIC, len(frozen))
     return {"added": len(now_held - was), "removed": len(was - now_held), "count": len(frozen)}
 
 

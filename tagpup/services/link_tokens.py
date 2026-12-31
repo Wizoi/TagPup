@@ -6,6 +6,12 @@ own write: what both tagpup.services.share_links (the links themselves, the page
 A token is HMAC-SHA256 of its link's id and made_at under the home's link secret (a file beside the collections file:
 tagpup.store.share_links.secret_in), base64url, stored as its SHA-256 (`hash_of`), so the admin who made a link may be
 given its address again (`address`). Nothing here logs a token; `address` alone returns one.
+
+**A link's limits** (`may_give`; owner, 2026-12-30: "cap them"): a link someone other than the admin gives ends within
+SHARER_DAYS, holds at most SHARER_MOST photos, and one of more than SHARER_OPEN photos has a passcode; the admin's, and
+this PC's, have none. Every writer of a public token asks it before its link is given: share_links.make and update,
+an album's link (keep_album_link), a drop link's make and reopen (tagpup.services.sources.drop). Who gives it is who
+acts now (tagpup.core.actor: the person signed in, or this PC).
 """
 import base64
 import datetime
@@ -13,6 +19,7 @@ import hashlib
 import hmac
 import os
 
+from tagpup.core import actor
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import thumbs
 from tagpup.services import accounts
@@ -31,6 +38,15 @@ PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
 #: A passcode album's link left with the passcode it holds (keep_album_link), and what a passcode album asks without one.
 KEEP = object()
 PASSCODE_NEEDED = "Type a passcode for the album's link"
+#: A link someone other than the admin gives (may_give): its end, its photos, the photos past which it has a passcode.
+SHARER_DAYS = 30
+SHARER_MOST = 500
+SHARER_OPEN = 100
+ENDS_WITHIN = "A link you make ends within %d days" % SHARER_DAYS
+AT_MOST = "A link you make holds at most %d photos" % SHARER_MOST
+NEEDS_A_PASSCODE = "A link of more than %d photos needs a passcode" % SHARER_OPEN
+#: The same of a link already given, which no writer gives a passcode: the way out (share_links.update).
+NEEDS_A_NEW_LINK = NEEDS_A_PASSCODE + ": revoke this link and make a new one with a passcode"
 
 
 def now():
@@ -65,6 +81,29 @@ def ended(row, instant):
     """Has the link of `row` (store.by_hash's) ended at `instant`?"""
     _id, _collection, expires_at, revoked_at = row[:4]
     return revoked_at is not None or (expires_at is not None and expires_at <= text(instant)) or row[5] is None
+
+
+def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE):
+    """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
+    revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
+    or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
+    (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
+    The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
+    give None."""
+    if actor.sees_all():
+        return
+    if ends is None or ends > (at or now()) + datetime.timedelta(days=SHARER_DAYS):
+        raise Refused(ENDS_WITHIN)
+    if count > SHARER_MOST:
+        raise Refused(AT_MOST)
+    if count > SHARER_OPEN and not passcode:
+        raise Refused(unprotected)
+
+
+def limits():
+    """{days, most, open}: may_give's limits on whoever acts now, told so a page offers no more than them; None for who
+    has none (the admin, this PC)."""
+    return None if actor.sees_all() else {"days": SHARER_DAYS, "most": SHARER_MOST, "open": SHARER_OPEN}
 
 
 def an_id(share_id):
@@ -105,8 +144,9 @@ def keep_album_link(conn, place, collection_id, owner, share_id, wanted, passcod
     """(its live link's id now or None, the id of one revoked or None, links changed): album `collection_id`'s live link
     `share_id` (or None) made to match the album, inside the album's own write `conn` on the collections file `place`
     (tagpup.services.albums), at `instant` (text): `wanted` (published, not family) and none open, a new one of
-    `owner`'s, behind `passcode` (a hash; None: no passcode; KEEP: the one it holds), until revoked, naming nobody; open,
-    its passcode made `passcode`'s; not `wanted`, revoked. Refused(PASSCODE_NEEDED) for KEEP with no passcode to keep."""
+    `owner`'s, behind `passcode` (a hash; None: no passcode; KEEP: the one it holds), until revoked, naming nobody, as
+    `may_give` lets whoever acts give one; open, its passcode made `passcode`'s; not `wanted`, revoked.
+    Refused(PASSCODE_NEEDED) for KEEP with no passcode to keep."""
     held = store.open_passcode(conn, share_id, instant) if share_id is not None else None
     if not wanted:
         return None, share_id if held is not None and store.revoke(conn, share_id, instant) else None, int(held is not None)
@@ -116,6 +156,7 @@ def keep_album_link(conn, place, collection_id, owner, share_id, wanted, passcod
         passcode = held[0]
     if held is not None:
         return share_id, None, store.set_passcode(conn, share_id, passcode)
+    may_give(None, None, passcode is not None)
     secret = store.secret_in(place, make=True)
     made = store.add(conn, lambda made_id: hash_of(token_of(secret, made_id, instant)), collection_id, owner, instant,
                      None, "", [], passcode, False, live=True)

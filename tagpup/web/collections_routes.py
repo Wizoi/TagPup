@@ -31,7 +31,7 @@ from flask import Blueprint, jsonify, request
 from tagpup import config
 from tagpup.core import actor
 from tagpup.core.result import Refused
-from tagpup.services import albums, collections, library_view, share_links
+from tagpup.services import albums, collections, library_view, link_tokens, share_links
 from tagpup.web import auth, responses, state
 
 routes = Blueprint("collections", __name__)
@@ -68,15 +68,17 @@ def collections_listed():
 
 @routes.get("/api/collections/photos")
 def collection_photos():
-    """One collection open: its photos' ids in the views' order, its photo items and its folders, and its live public
-    link (null for none): counted from the ids just resolved, not resolved again."""
+    """One collection open: its photos' ids in the views' order, its photo items and its folders, its live public
+    link (null for none): counted from the ids just resolved, not resolved again; and the limits on a link the asker
+    makes (null for none)."""
     def opened():
         library, owner = state.require(), actor.login()
         reply = collections.opened(library, owner, _id(request.args.get("id")), withheld=state.withheld(),
                                    order=request.args.get("order"), among=request.args.get("among"),
                                    cloud=request.args.get("cloud") == "1")
-        link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if auth.shares_publicly() else None
-        return dict(reply, link=link)
+        shares = auth.shares_publicly()
+        link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if shares else None
+        return dict(reply, link=link, link_limits=link_tokens.limits() if shares else None)
     return _answered(opened)
 
 
