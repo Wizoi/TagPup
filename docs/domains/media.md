@@ -70,7 +70,7 @@ not counted: `clip_plan` asks ffprobe of the file, and the shares do not answer 
 
 ## The seven conditions (first stated 2026-11-13, at the carve; checked against the trunk 2026-12-09)
 
-1. **No reach-ins.** Met: Media calls Files' write door (the Integration charter's contract row 1) and adds none, and
+1. **No reach-ins.** Met: Media calls Files' write door (contract row 1, `docs/domains/integration-contracts.md`) and adds none, and
    reaches out through two rows besides: Files' packet pair (row 77) and Integration's index queue (row 87,
    `IndexQueue.covering`). Its clip modules are reached by Views' `services/search.PhotoIndex` (row 73,
    `video_frames.frames`: the frames of a clip the index, `embed-photos` and Suggest make its vectors of), the viewer
