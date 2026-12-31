@@ -43,6 +43,10 @@ NOT_NAMES = {("tagpup.store.db", "write"), ("tagpup.store.db", "write_with_conne
              ("tagpup.store.journal", "kept_named"),
              # A reader that classifies a name the journal already holds (History's kinds): it makes no change.
              ("tagpup.services.journal", "kind_of")}
+#: The functions that make a change named as a change the journal holds, read from it: undo --by's put back of an undone
+#: change, a new change of the same kind (owner, 2026-12-31: "Record + redo"; migration 43). A kind already made, so it
+#: is one this guard holds to an undo check where it was first made; the calls inside them are not followed.
+AGAIN = {("tagpup.services.journal", "put_back"), ("tagpup.services.file_changes", "put_back")}
 #: What is scanned besides tagpup/: the programs, the tools and the entry points (index --reset stamps its settings in
 #: tagpup_cli).
 PROGRAMS = ("scripts", "tools", "tagpup_cli.py", "tagpup_web.py")
@@ -235,6 +239,8 @@ class _Source:
                             (module.name, node.name))
                     continue
                 if not isinstance(node, ast.Call):
+                    continue
+                if function is not None and (module.name, function.name) in AGAIN:
                     continue
                 callee = self.callee(module, node.func)
                 if callee is None or callee in NOT_NAMES:
