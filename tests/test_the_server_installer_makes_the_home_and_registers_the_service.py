@@ -21,12 +21,13 @@ import subprocess
 import sys
 import unittest
 from ctypes import wintypes
+from unittest import mock
 from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS)
-from server_installer import (POWERSHELL, Installer, junction, kernel32,  # noqa: E402
-                                                             owned_by_administrators, stamps, write_bytes)
+from server_installer import (Installer, junction, kernel32, owned_by_administrators, powershell,  # noqa: E402
+                              stamps, write_bytes)
 import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
 
 from tagpup import deploy  # noqa: E402
@@ -43,10 +44,9 @@ HOME_ACES = {"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;;0x1201bf;;;%s)" % ACCO
 def running_account_as_sddl():
     """The account running this as SDDL spells it: Windows writes some by an alias, the built-in Administrator
     (GitHub's runner) as LA, so Windows is asked rather than the alias guessed."""
-    done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                          "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
-                          "(New-Object Security.AccessControl.RawSecurityDescriptor('D:(A;;FA;;;' + $sid + ')'))"
-                          ".GetSddlForm('Access')"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    done = powershell("$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value; "
+                      "(New-Object Security.AccessControl.RawSecurityDescriptor('D:(A;;FA;;;' + $sid + ')'))"
+                      ".GetSddlForm('Access')")
     assert done.returncode == 0, done.stderr
     return re.fullmatch(r"D:\(A;;FA;;;([^;)]+)\)", done.stdout.strip()).group(1)
 
@@ -67,6 +67,23 @@ class TheServiceAndItsHome(Installer):
                 self.assertEqual(1, len(others), sddl)
                 self.assertEqual("(A;OICI;FA;;;%s)" % running_account_as_sddl(), others.pop(),
                                  "the account that ran it, alone")
+
+    def test_on_a_machine_whose_module_path_holds_other_modules_each_read_of_rights_is_powershells_own(self):
+        """GitHub's runner holds hundreds of modules on PSModulePath, and a PowerShell looks through them for its first
+        cmdlet outside its core: each of the tests' own reads took 30-40 s there in the pool, and this file ran past the
+        test layer's 600 s (run 52842004570, #6187). A module first on the path exporting Get-Acl and New-Object, as a
+        runner's could, is never the one run: every PowerShell the tests start sees Windows PowerShell's own modules."""
+        planted = os.path.join(self.root, "modules", "Planted")
+        os.makedirs(planted)
+        write_bytes(os.path.join(planted, "Planted.psm1"), b"function Get-Acl { throw 'the planted Get-Acl ran' }\r\n"
+                                                           b"function New-Object { throw 'the planted New-Object ran' }\r\n")
+        write_bytes(os.path.join(planted, "Planted.psd1"), b"@{ ModuleVersion = '1.0'; RootModule = 'Planted.psm1'; "
+                                                           b"FunctionsToExport = @('Get-Acl', 'New-Object') }\r\n")
+        path = os.pathsep.join([os.path.dirname(planted), os.environ.get("PSModulePath", "")])
+        asked = (running_account_as_sddl, owned_by_administrators)
+        before = self.rights(self.root), [ask() for ask in asked]
+        with mock.patch.dict(os.environ, PSModulePath=path):
+            self.assertEqual(before, (self.rights(self.root), [ask.__wrapped__() for ask in asked]))
 
     def test_the_home_and_its_app_folder_are_made_once_granting_the_services_account_alone(self):
         """I88 (D-3, P-S11, P-S12, P-S13): made empty with their rights, read back; what the service's account makes in
@@ -135,17 +152,15 @@ class TheServiceAndItsHome(Installer):
         self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is)"
                       % self.tagpup_home, said)
 
-        def powershell(script, *args):
-            done = processes.run([POWERSHELL, "-NoProfile", "-Command", "& { %s }" % script] + list(args),
-                                 capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        def set_rights(folder, sddl):
+            done = powershell(set_dacl.format(folder, sddl))
             self.assertEqual(0, done.returncode, done.stderr)
-            return done.stdout.strip()
         set_dacl = ("$acl = Get-Acl -LiteralPath '{0}'; $acl.SetSecurityDescriptorSddlForm('{1}', 'Access'); "
                     "[IO.Directory]::SetAccessControl('{0}', $acl)")
         dacl = self.rights(self.tagpup_home)[""].split("|")[1]
         # Both entries of NT SERVICE\TagPup removed, as in Explorer's Security tab (icacls maps no SID of a service not
         # registered, as on this PC, so the DACL is written without them).
-        powershell(set_dacl.format(self.tagpup_home, re.sub(r"\([^)]*;%s\)" % ACCOUNT, "", dacl)))
+        set_rights(self.tagpup_home, re.sub(r"\([^)]*;%s\)" % ACCOUNT, "", dacl))
         held = self.rights(self.tagpup_home)
         self.assertNotIn(ACCOUNT, held[""])
         code, said = self.run_installer(*self.given())
@@ -164,7 +179,7 @@ class TheServiceAndItsHome(Installer):
         self.assertEqual(0, done.returncode, done.stdout)
         self.assertEqual({each.replace(ACCOUNT, other) for each in HOME_ACES if ACCOUNT in each},
                          {each for each in re.findall(r"\([^)]*\)", self.rights(stand)[""]) if other in each})
-        powershell(set_dacl.format(self.tagpup_home, dacl))
+        set_rights(self.tagpup_home, dacl)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         self.assertIn("home         %s  (made by this installer, its rights as it made them: left as it is"

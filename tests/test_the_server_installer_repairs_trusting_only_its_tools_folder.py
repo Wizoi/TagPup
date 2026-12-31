@@ -37,7 +37,6 @@ from server_installer import (  # noqa: E402
     Installer,
     OLDER,
     PLANTED,
-    POWERSHELL,
     ROOT,
     RUN_SECONDS,
     SC_LINE,
@@ -48,6 +47,7 @@ from server_installer import (  # noqa: E402
     oplock,
     owned_by_administrators,
     pinned_zip,
+    powershell,
     read_bytes,
     stamps,
     standin,
@@ -178,9 +178,7 @@ class TheInstallRepairs(Installer):
             waiting.wait_until(lambda: swapped[0].is_set() or run.poll() is not None, timeout=RUN_SECONDS, interval=0.05,
                                what="ffmpeg's zip swapped, or the run ended")
             folders = glob.glob(os.path.join(self.env["TEMP"], "TagPup-installer-*"))
-            rights = [processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                                     "(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder],
-                                    capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout.strip()
+            rights = [powershell("(Get-Acl -LiteralPath '%s').GetSecurityDescriptorSddlForm('Access')" % folder).stdout.strip()
                       for folder in folders]
             run.wait(timeout=RUN_SECONDS)
         finally:
