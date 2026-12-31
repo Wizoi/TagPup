@@ -12,6 +12,7 @@ import os
 import sys
 import threading
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -20,10 +21,13 @@ import own_home  # noqa: E402
 
 import tagpup_web  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
-from tagpup import resource_records  # noqa: E402
+from tagpup import logs, resource_records  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
-from tagpup.services import alerts, https_json, public_door, resource_health  # noqa: E402
+from tagpup.runtime import Runtime  # noqa: E402
+from tagpup.services import accounts, alerts, https_json, public_door, resource_health  # noqa: E402
+from tagpup.web import app as web  # noqa: E402
+from tagpup.web import security  # noqa: E402
 
 PUBLIC = "photos.example.org"
 NTFY, TOPIC = "https://alerts.example.net", "meadow-lark-0412"
@@ -87,7 +91,26 @@ class ThePublicAddressGoesDark(unittest.TestCase):
         self.look(watch, up=True)
         self.look(watch, up=False, times=3)
         self.assertEqual([alerts.ADDRESS_SILENT] * 2, self.queued)
-        self.assertEqual({"https://%s/" % PUBLIC}, set(self.net.asked))
+        self.assertEqual({"https://%s/signin" % PUBLIC}, set(self.net.asked))
+
+    def test_the_watchs_own_look_is_not_counted_among_the_refused_requests(self):
+        self.enterContext(accounts.cheap_hashing_for_tests())
+        accounts.make_first_admin(accounts.file_in(tagpup_config.data_dir()), "warden", "Ada Warden",
+                                  "a long meadow walk")
+        door = web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR, public=True)
+        door.testing = True
+        answered = []
+
+        def through_the_door(url, **_rest):
+            reply = door.test_client().get(urllib.parse.urlsplit(url).path, base_url="https://" + PUBLIC)
+            answered.append(reply.status_code)
+            return reply.status_code, None
+        counted = mock.Mock()
+        with mock.patch.object(https_json, "ask", through_the_door), \
+                mock.patch.object(logs, "REFUSALS_COUNTED", counted):
+            self.watch()._public_looked()
+        self.assertEqual([200], answered)
+        self.assertEqual([], counted.count.call_args_list, "the server's own look is no stranger's knock")
 
     def test_an_alert_the_phone_did_not_take_is_asked_again_at_the_next_look(self):
         watch = self.watch()
@@ -103,6 +126,18 @@ class ThePublicAddressGoesDark(unittest.TestCase):
         self.queued.clear()   # the close's own alert
         self.look(watch, up=False, times=10)
         self.assertEqual(([], 2), (self.queued, len(self.net.asked)))
+        public_door.reopen(tagpup_config.data_dir())
+        self.queued.clear()
+        self.look(watch, up=False, times=2)
+        self.assertEqual([], self.queued, "the count begins again")
+        self.look(watch, up=False)
+        self.assertEqual([alerts.ADDRESS_SILENT], self.queued)
+
+    def test_an_address_closed_after_it_was_told_dark_is_told_again_if_still_dark_when_opened(self):
+        watch = self.watch()
+        self.look(watch, up=False, times=3)
+        public_door.close(tagpup_config.data_dir())
+        self.look(watch, up=False)
         public_door.reopen(tagpup_config.data_dir())
         self.queued.clear()
         self.look(watch, up=False, times=2)

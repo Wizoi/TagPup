@@ -763,9 +763,10 @@ class Watch:
 
 
 def _answers(name):
-    """Did https://`name`/ answer: any status under 500, a redirect not followed, its body unread past one byte."""
+    """Did https://`name`/signin answer: any status under 500, its body unread past one byte. The sign-in page is
+    served with no session, so the look is not counted among the door's refused requests (tagpup.logs.Refusals)."""
     try:
-        https_json.ask("https://%s/" % name, timeout=PUBLIC_TIMEOUT, most_bytes=0)
+        https_json.ask("https://%s/signin" % name, timeout=PUBLIC_TIMEOUT, most_bytes=0)
     except Exception:   # Unavailable, or what http.client raises for a name it cannot spell: each may name the host
         return False
     return True
