@@ -622,11 +622,14 @@ class AGuestDrops(RemoteDoor):
         whole, signature, tiff_head = jpeg(12), b"\x89PNG\r\n\x1a\n", b"II*\x00\x08\x00\x00\x00"
         ftyp = box(b"ftyp", b"isom\x00\x00\x00\x00isom")
         frame = whole.index(b"\xff\xc0")
-        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 15812, 15812) + whole[frame + 9:]   # 250,019,344 pixels
+        over_the_cap = whole[:frame + 5] + struct.pack(">HH", 14143, 14143) + whole[frame + 9:]   # 200,024,449 pixels
+        lossless_cap = signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 7072, 7072, 8, 2, 0, 0, 0))
         refused = {
             "png signature only.png": signature,
             "png of 60000 by 60000.png": signature + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 60000, 60000, 8, 2, 0, 0, 0))
             + png_chunk(b"IDAT", zlib.compress(bytes(100000))) + png_chunk(b"IEND", b""),
+            "png of more than its pixel cap.png": lossless_cap + png_chunk(b"IDAT", zlib.compress(bytes(1000)))
+            + png_chunk(b"IEND", b""),
             "png with no end.png": png()[:-12],
             "png whose header's crc is wrong.png": png()[:29] + bytes([png()[29] ^ 1]) + png()[30:],
             "jpeg of more than the pixel cap.jpg": over_the_cap,
@@ -635,6 +638,8 @@ class AGuestDrops(RemoteDoor):
             "tiff with no ifd.tif": tiff_head + bytes(100),
             "raw over a tiff.cr2": tiff_head + bytes(100),
             "tiff of 60000 by 60000.tif": tiff(60000, 60000),
+            "tiff of more than its pixel cap.tif": tiff(7072, 7072),
+            "scan of 250 MP.tiff": tiff(25000, 10000),
             "tiff with no width.tif": tiff(None, 20),
             "tiff with no length.tif": tiff(30, None),
             "clip of size 0 boxes.mp4": ftyp + bytes(4) + b"moov",
@@ -664,7 +669,7 @@ class AGuestDrops(RemoteDoor):
         out = io.BytesIO()
         Image.new("RGB", (30, 20), (40, 50, 60)).save(out, format="TIFF")
         for name, data in (("IMG_9001.jpg", whole), ("IMG_9002.png", png()), ("scan.tif", out.getvalue()),
-                           ("scan of 250 MP.tiff", tiff(25000, 10000)),
+                           ("scan of 49 MP.tiff", tiff(7000, 7000)),
                            ("MVI_9003.mp4", mp4()), ("IMG_9004.mov", mp4(b"qt  \x00\x00\x00\x00qt  "))):
             self.assertTrue(self.send(token, guest, name, data)["done"], name)
         self.assertEqual(["photo", "photo", "photo", "photo", "video", "video"], [row[2] for row in self.candidates()])

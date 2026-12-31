@@ -124,9 +124,13 @@ MOST_BOXES = 64
 #: The most markers kind_of walks before a JPEG's first scan: a phone's photo has some twenty, one with a depth map's
 #: extended XMP a few hundred.
 MOST_SEGMENTS = 1024
-#: The most pixels a photo sent here may say it holds: half the library's own cap (the pixel cap Pillow is given in
-#: tagpup.files.images), a phone's largest photo (200 MP) within it.
-MOST_PIXELS = 250 * 1000 * 1000
+#: The most pixels a JPEG sent here may say it holds: below the library's own cap (the pixel cap Pillow is given in
+#: tagpup.files.images), a phone's largest photo (16320 x 12240, 199.8 MP) within it (the live libraries' largest JPEG
+#: 192.9 MP, counted 2026-12-31).
+MOST_PIXELS = 200 * 1000 * 1000
+#: The most pixels a PNG or a TIFF sent here may say it holds: lossless, decoded whole with no reduced decode, so a
+#: cap of its own, a scan's or a screenshot's many times over (the live libraries' largest 7.1 MP, counted 2026-12-31).
+MOST_LOSSLESS_PIXELS = 50 * 1000 * 1000
 #: How much of a JPEG is read at a time looking for its end, when its last two bytes are not it.
 _SCAN = 1024 * 1024
 _JPEG_END = b"\xff\xd9"
@@ -617,8 +621,8 @@ def kind_of(path, sent_name):
     holds (never a walk of each box or segment of a file a stranger sent; a JPEG's end looked for at most
     MOST_FILE / _SCAN reads, as a file sent here is at most MOST_FILE). Photos: a JPEG whose markers reach its first
     scan within MOST_SEGMENTS, its frame within MOST_PIXELS, its end (EOI) after the scan; a PNG whose IHDR is whole
-    and within MOST_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its width and
-    length (ImageWidth, ImageLength) within MOST_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
+    and within MOST_LOSSLESS_PIXELS and that ends with its IEND; a TIFF whose first IFD lies whole in the file and says its
+    width and length (ImageWidth, ImageLength) within MOST_LOSSLESS_PIXELS, sent as a .tif or .tiff (another name over a TIFF's bytes is a camera's raw file, which the library takes as no photo). A video: a
     MOV or MP4 whose ftyp names no HEIF brand (containers.HEIF_BRANDS) and whose movie box, among its first MOST_BOXES boxes, holds
     a track among its first MOST_BOXES. The sent name keeps its ending when it is one of the kind's (containers.ENDINGS), else is
     given the kind's. None for any other file: a HEIC or HEIF sequence, a file of any other format, one cut short, a
@@ -688,18 +692,18 @@ def _jpeg_whole(handle, size):
 
 
 def _png_whole(handle, size):
-    """Does the PNG open in `handle` decode: its IHDR whole (its CRC right), of at most MOST_PIXELS, and its last chunk
-    its IEND?"""
+    """Does the PNG open in `handle` decode: its IHDR whole (its CRC right), of at most MOST_LOSSLESS_PIXELS, and its
+    last chunk its IEND?"""
     head = _at(handle, 8, 25)
     if len(head) < 25 or not head.startswith(_PNG_HEADER) or zlib.crc32(head[4:21]) != int.from_bytes(head[21:], "big"):
         return False
     pixels = int.from_bytes(head[8:12], "big") * int.from_bytes(head[12:16], "big")
-    return 0 < pixels <= MOST_PIXELS and size >= 8 + 25 + 12 and _at(handle, size - 12, 12) == _PNG_END
+    return 0 < pixels <= MOST_LOSSLESS_PIXELS and size >= 8 + 25 + 12 and _at(handle, size - 12, 12) == _PNG_END
 
 
 def _tiff_whole(handle, size, start):
     """Does the TIFF open in `handle` hold its first IFD whole within the file, saying its ImageWidth and ImageLength
-    (one SHORT or LONG each) of at most MOST_PIXELS? The IFD is read in one read (at most 65535 entries of 12 bytes)."""
+    (one SHORT or LONG each) of at most MOST_LOSSLESS_PIXELS? The IFD is read in one read (at most 65535 entries of 12 bytes)."""
     order, first = containers.tiff_head(start)
     big = "little" if order == "<" else "big"
     count = _at(handle, first, 2) if first >= 8 else b""
@@ -711,7 +715,7 @@ def _tiff_whole(handle, size, start):
         if tag in _TIFF_SIDES and kind in (3, 4) and int.from_bytes(table[at + 4:at + 8], big) == 1:
             sides[tag] = int.from_bytes(table[at + 8:at + (10 if kind == 3 else 12)], big)
     pixels = sides[256] * sides[257] if len(sides) == 2 else 0
-    return 0 < pixels <= MOST_PIXELS and first + 2 + 12 * entries + 4 <= size
+    return 0 < pixels <= MOST_LOSSLESS_PIXELS and first + 2 + 12 * entries + 4 <= size
 
 
 def _box(handle, offset, end, wanted):

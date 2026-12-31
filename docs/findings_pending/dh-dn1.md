@@ -1,0 +1,9 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2026-12-30 security read (held N-2) | low: tagpup/services/sources/drop.py `welcome` adds a contributor row a call, 300 an hour a link (GUESTS_PER_LINK) and no total, so a link named again and again over days grows its gathering's contributor list without bound. live: 6 gatherings, 4 with a drop link, at most 1 drop guest a gathering (counted 2026-12-31). | fixed: welcome counts the gathering's drop guests (gather_drop.guests) in the write that adds one and refuses past MOST_GUESTS (500), GUESTS_FULL; test_a_guest_drops_files_into_a_gathering.AGuestDrops.test_a_link_takes_a_bounded_number_of_names_in_all_whatever_the_hours_limits, failing on the old code (no GUESTS_FULL) |
+| B-2 | 2026-12-30 security read (held N-4) | low: tagpup/services/sources/drop.py `kind_of` reads a guest's headers and end marker only, and takes a PNG or TIFF saying up to 250 MP (MOST_PIXELS, the JPEG's cap): a lossless picture is decoded whole, with no reduced decode, so one such file sent through a drop link costs a decode of a gigabyte of pixels when its preview is made. user action: a guest sends a PNG or a TIFF through a drop link (the live libraries: largest PNG 1.6 MP, largest TIFF 7.1 MP, largest JPEG 192.9 MP (1 above 100 MP), counted 2026-12-31). | fixed: decided caps from the live counts: a JPEG at most 200 MP (a phone's largest, 16320 x 12240, within), a PNG or TIFF at most MOST_LOSSLESS_PIXELS (50 MP); test_a_guest_drops_files_into_a_gathering.AGuestDrops.test_a_file_is_taken_by_a_header_that_decodes_and_refused_by_one_that_does_not, failing on the old code (the PNG over 50 MP taken) |
