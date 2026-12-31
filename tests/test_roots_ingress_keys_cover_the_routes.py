@@ -101,6 +101,8 @@ NOT_A_PATH = frozenset({
     "held",
     # The phone alerts' ntfy server, an https address, and topic (POST /api/alerts/set)
     "server", "topic",
+    # What visitors at the closed public address are told (POST /api/activity/public-address/close)
+    "sentence",
 })
 
 #: Read by a route and a path, resolved somewhere else, each with where.

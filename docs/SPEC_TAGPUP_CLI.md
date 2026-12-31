@@ -257,6 +257,12 @@ Stops phone alerts: their settings removed by the running server (`POST /api/ale
 ### `alerts test`
 Sends a test alert now through the running server (`POST /api/alerts/test`): said once the ntfy server took it, or what to check when it did not (its address when it gave no answer, its topic when it refused it with a status), exit status 1.
 
+### `public-address close [--sentence TEXT]`
+Closes the public address through the running server (`POST /api/activity/public-address/close`, the switch's one writer, `tagpup.services.public_door`): every request there is answered one short sentence at once (`--sentence`, one line of at most 200 characters; a plain sentence that TagPup is closed for now when not given), everyone signed in through it is signed out, and this PC and the private address keep working; it stays closed across restarts until opened. Says whether it was closed already, the sentence visitors are told and how many sessions were signed out; the server's sentence and exit status 1 when it refused. When the switch file was written but the accounts file could not be (busy in a flood), it says the address is closed, that the sessions opened there could not be signed out yet and why, and to run close again; exit status 1.
+
+### `public-address open [--yes]`
+Opens the public address again through the running server (`POST /api/activity/public-address/open`), after asking at the terminal (`--yes` to skip): anyone on the internet reaches the sign-in page again; no session that was signed out comes back. Says whether it was open already.
+
 ### `snapshots list`
 The library's snapshots (`tagpup.services.snapshots`), its backup: three dailies, one weekly and one monthly in `data/backups/<library>/daily|weekly|monthly`, and the last two `before-restore` copies. Each by name (`daily/20260926_090000`), when it was taken, its size and how many of the journal's changes were made since -- what restoring it would lose -- and the disk they take together. A daily is taken when the newest is a day old, the weekly and the monthly from that same copy when theirs are 7 and 30 days old; each is copied in one step of SQLite's backup API, one read transaction, while writers go on, checked (`PRAGMA quick_check`) under a temporary name and only then renamed into place, and an old one is removed only after its replacement passed. photo_index (2.5 GB) takes about 12 s to copy and about 13 GB for five.
 

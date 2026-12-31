@@ -59,6 +59,7 @@ from tagpup.deploy import updater  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import public_door  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
@@ -358,6 +359,9 @@ def main(argv=None):
             runners=lambda: recorded_runs.owners_running(served_libraries(startup)),
             disks=runtimes.watched_disks(tagpup_config.data_dir())))
     background.start()
+    # A public address found closed is closed again (its phone alert told by the sender just started, if anything was
+    # left): a close a crash cut after its switch file leaves no session opened there signed in.
+    public_door.settle(tagpup_config.data_dir())
 
     def ready():
         launcher.say_where(ports, version, launch_token)

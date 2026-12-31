@@ -562,6 +562,11 @@ def sessions_by_door(conn, now):
     return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
 
 
+def end_sessions_at(conn, door):
+    """Every session opened at `door` ended, expired or not. Rows changed."""
+    return conn.execute("DELETE FROM sessions WHERE door = ?", (door,)).rowcount
+
+
 def end_sessions_of(conn, person_id, expired_before=None, but=None):
     """The person's sessions ended: every one, every one but the session `but` (a token hash), or with `expired_before`
     only those expired by then. Rows changed."""
@@ -696,3 +701,10 @@ def first_door(conn):
 def event_kinds(conn):
     """The kinds of the events kept, each once, by name."""
     return [kind for kind, in conn.execute("SELECT DISTINCT kind FROM events ORDER BY kind")]
+
+
+def newest_of_kinds(conn, kinds):
+    """The kind of the newest event kept of one of `kinds`, or None when none is kept."""
+    found = conn.execute("SELECT kind FROM events WHERE kind IN (%s) ORDER BY id DESC LIMIT 1"
+                         % ", ".join("?" * len(kinds)), tuple(kinds)).fetchone()
+    return found[0] if found else None

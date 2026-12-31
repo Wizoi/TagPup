@@ -387,7 +387,7 @@ class Refusals:
 
 
 def refusals_line(minute, rules, addresses):
-    """The line a minute's counts are written as: the total, the errors (500 or more), each address asked at
+    """The line a minute's counts are written as: the total, the errors (500 or more, `_errors_in`), each address asked at
     (tagpup.services.accounts.door_words), status and rule with its count (`rules`, {(where, status, rule): n}), and
     the TOP_ADDRESSES addresses asked from with theirs (`addresses`, {address: n}), the rest of the total OTHERS."""
     total = sum(rules.values())
@@ -401,9 +401,14 @@ def refusals_line(minute, rules, addresses):
         ", ".join(named))
 
 
+#: The rule of the closed public address's answer (tagpup.web.auth.Door): a 503 the owner chose, never an error.
+ADDRESS_CLOSED = "address_closed"
+
+
 def _errors_in(rules):
-    """How many of a minute's counts are errors: a status of 500 or more."""
-    return sum(n for (_where, status, _rule), n in rules.items() if status >= 500)
+    """How many of a minute's counts are errors: a status of 500 or more, but the closed public address's (ADDRESS_CLOSED),
+    so a flood there after the owner closed it neither reads as the server failing nor hides a real 500 among it."""
+    return sum(n for (_where, status, rule), n in rules.items() if status >= 500 and rule != ADDRESS_CLOSED)
 
 
 def retire_refusal_logs(folder):

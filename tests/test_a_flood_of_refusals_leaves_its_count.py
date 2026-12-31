@@ -20,7 +20,7 @@ from waiting import wait_until  # noqa: E402
 from tagpup import logs  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts  # noqa: E402
+from tagpup.services import accounts, public_door  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.web import lifecycle as lifecycles  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
@@ -146,6 +146,18 @@ class AFloodOfRefusals(unittest.TestCase):
         (line,) = self.lines()
         self.assertIn(": 3 refused or failed, 0 of them errors; by the address asked at, status and rule: "
                       "private address 403 not_your_role 3;", line)
+
+    def test_a_flood_at_the_public_address_the_owner_closed_is_counted_but_never_as_errors(self):
+        with mock.patch.object(public_door.alerts, "tell", lambda kind, n=None: True):
+            public_door.close(self.home.data)
+        client = self.app().test_client()
+        for _ in range(5):
+            self.assertEqual(503, client.get("/library/api/tags", base_url=REMOTE).status_code)
+        self.counted.flush(final=True)
+        (line,) = self.lines()
+        self.assertIn(": 5 refused or failed, 0 of them errors; by the address asked at, status and rule: "
+                      "public address 503 address_closed 5;", line)
+        self.assertIn("[INFO]", line, "the owner's refusal on purpose is no warning")
 
     def test_the_servers_own_log_is_not_rotated_away_by_a_flood(self):
         client = self.app().test_client()

@@ -50,7 +50,7 @@ from tagpup.core import actor
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
-from tagpup.services import link_tokens, passkeys
+from tagpup.services import link_tokens, passkeys, public_door
 from tagpup.web import responses, roots_ingress, security
 from tagpup.web.identity import oidc
 
@@ -270,6 +270,8 @@ NEEDS = {
     # The update check's state, Check now and Hold updates (docs/plans/server-install-and-updates.md, U5c).
     **_each(ADMIN, "/api/activity/updates"),
     **_each(ADMIN, "/api/activity/updates/check /api/activity/updates/hold", "POST"),
+    **_each(ADMIN, "/api/activity/public-address"),
+    **_each(ADMIN, "/api/activity/public-address/close /api/activity/public-address/open", "POST"),
     **_each(ADMIN, "/api/roots"),
     **_each(ADMIN, "/api/roots/change-location /api/roots/add /api/roots/remove", "POST"),
     **_each(ADMIN, "/api/databases/create", "POST"),
@@ -493,6 +495,12 @@ class Door:
         if problem:
             environ[REFUSED] = "host_or_origin"
             return _answer(start_response, "403 FORBIDDEN", problem, "text/plain; charset=utf-8")
+        if self.capped and public_door.closed(tagpup_config.data_dir()):
+            # The public address closed (tagpup.services.public_door): its one sentence, before any accounts read, as
+            # plain text with no header of an update (web/common/api.js would send it again for good).
+            environ[REFUSED] = logs.ADDRESS_CLOSED
+            return _answer(start_response, "503 SERVICE UNAVAILABLE", public_door.sentence(tagpup_config.data_dir()),
+                           "text/plain; charset=utf-8")
         method = environ.get("REQUEST_METHOD", "GET")
         path = environ.get("PATH_INFO") or "/"
         named = self.inner.named_in(path)

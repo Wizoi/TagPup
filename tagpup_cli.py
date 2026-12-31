@@ -2124,6 +2124,54 @@ def alerts_test():
     _say_alerts(status, answer, "A test alert was sent: look at the phone.")
 
 
+# ---- The public address's switch: asked of the running server, its one writer -------------------------------------
+
+#: What `public-address open` asks before it lets the internet reach the sign-in page again.
+OPEN_ASKED = "Open the public address? Anyone on the internet reaches TagPup's sign-in page again."
+
+
+def _switched(status, answer):
+    """The server's answer, or its sentence as click's error when it did not do it."""
+    if status != 200 or not answer.get("success"):
+        raise click.ClickException(answer.get("error") or "The TagPup server refused it (status %d)." % status)
+    return answer
+
+
+@cli.group("public-address")
+def public_address_command():
+    """Close the public address, or open it again: closed, every request there is answered one short sentence at once,
+    the sessions opened there are signed out, and this PC and the private address keep working; it stays closed across
+    restarts until it is opened. Asked of the TagPup server running on this PC, the switch's one writer."""
+
+
+@public_address_command.command("close")
+@click.option("--sentence", default=None, help="What visitors at the public address are told: one line of at most "
+              "200 characters. A plain sentence that TagPup is closed for now when not given.")
+def public_address_close(sentence):
+    """Close the public address: visitors there are told one sentence, everyone signed in through it is signed out."""
+    status, answer = _ask_the_server("/api/activity/public-address/close", {} if sentence is None else {"sentence": sentence})
+    if status == 503 and answer.get("closed") is True:   # the switch file written, the accounts write not
+        raise click.ClickException("The public address is closed, but the sessions opened there could not be signed "
+                                   "out yet: %s Run close again." % answer.get("error"))
+    answer = _switched(status, answer)
+    console.print("The public address is closed." if answer.get("changed") else "The public address was closed already.",
+                  markup=False)
+    console.print("Visitors there are told: %s" % answer.get("sentence"), markup=False)
+    console.print("Sessions opened there signed out: %d. This PC and the private address still reach TagPup."
+                  % answer.get("ended", 0), markup=False)
+
+
+@public_address_command.command("open")
+@click.option("--yes", is_flag=True, help="Open it without asking first.")
+def public_address_open(yes):
+    """Open the public address again: asked first, since anyone on the internet reaches the sign-in page again."""
+    if not yes:
+        click.confirm(OPEN_ASKED, abort=True)
+    answer = _switched(*_ask_the_server("/api/activity/public-address/open", {}))
+    console.print("The public address is open again." if answer.get("changed") else "The public address was open already.",
+                  markup=False)
+
+
 @cli.command("cluster-faces")
 @click.pass_context
 def cluster_faces(ctx):
