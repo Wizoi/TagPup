@@ -14,8 +14,9 @@ good for its own link alone. The page is the same for every link
 and shows it ended.
 Each refusal is plain text, its status's one sentence (SAID), never the service's: a token no link has is 404, one that
 ended 410; 30 unknown tokens from one address in 10 minutes refuse that address further unknown tokens for 15 minutes,
-and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS, auth.HARDENING (at this PC's door too) and `Cache-Control:
-private, no-store`, but a picture `private, max-age=3600`, so no cache between keeps it and a copied address dies with the link. The token is never logged:
+and more than 30 pictures a second are refused (429). Every /s/ answer carries SHARE_HEADERS and `Cache-Control:
+private, no-store`, but a picture `private, max-age=3600`, so no cache between keeps it and a copied address dies with the link; the browser's rules
+(no frame, no address sent on) it carries as every answer does, from auth.Hardened. The token is never logged:
 `as_logged` is what the requests log writes for a path.
 
 `robots`: /robots.txt at the public door, keeping search engines off /s/.
@@ -48,7 +49,7 @@ admin = Blueprint("share_admin", __name__)
 #: The path every public link is under (the private door's Door answers it 404 by the same).
 PREFIX = auth.SHARED
 #: Every /s/ answer: kept out of search engines and image search, and no address sent on from it.
-SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"), ("Referrer-Policy", "no-referrer"))
+SHARE_HEADERS = (("X-Robots-Tag", "noindex, nofollow, noimageindex"),)
 #: How long a browser may keep a link's picture: only the browser (responses.KEPT_BY_THE_BROWSER).
 PICTURE_SECONDS = 3600
 ROBOTS = "User-agent: *\nDisallow: /s/\n"
@@ -128,11 +129,10 @@ def _link(token, unlocked=True):
 
 @public.after_app_request
 def _dressed(response):
-    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS and the
-    remote door's auth.HARDENING (its policy and never in a frame) at this PC's door too, where the owner previews a
-    link, and is kept by nothing unless it says otherwise (a picture)."""
+    """Every answer under /s/, a refusal or a 404 of Flask's own as much as a picture, carries SHARE_HEADERS and is kept
+    by nothing unless it says otherwise (a picture)."""
     if request.path.startswith(PREFIX):
-        for name, value in SHARE_HEADERS + auth.HARDENING:
+        for name, value in SHARE_HEADERS:
             response.headers[name] = value
         response.headers.setdefault("Cache-Control", responses.KEPT_BY_NOTHING)
     return response
