@@ -240,12 +240,14 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0):
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
     past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock), and a person's photo queued
     for the usage file unless recording is off: both are sets by thing, so a clip's parts are one clip, and a script that
-    never asks byte 0 is counted as any other. An alert alerts.tell did not queue (no sender yet, its queue full, the
+    never asks byte 0 is counted as any other. A person's thing is their library's (its file key): ids start again in
+    each library, so photo 7 of two libraries is two photos; a link's items are its own. An alert alerts.tell did not queue (no sender yet, its queue full, the
     kind's budget spent) is asked again at the next thing taken. Answers at once and refuses nothing. The alerts told
     (queued), [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
     told = []
-    for key, alert, n in _taken.add(who, kind, thing) if taken else []:
+    distinct = (library.file_key,) + thing if library is not None and who[0] == PERSON else thing
+    for key, alert, n in _taken.add(who, kind, distinct) if taken else []:
         if alerts.tell(alert, n):
             told.append((alert, n))
         else:

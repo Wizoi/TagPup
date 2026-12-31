@@ -19,7 +19,8 @@ import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
-from tagpup.services import alerts, usage  # noqa: E402
+from tagpup.core.library import Library  # noqa: E402
+from tagpup.services import accounts, alerts, usage  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as usage_store  # noqa: E402
 from tagpup.web import bytes_served, security  # noqa: E402
@@ -140,6 +141,27 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual([(clip_id, "wren", 1, 1) for clip_id in sorted(clips)], rows, "each clip once, opened")
         days = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT * FROM sent_days").fetchall())
         self.assertEqual([("2026-12-30", 0, 0, sent)], days, "the day's photos count a part from byte 0 alone")
+
+    def test_the_same_id_in_two_libraries_is_two_photos(self):
+        """Ids start again in each library file: a person granted two takes photo 1 and 2 of each, four photos."""
+        meadow = Library(self.home.library("meadow.db"))
+        conn = db.connect(meadow.path)
+        try:
+            ids = []
+            for n in range(2):
+                path = os.path.join(self.home.root, "meadow_%d.jpg" % n)
+                Image.new("RGB", (40, 20)).save(path)
+                ids.append(photo_rows.add_read(conn, path, {}))
+            conn.commit()
+        finally:
+            conn.close()
+        self.person("tern", {"library.db": accounts.VIEWER, "meadow.db": accounts.VIEWER})
+        client, _ = self.signed_in("tern")
+        for name in ("library", "meadow"):
+            for photo_id in ids:
+                photo = self.get(client, "/%s/api/photo-file" % name, query_string={"id": photo_id})
+                self.assertEqual(200, photo.status_code, photo.get_data()[:300])
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told, "two photos of each library: four")
 
     def test_the_admin_and_this_pc_are_not_counted(self):
         admin, _ = self.signed_in("warden")
