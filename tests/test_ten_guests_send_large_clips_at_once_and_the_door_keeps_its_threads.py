@@ -36,6 +36,7 @@ class TenGuestsSendAtOnce(RemoteDoor):
     guest = drops.AGuestDrops.guest
     begin = drops.AGuestDrops.begin
     chunk = drops.AGuestDrops.chunk
+    chunk_on = drops.AGuestDrops.chunk_on
     send = drops.AGuestDrops.send
 
     def setUp(self):
