@@ -7,15 +7,19 @@ Domains: development tooling (hooks, the stage workflow, agent definitions, tool
 CLAUDE.md) were done in d0a342b2a and are not units here.
 
 Decision for R1, R2, R4, R5, R7, R8, R9, R11, R13: DECISIONS 2026-12-30 (owner, 2026-12-30: "sure, all 3 of those are good"; "lets add these as well. and do all of them.")
+Decision for R2: owner, 2026-12-30, of the scopes after the Media owner's review: "Per-camera scenario test (Recommended)"
+Decision for R8: owner, 2026-12-30: "Nightly or by-hand run (Recommended)" (the release gate) and "12 (Recommended)" (MAX_JOBS)
+Decision for NR: owner, 2026-12-30, asked whether the last three nightly runs' reds join this stage: "Add to this stage (Recommended)"
 
 | Unit | Mechanism | The ONE place it lives | Its owner | New or existing |
 |---|---|---|---|---|
 | R1 (#6301) | a chain of second fixes is refused | `tools/add_findings.py`, the rule beside SINGLE_PLACE | tooling | existing: one more rule there |
-| R2 (#6302) | Convert and Make smaller keep the original when a field read on it is missing from the copy | `tagpup/services/convert.py`, the verify every Convert and Make smaller goes through (`clip_convert.verified`, given the read of the original); the fields are `tagpup.files.clip_fields`' readers | Media, beside Files | existing: widen the camera check to every field read |
+| R2 (#6302) | Convert and Make smaller keep the original when a camera field read on it is missing from the copy, held to each camera's box layout | the check: `clip_convert.verified`'s camera record (CK1), called by `convert.convert_clip`; the scenario: `tests/test_a_clip_converted.py` over tests/fixtures/clip_layouts.json's 12 classes | Media, beside Files | existing check; the scenario lifts two tests |
 | R4 (#6303) | a worker stops at its commit point and is relaunched fresh from its handoff; an orchestrator at 150k | `.claude/hooks/context-budget.mjs` (COMMIT_POINT, the stop), `.claude/workflows/tagpup-stage.js` (the relaunch), the worker's and orchestrator's definitions | tooling | existing: advice becomes a stop |
 | R5 (#6304) | the integration owner's charter under 25,000 bytes | `.claude/agents/tagpup-owner-integration.md`; its contract table moved to a doc it opens when a review needs it (`docs/domains/integration.md` unless the worker finds a better single home) | Integration | existing: a move |
 | R7 (#6305) | the main session's no-launch line 250k -> 200k | `plan-first.mjs` LAUNCH_LIMIT, `context-budget.mjs` LIMIT | tooling | existing: two constants |
-| R8 (#6306) | the whole suite at each stage end here; MAX_JOBS raised; GitHub per-push run dropped, nightly kept; a release after a green nightly | `tagpup-stage.js` stage end, `tools/run_tests.py` MAX_JOBS, `.github/workflows/tests.yml` triggers, `.github/workflows/release.yml` gate | tooling + Integration (release) | existing |
+| R8 (#6306) | the whole suite at each stage end here; MAX_JOBS raised; GitHub per-push run dropped, nightly kept; a release after a green whole-suite run of main's tip, the nightly or one started by hand (each stage end starts one and does not wait); MAX_JOBS 12 | `tagpup-stage.js` stage end, `tools/run_tests.py` MAX_JOBS, `.github/workflows/tests.yml` triggers, `.github/workflows/release.yml` gate | tooling + Integration (release) | existing |
+| NR | the reds of the nightly runs of 2026-12-28, -29 and -30 fixed, so the release gate starts from green | each red's own test or code, found from its log | the red file's owner | existing |
 | R9 (#6307) | a merge adding test files net carries `Tests added:` or `Lifted:` | `.claude/hooks/merge-budget.mjs` (run by `.githooks/commit-msg`) | tooling | existing: one more rule there |
 | R11 (#6308) | every agent type named, with its wrong/data yield | `tools/retro_metrics.py` | tooling | existing |
 | R13 (#6309) | the guards that scan the tree's text are always affected | `tools/affected_tests.py`, the guards named in one list | tooling | existing |
@@ -24,8 +28,9 @@ Steady state: every unit is a rule in the one place that already owns it, and no
 
 Order (file overlap is a dependency): R4 after R7 (context-budget.mjs) and R8 (tagpup-stage.js,
 tagpup-orchestrator.md, tagpup-worker.md). R7 changes only the two hooks and their tests; R4 writes the 200k and
-150k lines in the orchestrator's definition. Every other unit runs at once. R8 is briefed after the owner's answers on
-its release gate and MAX_JOBS, which its brief quotes word for word.
+150k lines in the orchestrator's definition. Every other unit runs at once. R2 is re-scoped by the owner's answer: a per-camera scenario test over
+the camera check that CK1 (5010d4256) put in the one verify. Widening the verify to every field read would refuse every
+clip, since ffmpeg rewrites the header dates on purpose.
 
 Taking effect: a hook edited in place acts in the main checkout at its merge. A new hook entry in
 `.claude/settings.json` acts only in a session started after it. R4's stop may reach a worker of this stage that the
