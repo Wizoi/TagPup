@@ -24,7 +24,7 @@ const A = args
 const REPO = A.repo
 const TIMES = 'Run `date +%T` when you start and when you finish; give them as started and ended.'
 
-const STATUS = { type: 'string', enum: ['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_CONTEXT', 'BLOCKED'] }
+const STATUS = { type: 'string', enum: ['DONE', 'DONE_WITH_CONCERNS', 'NEEDS_CONTEXT', 'BLOCKED', 'HANDED_OFF'] }
 const TIMED = { started: { type: 'string' }, ended: { type: 'string' } }
 const BUILD = {
   type: 'object',
@@ -67,6 +67,34 @@ const END = {
 
 const serious = rows => rows.filter(r => r.severity !== 'low')
 const rowsText = rows => rows.map(r => r.row).join('\n')
+
+// A worker past its commit point is stopped by .claude/hooks/context-budget.mjs and ends HANDED_OFF, its handoff the
+// message of its branch's last commit (#6303). It is relaunched fresh in the same worktree and branch, at most
+// RELAUNCHES times; a run that hands off after them ends the unit BLOCKED. Its work in progress never merges as it is:
+// review and fix follow only a run that ends otherwise.
+const RELAUNCHES = 2
+const carryOn = u => `
+
+Carry on from the handoff: you are a fresh worker on unit ${u.id}'s task above, and its worktree ${u.worktree} and branch
+${u.branch} hold an earlier worker's commits. Read the handoff first, \`git -C ${u.worktree} log --format=%B origin/main..HEAD\`
+(the newest commit whose message begins \`Handoff:\`), then the brief ${u.brief}; start from the handoff's next step. A
+commit it calls failing is work in progress to finish, never a result. Your base_sha is the commit the branch began from,
+\`git -C ${u.worktree} merge-base origin/main HEAD\`.`
+
+async function untilNotHandedOff(u, prompt, opts) {
+  let r = await agent(prompt, opts)
+  if (!r) return r
+  const first = r
+  const runs = [[r.started, r.ended, r.status]]
+  while (r.status === 'HANDED_OFF' && runs.length <= RELAUNCHES) {
+    r = await agent(prompt + carryOn(u), { ...opts, label: `${opts.label}:relaunch${runs.length}` })
+    if (!r) return r
+    runs.push([r.started, r.ended, r.status])
+  }
+  return { ...r, base_sha: first.base_sha || r.base_sha, started: first.started, runs }
+}
+const handedOff = (what, r) => `BLOCKED: the ${what} handed off at its commit point ${r.runs.length} times (relaunched ` +
+  `${RELAUNCHES}); the last handoff is its branch's newest commit message`
 
 function buildPrompt(u) {
   return `Build unit ${u.id} of ${A.stage}. Your brief is ${u.brief}: read it and do what it says.
@@ -145,7 +173,8 @@ const results = await pipeline(order,
   safe(async (u) => {
     const deps = await Promise.all((u.dependsOn || []).map(d => merged[d]))
     if (deps.some(m => !m || !m.merged)) return { u, state: 'blocked: a unit it depends on did not merge' }
-    const b = await agent(buildPrompt(u), { label: `build:${u.id}`, phase: 'Units', schema: BUILD, agentType: u.agentType })
+    const b = await untilNotHandedOff(u, buildPrompt(u), { label: `build:${u.id}`, phase: 'Units', schema: BUILD, agentType: u.agentType })
+    if (b && b.status === 'HANDED_OFF') return { u, b, state: handedOff('build', b) }
     if (!b || b.status === 'NEEDS_CONTEXT' || b.status === 'BLOCKED') return { u, b, state: b ? b.status : 'build died' }
     return { u, b }
   }),
@@ -164,7 +193,8 @@ const results = await pipeline(order,
     const { u, b, rows } = s
     if (!rows.length) return { ...s, head: b.head_sha }
     const fixType = serious(rows).length ? u.agentType : 'tagpup-worker-small'
-    const f = await agent(fixPrompt(u, rows, fixType), { label: `fix:${u.id}`, phase: 'Units', schema: FIX, agentType: fixType })
+    const f = await untilNotHandedOff(u, fixPrompt(u, rows, fixType), { label: `fix:${u.id}`, phase: 'Units', schema: FIX, agentType: fixType })
+    if (f && f.status === 'HANDED_OFF') return { ...s, f, state: handedOff('fix', f) }
     if (!f || f.status === 'BLOCKED' || f.status === 'NEEDS_CONTEXT') return { ...s, f, state: f ? f.status : 'fix died' }
     if (!serious(rows).length) return { ...s, f, head: f.head_sha }      // lows only: no quick review (owner, 2026-12-19)
     let q = await agent(quickPrompt(u, b.head_sha, f.head_sha), {
@@ -173,9 +203,10 @@ const results = await pipeline(order,
     let head = f.head_sha
     if (q && serious(q.rows).length) {
       // A third repair does worse than a fresh start: a new worker on a stronger model, briefed from the plan and rows.
-      const r = await agent(fixPrompt(u, q.rows, 'tagpup-worker') +
+      const r = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker') +
         `\nYou are a fresh worker: read the plan ${A.plan} Unit ${u.id}, the brief ${u.brief} and the rows; the earlier fix did not hold.`,
         { label: `restart:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker', model: 'fable' })
+      if (r && r.status === 'HANDED_OFF') return { ...s, f, q, r, state: handedOff('fresh fix worker', r) }
       if (!r || r.status !== 'DONE') return { ...s, f, q, r, state: 'blocked: the quick review\'s finding survived a fresh worker' }
       const q2 = await agent(quickPrompt(u, head, r.head_sha), {
         label: `qr2:${u.id}`, phase: 'Units', schema: REVIEW, agentType: 'tagpup-quick-reviewer',
@@ -184,7 +215,7 @@ const results = await pipeline(order,
       head = r.head_sha
       q = q2
     } else if (q && q.rows.length) {
-      const l = await agent(fixPrompt(u, q.rows, 'tagpup-worker-small'), {
+      const l = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker-small'), {
         label: `lows:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker-small',
       })
       if (l && l.status === 'DONE') head = l.head_sha
@@ -227,6 +258,7 @@ return {
     findings: s.rows ? `${serious(s.rows).length} data/wrong, ${s.rows.length - serious(s.rows).length} low` : null,
     reviews: s.reviews ? s.reviews.map(r => r && [r.started, r.ended]) : null,
     fix: s.f && [s.f.started, s.f.ended], qr: s.q && [s.q.started, s.q.ended],
+    handoffs: [s.b, s.f, s.r].filter(x => x && x.runs && x.runs.length > 1).map(x => x.runs),
     merge: s.m && [s.m.started, s.m.ended, s.m.sha],
     notes: [s.b && s.b.notes, s.f && s.f.notes, s.m && s.m.notes].filter(Boolean).join(' | '),
   } : { id: order[i].id, state: 'died' }),
