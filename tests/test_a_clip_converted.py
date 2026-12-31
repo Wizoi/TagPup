@@ -39,6 +39,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clip_layouts  # noqa: E402
 import corpus  # noqa: E402
 import page_fixtures  # noqa: E402
 import photo_rows  # noqa: E402
@@ -1523,11 +1524,11 @@ def _chunks_moved(track, by):
     return track[:at + 4] + struct.pack(">%dI" % count, *(entry + by for entry in entries)) + track[at + 4 + 4 * count:]
 
 
-def reshaped(path, order, udta):
+def reshaped(path, order, udta, video_meta=b""):
     """The clip at `path` (ffmpeg's: its moov last, or first) with its moov's children laid in `order` -- "vide" and
     "soun" its tracks, another type ffmpeg's child of it, bytes put in -- and its udta holding ffmpeg's children then
-    `udta` (bytes). A moov first ends with a free box, as a Canon's does, and its tracks' chunk offsets move by what it
-    grew."""
+    `udta` (bytes); its video track ends with `video_meta` (bytes: a track's meta, as an iPad's holds its lens). A moov
+    first ends with a free box, as a Canon's does, and its tracks' chunk offsets move by what it grew."""
     with open(path, "rb") as handle:
         whole = handle.read()
         layout = containers.read(handle)
@@ -1536,6 +1537,7 @@ def reshaped(path, order, udta):
     for child in moov.children:
         kids.setdefault(child.type, []).append(whole[child.offset:child.end])
     tracks = {b"soun" in raw[:400] and "soun" or "vide": raw for raw in kids["trak"]}
+    tracks["vide"] = boxes.box("trak", tracks["vide"][8:] + video_meta)
     first = moov.offset < layout.of_type("mdat")[0].offset
 
     def laid(by):
@@ -1557,6 +1559,38 @@ def reshaped(path, order, udta):
     with open(path, "wb") as handle:
         handle.write(whole)
     return path
+
+
+def captured_moov(capture):
+    """What `reshaped` lays of a class's capture (tests/clip_layouts.py): (its moov's children in its order -- "mvhd",
+    "vide" and "soun" for its picture's and its sound's tracks, "udta", each other captured box's bytes --, its udta's
+    captured children, the captured meta of its video track). Not laid, as clip_carry carries none of them: an item list's
+    meta (the corpus clip's own holds its title), an Xtra (its Windows Tags are carried as tags: AClipHoldingWindowsTags),
+    free space, a track's boxes but its meta, a track of neither picture nor sound (frame data), and the boxes outside
+    its moov (its XMP is carried as a packet: AClipHoldingXmpOfOtherPrograms)."""
+    order, udta, video_meta, where, handler = [], b"", b"", [], None
+    for box in capture["boxes"]:
+        where[box["depth"]:] = [box["type"]]
+        raw = None if box["spans"] is None else clip_layouts.captured(box)
+        if where[0] != "moov" or len(where) == 1:
+            continue
+        if where[1] == "trak":
+            if where[2:] == ["mdia", "hdlr"]:
+                handler = raw[16:20]   # an MP4 hdlr and a QuickTime one (after its "mhlr") alike
+                if handler in (b"vide", b"soun"):
+                    order.append(handler.decode("ascii"))
+            elif where[2:] == ["meta"] and handler == b"vide":
+                video_meta += raw
+        elif len(where) == 2 and box["type"] != "udta":
+            if box["type"] == "mvhd":
+                order.append("mvhd")
+            elif raw is not None:
+                order.append(raw)
+        elif len(where) == 2:
+            order.append("udta")
+        elif len(where) == 3 and raw is not None and box["type"] not in ("meta", containers.XTRA):
+            udta += raw
+    return order, udta, video_meta
 
 
 class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
@@ -1590,17 +1624,12 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         then its Apple keys after udta."""
         lens = _keys(("com.apple.quicktime.camera.identifier", "Back"),
                      ("com.apple.quicktime.camera.lens_model", FICTIONAL_LENS))
-        path = self.made(name, "libx264", 0)
-        with open(path, "rb") as handle:
-            layout = containers.read(handle)
-            whole = handle.seek(0) or handle.read()
-        video = next(child for child in layout.moov.children if child.type == "trak")
-        track = boxes.box("trak", whole[video.payload:video.end] + lens)
         udta = b"".join(_udta_text(kind, text) for kind, text in (("\xa9mak", "Wrenfield"), ("\xa9swr", "17.2"),
                         ("\xa9day", "2019-05-04T10:00:00-0700"), ("\xa9mod", "Wrenfield Tab 9")))
         keys = _keys(("com.apple.quicktime.make", "Wrenfield"), ("com.apple.quicktime.creationdate", "2019-05-04T10:00:00-0700"),
                      ("com.apple.quicktime.software", "17.2"), ("com.apple.quicktime.model", "Wrenfield Tab 9"))
-        return reshaped(path, ["mvhd", "soun", track, "udta", keys], udta + boxes.box("free", bytes(125)))
+        return reshaped(self.made(name, "libx264", 0), ["mvhd", "soun", "vide", "udta", keys],
+                        udta + boxes.box("free", bytes(125)), video_meta=lens)
 
     def canon(self, name, cnth=65552):
         """The Canon's shape: moov first, udta[CNCV, CNDM, CNTH of `cnth` bytes] first in moov, its keys holding a free
@@ -1699,39 +1728,83 @@ class ACameraClipConvertedKeepsItsCamera(AnOldClipInTheLibrary):
         self.assertIn(clip_convert.NOT_CARRIED % "the share did not answer", result.message())
         self.assertEqual(before, self.read_bytes(source), "the original as it was")
 
-    def test_a_copy_that_does_not_hold_the_originals_camera_is_refused_and_the_original_kept(self):
-        source = self.pixel("trail.mp4")
-        before = self.read_bytes(source)
-        with mock.patch.object(clip_carry, "_UDTA_LEFT", clip_carry._UDTA_LEFT | {"\xa9xyz"}):
-            result = self.convert(source, reason=convert.SMALLER)
-        self.assertEqual(0, result.changed)
-        self.assertIn(clip_convert.NOT_ITS_CAMERA % "Composite:GPSLatitude, Composite:GPSLongitude", result.message())
-        self.assertEqual(before, self.read_bytes(source), "the original as it was")
-        self.assertEqual([], self.leftovers())
+    #: The camera fields of each clip of the scenario as TagPup reads them (clip_fields.CAMERA_READ) -- a class of
+    #: tests/fixtures/clip_layouts.json by its name, or the iPad's shape, the one holding a lens in its video track's meta
+    #: --, and those its udta's items answer: what its copy loses when it carries none of its boxes, or none of its udta's.
+    #: A class holding no camera field loses none.
+    GPS = ("Composite:GPSLatitude", "Composite:GPSLongitude")
+    EXIF = ("EXIF:Make", "EXIF:Model", "EXIF:DateTimeOriginal", "EXIF:CreateDate")
+    CAMERAS = {
+        "mp4, Adobe (c)TIM, moov first": ((), ()),
+        "mp4, Android keys, moov first": (GPS, GPS),
+        "mp4, Android keys, moov last": (("QuickTime:AndroidMake", "QuickTime:AndroidModel") + GPS, GPS),
+        "mp4, CNTH in moov/uuid, moov first": (("QuickTime:Make", "QuickTime:Model") + EXIF,
+                                               ("QuickTime:Make", "QuickTime:Model")),
+        "mp4, no camera box, moov first": ((), ()),
+        "mp4, no camera box, moov last": ((), ()),
+        "qt, Apple keys, moov last": (("QuickTime:Make", "QuickTime:Model", "QuickTime:CreationDate"), ("QuickTime:Model",)),
+        "qt, CNTH, moov first": (("QuickTime:Make", "QuickTime:Model") + EXIF, EXIF),
+        "qt, MVTG, moov first": (EXIF, EXIF),
+        "qt, no camera box, moov first": ((), ()),
+        "qt, no camera box, moov last": ((), ()),
+        "qt, other keys, moov last": ((), ()),
+        "an iPad's lens": (("QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel", "QuickTime:CreationDate"), ()),
+    }
 
-    def test_each_shape_converted_as_before_the_carry_is_refused_as_losing_its_camera(self):
-        """The check alone sees the loss (#5708): each shape converted with the carry off -- ffmpeg's arguments of before,
-        +faststart and no box carried -- is refused NOT_ITS_CAMERA naming what the copy lost, the original kept, no temp
-        left."""
+    def of_class(self, number, name, capture):
+        """The clip of the class `name` of the libraries' clips, the `number`th: the corpus's, a .mov of a QuickTime
+        class and an .mp4 of the others, its moov first or last as the class's is, its captured boxes laid in its moov
+        (captured_moov)."""
+        clip = self.made("class %02d%s" % (number, ".mov" if name.startswith("qt") else ".mp4"), "libx264", 0,
+                         first=name.endswith("moov first"))
+        order, udta, video_meta = captured_moov(capture)
+        return reshaped(clip, order, udta, video_meta=video_meta)
+
+    def test_a_clip_of_each_camera_made_smaller_is_kept_while_its_copy_lacks_a_camera_field_and_replaced_once_it_holds_each(self):
+        """The owner makes clips smaller, one of each of the 12 classes of the libraries' clips (tests/clip_layouts.py)
+        and the iPad's lens: a copy that lost what a box of its original held -- ffmpeg's copy alone, the carry off
+        (#5708), or the carry leaving its udta's items out -- keeps its original as it was, said with the fields it
+        lost (clip_convert.verified), no temp left; the same clip, nothing lost, is replaced, and TagPup and ExifTool
+        read its copy's camera as its original's. A class holding no camera field has nothing to lose: replaced."""
         real = clip_convert.convert
 
         def uncarried(*args, carry=None, **kwargs):
             return real(*args, **kwargs)
-        shapes = (("trail.mp4", self.pixel, ["QuickTime:AndroidMake", "QuickTime:AndroidModel", "Composite:GPSLatitude",
-                                             "Composite:GPSLongitude"]),
-                  ("lagoon.mov", self.ipad, ["QuickTime:Make", "QuickTime:Model", "QuickTime:LensModel",
-                                             "QuickTime:CreationDate"]),
-                  ("eos-quay.mov", self.canon, ["QuickTime:Make", "QuickTime:Model"] + list(clip_fields.CAMERA_EXIF)))
-        for name, made, lost in shapes:
+        made = [(name, lambda number=number, name=name, capture=capture: self.of_class(number, name, capture))
+                for number, (name, capture) in enumerate(sorted(clip_layouts.classes().items()))]
+        made.append(("an iPad's lens", lambda: self.ipad("lens.mov")))
+        self.assertEqual(sorted(self.CAMERAS), sorted(name for name, _ in made), "every class of the libraries' clips")
+        for name, make in made:
+            held, in_udta = self.CAMERAS[name]
             with self.subTest(name):
-                source = made(name)
-                before = self.read_bytes(source)
-                with mock.patch.object(clip_convert, "convert", uncarried):
-                    result = self.convert(source, reason=convert.SMALLER)
-                self.assertEqual(0, result.changed)
-                self.assertIn(clip_convert.NOT_ITS_CAMERA % ", ".join(lost), result.message())
-                self.assertEqual(before, self.read_bytes(source), "the original as it was")
-                self.assertEqual([], self.leftovers())
+                source = make()
+                photo_id = self.index(source)[0]
+                record, before = self.camera_of(source), self.read_bytes(source)
+                self.assertEqual(sorted(held), sorted(field for field, values in record.items() if values), "its camera")
+                with open(source, "rb") as handle:
+                    udta = {child.type for box in containers.read(handle).moov.children if box.type == "udta"
+                            for child in box.children}
+                theirs = exiftool_read([source], clip_fields.CAMERA_READ)[paths.key(source)]
+                for lost, losing in ((held, mock.patch.object(clip_convert, "convert", uncarried)),
+                                     (in_udta, mock.patch.object(clip_carry, "_UDTA_LEFT", clip_carry._UDTA_LEFT | udta))):
+                    if not lost:
+                        continue
+                    with losing:
+                        result = self.convert(source, reason=convert.SMALLER)
+                    self.assertEqual(0, result.changed, result.message())
+                    self.assertIn(clip_convert.NOT_ITS_CAMERA % ", ".join(field for field in clip_fields.CAMERA_READ
+                                                                          if field in lost), result.message())
+                    self.assertEqual(before, self.read_bytes(source), "the original as it was")
+                    self.assertEqual([], self.leftovers())
+                result = self.convert(source, reason=convert.SMALLER)
+                self.assertEqual(1, result.changed, result.message())
+                target = self.assert_converted(source, photo_id, TITLE)
+                self.assertEqual(record, self.camera_of(target), "TagPup reads its original's camera from its copy")
+                copied = exiftool_read([target], clip_fields.CAMERA_READ)[paths.key(target)]
+                self.assertEqual({field: fields.field_values(theirs.get(fields.read_key(field)))
+                                  for field in clip_fields.CAMERA_READ},
+                                 {field: fields.field_values(copied.get(fields.read_key(field)))
+                                  for field in clip_fields.CAMERA_READ}, "ExifTool reads its original's camera from it too")
 
     def test_a_conversion_reads_its_copys_camera_with_its_own_fields(self):
         """One Fields an operation: the copy's camera is read back, in its check, by the Fields the conversion was given."""
