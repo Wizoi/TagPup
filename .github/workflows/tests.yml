@@ -1,6 +1,6 @@
 # The suite on GitHub's Windows machines (owner, 2026-12-11): every tier each night on the trunk, and a run by hand. No
-# push starts one (owner, 2026-12-30): a stage ends with the whole suite on the owner's PC, on its merged trunk. No release
-# waits on a run here (owner, 2026-12-31): the stage end starts release.yml itself. The run's name says its tier
+# push starts one (owner, 2026-12-30): a stage ends with its owners' picked tests on the owner's PC, on its merged trunk, a feature
+# with the whole suite. No release waits on a run here (owner, 2026-12-31): a feature's last stage end starts release.yml. The run's name says its tier
 # (run-name), and the commit the run tests is its own github.sha (the checkout names no ref).
 #
 # Nothing here reaches a real library: the checkout has no data/ (it is not in git), tools/run_tests.py gives each

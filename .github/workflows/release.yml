@@ -1,4 +1,4 @@
-# A release of main's tip, started by hand once the whole suite is green on the owner's PC: each stage end starts one
+# A release of main's tip, started by hand once the whole suite is green on the owner's PC: a feature's last stage end starts one
 # (`gh workflow run release.yml --ref main -f commit=<sha>`) after its whole run there (docs/plans/server-install-and-updates.md, U2;
 # owner, 2026-12-31: no GitHub run of the suite gates a release, it takes too long). A PRERELEASE on this repository,
 # its zip, release.json and SHA256SUMS made by scripts/build_release.py from the commit the run was started on. Nothing
@@ -8,7 +8,7 @@
 #
 # Only a run of main: one started on another branch makes no release. The commit is checked out by the run's own
 # github.sha, main's tip when the run was started, and refused unless main holds it and it is the run's `commit`, the
-# commit the stage end's whole run was green on (`-f commit=<sha>`): a merge pushed during that run is not released. Every value of the run reaches a
+# commit that stage end's whole run was green on (`-f commit=<sha>`): a merge pushed during that run is not released. Every value of the run reaches a
 # step through env:, never written into a script.
 #
 # Two runs close together: one release group, never cancelled part-way, so the newer waits for the older; a pending
