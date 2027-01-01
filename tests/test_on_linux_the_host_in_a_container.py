@@ -97,12 +97,14 @@ class TheHostInAContainer(unittest.TestCase):
                                                                                            "ext4"),))))
 
     def test_a_volume_on_a_network_or_a_fuse_filesystem_is_refused_for_the_write_ahead_log(self):
-        for kind in ("nfs4", "cifs", "fuse.sshfs", "fuse"):
+        # A kind no list names is refused too: an NTFS or exFAT disk's FUSE driver, a Docker Desktop or VM folder.
+        for kind in ("nfs4", "cifs", "fuse.sshfs", "fuse", "9p", "fuseblk", "virtiofs", "ceph", "vboxsf"):
             with self.subTest(kind):
                 why = account.posix_refusal(started(owners=(account.Folder("/data", TAGPUP, 0o755, kind),)))
-                self.assertIn("/data is on a %s filesystem, a network's or a program's, where SQLite's write-ahead log "
-                              "is not safe: its volume is a named volume on the server's own disk" % kind, why)
-        for kind in ("ext4", "zfs", "overlay", "btrfs"):
+                self.assertIn("/data is on a %s filesystem, not a disk of the server's own (" % kind, why)
+                self.assertIn("where SQLite's write-ahead log is not known to be safe: its volume is a named volume on "
+                              "the server's own disk", why)
+        for kind in ("ext4", "xfs", "zfs", "overlay", "btrfs"):
             self.assertIsNone(account.posix_refusal(started(owners=(account.Folder("/data", TAGPUP, 0o755, kind),))))
 
     def test_the_filesystem_is_the_mount_tables_and_one_not_read_refuses(self):

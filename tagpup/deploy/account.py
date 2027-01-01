@@ -11,8 +11,9 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   group 0; no new privileges to gain (PR_GET_NO_NEW_PRIVS 1); no capability, effective or in the bounding set (CapEff
   and CapBnd 0), and a seccomp filter (Seccomp 2), both read from /proc/self/status; the installed folder and the home
   owned by its effective uid, writable by neither its group nor others (either could replace TagPup's code, or a
-  library), and on a filesystem of the server's own disk, never a network's or a program's (FUSE: SQLite's
-  write-ahead log is not safe there; tagpup.core.mounts, the mount table's one reader, says which kind each is), and so
+  library), and on a filesystem of the server's own disk (tagpup.core.mounts.LOCAL_KINDS, an allow-list), never a
+  network's or a program's (FUSE: SQLite's write-ahead log is not safe there; tagpup.core.mounts, the mount table's one
+  reader, says which kind each is), and so
   is each mount under either (a second volume at <home>/data, where the libraries are, is judged as the home); and
   a network namespace of its own, never the server's (`network_mode: host`: every program of the server would reach
   the local door, which asks no sign-in), told by the interfaces only a server's own namespace holds (HOST_INTERFACES).
@@ -231,9 +232,10 @@ def posix_refusal(facts):
                                                                                            folder.path))
         if folder.kind is None:
             reasons.append(_unread("the filesystem %s is on (%s)" % (folder.path, mounts.MOUNT_TABLE)))
-        elif mounts.remote(folder.kind):
-            reasons.append("%s is on a %s filesystem, a network's or a program's, where SQLite's write-ahead log is not "
-                           "safe: its volume is a named volume on the server's own disk" % (folder.path, folder.kind))
+        elif folder.kind not in mounts.LOCAL_KINDS:
+            reasons.append("%s is on a %s filesystem, not a disk of the server's own (%s), where SQLite's write-ahead "
+                           "log is not known to be safe: its volume is a named volume on the server's own disk"
+                           % (folder.path, folder.kind, ", ".join(sorted(mounts.LOCAL_KINDS))))
     if not facts.owners:   # a caller that judged no folder has not looked
         reasons.append(_unread("the owners of the installed folder and the home"))
     if facts.interfaces is None:

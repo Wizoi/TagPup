@@ -26,6 +26,11 @@ Mount = collections.namedtuple("Mount", "point kind device source")
 #: The kinds of filesystem that are a network's or a program's (FUSE), not a disk of this machine's: a look at one is not
 #: bounded as a share's is on Windows (remote).
 REMOTE_KINDS = frozenset({"nfs", "nfs4", "cifs", "smb3", "9p", "fuse"})
+#: The kinds of filesystem that are a disk of this machine's, where SQLite's write-ahead log and its locks are safe: the
+#: one list a home or an installed folder, and each mount under either, is allowed on (tagpup.deploy.account), any
+#: other kind refused, named anywhere or not (fuseblk, virtiofs, ceph, vboxsf, drvfs). An allow-list, as REMOTE_KINDS is
+#: not: it bounds a look, where a kind not named is looked at unbounded, no worse than a disk.
+LOCAL_KINDS = frozenset({"ext2", "ext3", "ext4", "xfs", "btrfs", "zfs", "f2fs", "bcachefs", "overlay", "tmpfs"})
 
 _ESCAPED = re.compile(r"\\([0-7]{3})")
 
