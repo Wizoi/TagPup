@@ -3,7 +3,8 @@ it made (Integration, I91; docs/plans/linux-install.md, "The setup code").
 
 What the Flask tests cannot see: the page opened at the address the start printed asks for the code, a login, a name and
 a password, and asks nothing of the door but its own files while nobody has an account (the providers and the passkey,
-which would be 503, are not asked); a wrong code is told in the server's sentence and the form stays; the right one
+which would be 503, are not asked), each answered; the notes for signing in are not shown, and the footer's pages open;
+a wrong code is told in the server's sentence and the form stays; the right one
 shows the sign-in form with the login filled in, and signing in goes on to the site. At a desk's width and a phone's.
 Chromium (Playwright) loads the page, every request answered by the private door through Flask's test client: no port,
 no thread. Each in a home of its own; fictional names and example.org only.
@@ -28,7 +29,7 @@ class TheSetupPageInABrowser(AContainersFirstStart):
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
             self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
         self.client = self.private.test_client()
-        self.asked = []
+        self.asked, self.answered = [], []
 
     def answer(self, route):
         where = urlsplit(route.request.url)
@@ -43,6 +44,7 @@ class TheSetupPageInABrowser(AContainersFirstStart):
         reply = self.client.open(asked, method=request.method, base_url=PRIVATE_URL, headers=headers,
                                  data=request.post_data_buffer)
         kept = {name: value for name, value in reply.headers.items() if name.lower() != "content-length"}
+        self.answered.append((request.method, where.path, reply.status_code))
         route.fulfill(status=reply.status_code, headers=kept, body=reply.get_data())
 
     def page(self, viewport):
@@ -63,7 +65,13 @@ class TheSetupPageInABrowser(AContainersFirstStart):
         code = self.start()
         page = self.page(viewport)
         self.assertFalse(page.locator("#signin").is_visible(), "the sign-in form waits for the admin")
+        self.assertFalse(page.get_by_text("Forgot your password?").is_visible(), "nobody was invited yet")
+        self.assertFalse(page.get_by_text("Having trouble with a passkey?").is_visible(), "the admin is made by password")
         self.shot(page, "setup-%d.png" % viewport["width"])
+        footer = page.eval_on_selector_all(".door-footer a", "links => links.map(link => link.href)")
+        self.assertEqual(4, len(footer))
+        opened = page.evaluate("links => Promise.all(links.map(async link => (await fetch(link)).status))", footer)
+        self.assertEqual([200] * 4, opened, "About, Privacy, Terms and Help open while the admin is made")
         page.fill("#setup-code", "not-the-code")
         page.fill("#setup-login", login)
         page.fill("#setup-name", "Ada Warden")
@@ -76,6 +84,7 @@ class TheSetupPageInABrowser(AContainersFirstStart):
         setting_up = [path for _method, path in self.asked]
         self.assertNotIn("/api/signin/providers", setting_up, "nothing but the page's files while nobody has one")
         self.assertNotIn("/api/signin/passkey/options", setting_up)
+        self.assertEqual([], [asked for asked in self.answered if asked[2] >= 500], "every file the page asked answered")
         page.click("#setup-form button[type=submit]")
         page.locator("#signin-form").wait_for(timeout=SETTLED_MS)
         self.assertFalse(page.locator("#setup").is_visible())

@@ -118,12 +118,16 @@ def _each(need, rules, method="GET"):
 _PAGE_FILES = ("/ /index.html /style.css /<name>.js /mobile.html /mobile.css /manifest.webmanifest "
                "/mobile-icon-192.png /mobile-icon-512.png /mobile-icon-maskable-512.png")
 
+#: The sign-in page and the pages its footer links, and the files the sign-in pages load: their code, style, the shared
+#: code, style, fonts and icons. Read by NEEDS and by SETTING_UP, so a container's first start loads what every start does.
+_SIGNIN_PAGES = "/signin /about /privacy /terms /help"
+_SIGNIN_FILES = ("/signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css /common/fonts/<name>.woff2 "
+                 "/common/icons/<name>.ico /common/icons/<name>.png /common/icons/<name>.svg")
+
 #: What each route needs at the remote door, by (rule, method). Anything else is refused there.
 NEEDS = {
     # The sign-in and welcome pages, their code, and the shared code, style, fonts and icons they load.
-    **_each(PUBLIC, "/signin /welcome /add-phone /about /privacy /terms /help /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
-                    "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
-                    "/common/icons/<name>.svg"),
+    **_each(PUBLIC, " ".join((_SIGNIN_PAGES, "/welcome /add-phone", _SIGNIN_FILES))),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),
     # The first admin claimed by the setup code, in a container only: security.guard refuses it at every other remote
     # door (security.setup_claim), and the route answers 404 once anyone has an account.
@@ -408,12 +412,10 @@ def open_accounts():
 
 
 #: What the remote door answers in a container while nobody in its home has an account (Door._remote): the claim of the
-#: first admin by the setup code and the sign-in page it is made on, with the files that page loads. Everything else is
-#: 503 until the admin is made (docs/plans/linux-install.md, "The setup code").
-SETTING_UP = frozenset({("/api/accounts/first-admin", "POST"),
-                        *_each(PUBLIC, "/signin /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
-                                       "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
-                                       "/common/icons/<name>.svg")})
+#: first admin by the setup code and the sign-in page it is made on, the pages its footer links, and the files they load
+#: (_SIGNIN_PAGES, _SIGNIN_FILES, as NEEDS has them). Everything else is 503 until the admin is made
+#: (docs/plans/linux-install.md, "The setup code").
+SETTING_UP = frozenset({("/api/accounts/first-admin", "POST"), *_each(PUBLIC, _SIGNIN_PAGES + " " + _SIGNIN_FILES)})
 
 
 def door_addresses():

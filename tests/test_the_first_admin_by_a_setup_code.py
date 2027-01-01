@@ -99,7 +99,8 @@ class TheOwnerClaimsTheFirstAdmin(AContainersFirstStart):
         self.assertIn(PRIVATE_URL + "/signin#setup", line, "where to paste it: the private address, never the public")
         self.assertIn(durations.said(accounts.SETUP_CODE_LIFETIME), line)
         client = self.private.test_client()
-        for page in ("/signin", "/signin/signin.js", "/signin/signin.css", "/common/api.js", "/common/door.css"):
+        for page in ("/signin", "/signin/signin.js", "/signin/signin.css", "/common/api.js", "/common/door.css",
+                     "/help", "/about", "/privacy", "/terms"):   # the pages the sign-in page's footer links
             with self.subTest(page=page):
                 self.assertEqual(200, client.get(page, base_url=PRIVATE_URL).status_code)
         replies = []
