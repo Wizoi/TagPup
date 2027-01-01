@@ -9,7 +9,10 @@ row; the Folders tab lists none of them, the watcher takes a file appearing in o
 files' bytes is served. The outer library's kept folders are its own top's alone: the inner one's is never counted or
 expired by it. A root at or under a kept folder is refused with a sentence, and so is a folder in one wherever a folder
 is asked (an Add, an index, a scan, the Folders tab's children, a sync of it, a root set in the Roots dialog): the
-first cut refused only a root saved in the settings, and an Add of a kept day folder indexed every deleted photo. (The doctor's count of a row an older
+first cut refused only a root saved in the settings, and an Add of a kept day folder indexed every deleted photo. The
+second asked at each of those entries and missed a gathering's folder, whose import would have filed the guests' photos
+in the bin, removed for good with the day folder: a folder in the bin is now never the library's in the one place every
+row's folder is judged (store.folders.holds), so no entry makes a row there. (The doctor's count of a row an older
 TagPup made in one: tests/test_doctor.py.)
 
 Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
@@ -27,13 +30,15 @@ import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.core.result import NotFound  # noqa: E402
+from tagpup.core.result import NotFound, Refused  # noqa: E402
 from tagpup.files import field_values, images, recycle_bin, shares  # noqa: E402
+from tagpup.services import gather_import, gatherings, libraries  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import thumbnails  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import sync as sync_service  # noqa: E402
+from tagpup.store import photos as store_photos  # noqa: E402
 
 APPLIANCE = ("@eaDir", "#recycle", ".zfs")
 LOCAL = "http://localhost:8090"
@@ -112,7 +117,8 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
             photo_actions.video_at(clip)
         # By a row's id: a row an older TagPup made of the kept file (the doctor's check names it) is never drawn, nor
         # sent in an album's download.
-        photo_id = self.outer.photo(None, None, taken="2024:02:01 10:00:00", at=kept_photo[0])
+        with mock.patch.object(paths, "in_bin", lambda path: False):   # an older TagPup knew no bin: it made the row
+            photo_id = self.outer.photo(None, None, taken="2024:02:01 10:00:00", at=kept_photo[0])
         with self.assertRaises(NotFound) as refused:
             thumbnails.serve(self.outer.library, photo_id, lambda: None)
         self.assertEqual(paths.IN_THE_BIN, str(refused.exception))
@@ -144,6 +150,35 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         placed, _placed = roots_service.placeable("restored", day, None)
         self.assertIn("is in TagPup's bin", placed.message(), "never a root, set in the Roots dialog")
         self.assertEqual(rows, self.outer.rows("SELECT COUNT(*) FROM photos"), "no row made")
+
+    def test_a_gathering_pointed_at_a_kept_folder_is_refused_and_no_row_is_made_in_one_by_any_way_in(self):
+        # The owner's slip through a gathering (its page opened with a kept day folder, or Choose the folder), in a
+        # library whose root was added with its subfolders: the guests' photos were imported into the bin, and went
+        # for good with its day folder.
+        self.assertEqual(1, libraries.record_added(self.outer.library, [self.root]))
+        day = os.path.join(self.kept[0], os.listdir(self.kept[0])[0])
+        folder = os.path.join(day, "2026 Harbour")
+        self.assertTrue(libraries.holds(self.outer.library, os.path.join(self.root, "2027 Regatta")), "added, so held")
+        for asked in (folder, day, self.kept[0]):
+            self.assertFalse(libraries.holds(self.outer.library, asked), "a folder in the bin is never the library's")
+            with self.assertRaises(Refused) as refused:
+                gatherings._folder_row(self.outer.library, asked)
+            self.assertEqual(gatherings.NOT_HELD, str(refused.exception))
+            self.assertEqual(gather_import.NOT_HELD, gather_import._refusal(self.outer.library, asked, None).refused)
+        # A gathering named with a new folder: none is planned in the bin, and none takes the bin's own name.
+        self.assertEqual(photo_actions.NOT_THE_LIBRARYS,
+                         photo_actions.folder_to_make(self.outer.library, day, "2027 Regatta").refused)
+        year = os.path.join(self.root, "2027")
+        os.makedirs(year)
+        named = photo_actions.make_folder(self.outer.library, year, paths.DELETED_FOLDER.upper())
+        self.assertIn("is in TagPup's bin", named.refused or "")
+        self.assertEqual([], os.listdir(year), "none made: the next delete there would find a folder not TagPup's")
+        # The one place every row's folder is judged: whatever asks next, no row is made in a kept folder.
+        rows = self.outer.rows("SELECT COUNT(*) FROM photos")
+        with self.assertRaises(store_photos.NotHeld):
+            store_photos.ensure_row(self.outer.conn, os.path.join(folder, "IMG_0001.jpg"))
+        self.outer.conn.rollback()
+        self.assertEqual(rows, self.outer.rows("SELECT COUNT(*) FROM photos"))
 
     def test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder(self):
         found, away = recycle_bin.deleted_folders([self.root])

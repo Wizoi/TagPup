@@ -151,7 +151,8 @@ def folder_to_make(library, parent, name):
     """make_folder's rules of the folder `name` in `parent` (a path) for `library`, asked of the names and the library
     alone: nothing looked at on the disk, nothing made. A Result with details `folder` (as stored), the folder
     make_folder would make; refused for a name Windows would change (renaming.safe_file_name: its characters, a trailing
-    dot or space, a device's name) or none, a parent under which the library holds nothing (store.folders.holds_within)
+    dot or space, a device's name) or none, a folder that would be in the TagPup bin or the bin's own name
+    (shares.bin_refusal), a parent under which the library holds nothing (store.folders.holds_within)
     or one it ignores, or one holding photos or clips directly (a gallery: store.folders.of_one). What a gathering named with a new folder is checked by (gatherings.create) before its first Save
     makes it."""
     result = Result(attempted=1)
@@ -167,6 +168,7 @@ def folder_to_make(library, parent, name):
         result.refuse(PARENT_GONE % parent if isinstance(parent, str) and parent else NOT_THE_LIBRARYS)
         return result
     parent = paths.stored(parent)
+    in_bin = shares.bin_refusal(paths.stored(os.path.join(parent, name)))
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         within = store_folders.holds_within(conn, parent)
@@ -177,6 +179,8 @@ def folder_to_make(library, parent, name):
     if not within:
         result.refuse(NOT_THE_LIBRARYS)
         return result
+    if in_bin is not None:   # named as the bin's folder is: the next delete there would find a folder not TagPup's
+        return in_bin
     if gallery:   # a gallery inside a gallery breaks the library's layout (DECISIONS 2026-12-19)
         result.refuse(PARENT_IS_A_GALLERY % parent)
         return result
