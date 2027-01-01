@@ -57,7 +57,7 @@ import time
 import uuid
 from typing import NamedTuple
 
-from tagpup.core import paths
+from tagpup.core import mounts, paths
 from tagpup.files import images, lock_owners, names, shares
 
 #: GetDriveType's answers.
@@ -779,9 +779,6 @@ NOT_MOVED_WHY = "TagPup could not move it into its bin: %s"
 NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPup's user and open to no one else): "
             "nothing was deleted. Move it away by hand, and TagPup makes its own.")
 
-#: Linux's table of this process's mounts: the one source of the tops a kept folder is at (_mounts_under).
-MOUNT_TABLE = "/proc/self/mountinfo"
-
 _used_lock = threading.Lock()
 _used = {}   # {paths.key of a kept folder: its bytes, summed once a process (deleted_bytes) and counted on since}
 
@@ -817,23 +814,13 @@ def _own_folder(folder, device):
 
 
 def _mounts_under(root):
-    """The mount points under `root` (MOUNT_TABLE, its fifth field with its octal escapes): each the top of a filesystem
-    of its own, a child dataset or a bind mount. The table names where a folder really is, so a root reached through a
-    link is compared by where it leads (os.path.realpath), and each point is spelled under `root` as given, as a delete
-    spells its kept folder. [] where there is no such table (Windows)."""
-    try:
-        with open(MOUNT_TABLE, encoding="utf-8") as table:
-            lines = table.read().splitlines()
-    except OSError:
-        return []
-    real, found = os.path.realpath(root), set()
-    for line in lines:
-        parts = line.split(" ")
-        if len(parts) > 4:
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[4])
-            if paths.is_under(point, real):
-                found.add(paths.stored(os.path.join(root, os.path.relpath(point, real))))
-    return sorted(found)
+    """The mount points under `root` (tagpup.core.mounts.read, the one source of the tops a kept folder is at): each the
+    top of a filesystem of its own, a child dataset or a bind mount. The table names where a folder really is, so a root
+    reached through a link is compared by where it leads (os.path.realpath), and each point is spelled under `root` as
+    given, as a delete spells its kept folder. [] where there is no such table (Windows)."""
+    real = os.path.realpath(root)
+    return sorted({paths.stored(os.path.join(root, os.path.relpath(mount.point, real)))
+                   for mount in mounts.read() if paths.is_under(mount.point, real)})
 
 
 def _tops(root, others=()):

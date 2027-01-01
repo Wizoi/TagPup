@@ -42,7 +42,7 @@ import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import library as core_library  # noqa: E402
-from tagpup.core import paths  # noqa: E402
+from tagpup.core import mounts, paths  # noqa: E402
 from tagpup.core.result import NotFound, Refused  # noqa: E402
 from tagpup.files import field_values, images, names, recycle_bin, shares  # noqa: E402
 from tagpup.services import file_changes, gather_import, gatherings, libraries, storage  # noqa: E402
@@ -210,7 +210,7 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
             if paths.is_under(source, self.nested) != paths.is_under(target, self.nested):
                 raise names.MoveRefused(errno.EXDEV, "the rename would cross a filesystem", source)
             return moved(source, target)
-        for patcher in (mock.patch.object(recycle_bin, "MOUNT_TABLE", table),
+        for patcher in (mock.patch.object(mounts, "MOUNT_TABLE", table),
                         mock.patch.object(names, "move", across_the_mount)):
             patcher.start()
             self.addCleanup(patcher.stop)

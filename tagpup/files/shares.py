@@ -27,21 +27,18 @@ the share is awake -- its mark is cleared at once, whoever waits for it (`wait_b
 told (`on_back`) is told, on that thread. No thread of its own, no polling: a share that answered late (1.3 s for a 1.0 s
 moment, 2026-10-27 and 2026-10-28) is back when its answer comes, not when its away window runs out (#2101).
 
-It owns the mounts under a root too (`not_confirmed`, Linux): a mount that shows nothing of its own, or does not answer,
-is "not confirmed", never a folder emptied, and a root on a network or FUSE filesystem is refused, since on Linux nothing is a
-share whose looks are bounded.
+It owns the mounts under a root too (`mounts_under`, Linux): a mount that shows nothing of its own, does not answer, or
+was seen under a root before and is not mounted now, is "not confirmed", never a folder emptied.
 """
 import collections
 import errno
 import logging
 import os
 import posixpath
-import re
-import sys
 import threading
 import time
 
-from tagpup.core import dates, paths
+from tagpup.core import dates, mounts, paths
 from tagpup.core.result import SHARE_AWAY, Result, Unavailable
 from tagpup.files import lock_owners, recycle_bin
 
@@ -312,77 +309,28 @@ def make_folder(folder):
 
 
 # Mounts under a root (Linux). A root can span more than one filesystem: a NAS's child dataset for each year, or a second
-# bind mount of a container under the first. A mount is told by its line of the mount table -- its filesystem (the
-# device) and the folder of that filesystem it shows (its root) -- never by the device a stat gives, which a bind mount
-# of a folder of its parent's own disk shares with its parent. One that shows nothing of its own (its parent's device,
-# and the very folder its parent shows there: an unmounted dataset's mount point bound into a container on its own) or
-# that does not answer is not confirmed, and a row under it is never removed. A dataset that is not mounted and that no
-# line names (on a Linux host, or under a root bound into a container as one volume) is not seen here: the folder it is
-# mounted on is read as the root's own.
+# bind mount of a container under the first. A mount is told by its line of the mount table (tagpup.core.mounts) -- its
+# filesystem (the device) and the folder of that filesystem it shows (its source) -- never by the device a stat gives,
+# which a bind mount of a folder of its parent's own disk shares with its parent. One that shows nothing of its own (its
+# parent's device, and the very folder its parent shows there: an unmounted dataset's mount point bound into a container
+# on its own), that does not answer, or that a sync saw under the root before and no line names now (a dataset not
+# mounted on a Linux host, or under a root bound into a container as one volume) is not confirmed: no row under it is
+# removed, and the sync is not in step until it is.
 
-#: Where Linux lists the mounts this process sees (proc(5)): the one read of them (_mount_table).
-MOUNT_TABLE = "/proc/self/mountinfo"
-
-#: A line of the mount table: the folder it is mounted on, its filesystem's kind, the filesystem (its device, "major:minor")
-#: and the folder of that filesystem it shows there (its root: "/" for a whole filesystem, a folder of it for a bind).
-Mount = collections.namedtuple("Mount", "point kind device source")
-
-#: The kinds of filesystem that are a network's or a program's (FUSE), not a disk of this machine's. On Linux nothing is
-#: a share (share_of names a drive, or a server and share): a look at a network mount is not bounded as a share's is,
-#: and one that stops answering reads as a folder emptied. A root on one is refused (REMOTE_SENTENCE).
-REMOTE_KINDS = frozenset({"nfs", "nfs4", "cifs", "smb3", "9p", "fuse"})
-
-#: What a sync says of a root on a network or FUSE filesystem (REMOTE_KINDS), naming it and the kind.
-REMOTE_SENTENCE = ("%s is on a network filesystem (%s), which TagPup refuses as a root: a network mount that stops "
-                   "answering reads as a folder emptied, so no row under it is removed. Keep the photos on a disk of "
-                   "this machine's own, or run TagPup on the machine that holds them.")
 #: What a sync says of a mount point under a root that shows nothing of its own (_its_own).
 MOUNT_NOT_THERE_SENTENCE = ("%s is a mount point under a root, and nothing of its own is mounted on it (it shows the "
-                            "folder it is mounted on): no row under it is removed until its filesystem is mounted and a "
-                            "sync finds its files gone. If it is a folder of the root's own, bind the root alone.")
+                            "folder it is mounted on): no row under it is removed, and the library is not in step, "
+                            "until it is mounted. If it is a folder of the root's own, bind the root alone.")
 #: What a sync says of a mount point under a root that did not answer, or could not be read (mount_state "unanswered").
 MOUNT_UNANSWERED_SENTENCE = ("%s is a mount point under a root that did not answer, or could not be read: no row under "
-                             "it is removed until it answers and a sync finds its files gone.")
+                             "it is removed, and the library is not in step, until it answers.")
+#: What a sync says of a mount a sync saw under a root (on the UTC day given) that the mount table names no more.
+MOUNT_GONE_SENTENCE = ("%s was a mount under a root when a sync saw it on %s, and it is not mounted now: no row under it "
+                       "is removed, and the library is not in step, until it is mounted again.")
 
-_ESCAPED = re.compile(r"\\([0-7]{3})")
-
-
-def _unescaped(field):
-    """A folder as mountinfo spells it: a space, tab, newline or backslash in it written as an octal escape."""
-    return _ESCAPED.sub(lambda found: chr(int(found.group(1), 8)), field)
-
-
-def _mount_table():
-    """[Mount] of every mount this process sees, in the table's order (a later mount at one point is over the earlier);
-    () off Linux, where a root is a drive or a share and no mount table is read. Raises the OSError of a read that
-    fails: no mount is taken as confirmed, nor as absent, from a table not read."""
-    if not sys.platform.startswith("linux"):
-        return ()
-    with open(MOUNT_TABLE, encoding="utf-8", errors="surrogateescape") as table:
-        lines = table.read().splitlines()
-    mounts = []
-    for line in lines:
-        fields = line.split(" ")
-        # "36 35 98:0 /mnt1 /mnt/parent rw,noatime master:1 - ext3 /dev/root rw": the device third, the folder of it
-        # shown fourth, the point fifth, the kind after "-".
-        mounts.append(Mount(_unescaped(fields[4]), fields[fields.index("-", 6) + 1], fields[2], _unescaped(fields[3])))
-    return mounts
-
-
-def _remote(kind):
-    """Is a filesystem of `kind` a network's or a program's (REMOTE_KINDS, and every "fuse.<program>")?"""
-    return kind in REMOTE_KINDS or kind.startswith("fuse.")
-
-
-def _on(folder, table):
-    """The Mount of `table` (_mount_table) `folder` is on: the deepest at or above it, the later of two at one point;
-    None when the table names none (off Linux)."""
-    on = None
-    for mount in table:
-        if (paths.same(mount.point, folder) or paths.is_under(folder, mount.point)) and (
-                on is None or len(paths.key(mount.point)) >= len(paths.key(on.point))):
-            on = mount
-    return on
+#: What mounts_under finds under a root: the mount points it confirmed, and [(point, the sentence saying why)] of those
+#: it did not.
+Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed")
 
 
 def _its_own(mount, table):
@@ -391,7 +339,7 @@ def _its_own(mount, table):
     nothing but it (the mount point of a dataset not mounted, bound into a container on its own). A bind of another
     folder of the same disk shows its own; so does a filesystem of its own (another device). Its parent folder is on a
     mount of the table always (Linux lists "/")."""
-    parent = _on(os.path.dirname(mount.point), table)
+    parent = mounts.on(os.path.dirname(mount.point), table)
     if parent.device != mount.device:
         return True
     below = os.path.relpath(mount.point, parent.point).replace(os.sep, "/")
@@ -413,28 +361,31 @@ def mount_state(mount, seconds=None):
     return found if state == "ok" else "unanswered"
 
 
-def not_confirmed(folder, seconds=None):
-    """[(place, sentence)] of what under `folder` (a root's first place, there) is not confirmed: `folder` itself when it
-    is on a network or FUSE filesystem (REMOTE_SENTENCE), else each mount the table names under it, the shallowest
-    first, that is such a filesystem, that shows nothing of its own (_its_own) or that did not answer (mount_state,
-    each within `seconds`). A row under any of them is not removed (tagpup.services.sync._removable). One read of the
-    mount table; [] off Linux."""
+def mounts_under(folder, seen=None, seconds=None):
+    """Mounts of what is mounted under `folder` (a root's first place, there), the shallowest first: each mount the
+    table names under it is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
+    `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
+    remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
+    A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
+    mounts.read, which raises the OSError of a read that fails); none on Windows, where nothing is mounted under a
+    folder."""
     folder = paths.stored(folder)
-    table = _mount_table()
-    on = _on(folder, table)
-    if on is not None and _remote(on.kind):
-        return [(folder, REMOTE_SENTENCE % (folder, on.kind))]
-    under = {paths.key(mount.point): mount for mount in table if paths.is_under(mount.point, folder)}
-    kept = []
-    for mount in sorted(under.values(), key=lambda mount: len(paths.key(mount.point))):
+    table = mounts.read()
+    named = {paths.key(mount.point): mount for mount in table if paths.is_under(mount.point, folder)}
+    confirmed, not_confirmed = [], []
+    for mount in sorted(named.values(), key=lambda mount: len(paths.key(mount.point))):
         point = paths.stored(mount.point)
-        if _remote(mount.kind):
-            kept.append((point, REMOTE_SENTENCE % (point, mount.kind)))
-        elif not _its_own(mount, table):
-            kept.append((point, MOUNT_NOT_THERE_SENTENCE % point))
+        if not _its_own(mount, table):
+            not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":
-            kept.append((point, MOUNT_UNANSWERED_SENTENCE % point))
-    return kept
+            not_confirmed.append((point, MOUNT_UNANSWERED_SENTENCE % point))
+        else:
+            confirmed.append(point)
+    for point, day in sorted((seen or {}).items(), key=lambda item: len(paths.key(item[0]))):
+        if paths.is_under(point, folder) and paths.key(point) not in named:
+            point = paths.stored(point)
+            not_confirmed.append((point, MOUNT_GONE_SENTENCE % (point, day)))
+    return Mounts(confirmed, not_confirmed)
 
 
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or

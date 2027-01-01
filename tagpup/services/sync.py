@@ -382,15 +382,12 @@ def _unseen(by_key, on_disk, not_looked_at):
     return missing, unseen
 
 
-def _removable(conn, candidates, by_key, on_disk, walked, not_there=None):
+def _removable(conn, candidates, by_key, on_disk, walked):
     """The `candidates` [(photo_id, path)] -- missing rows a whole sync that looked at every folder did not find -- whose
     root is confirmed there: the first place of the root a row is under (a library with no roots: the topmost folder
     walked above it) is a folder (shares.folder_state), and the walk found a file of that root's rows. An unplugged
     drive, a root gone, or a root repointed at an empty or wrong folder confirms nothing. A row under none of the
-    library's roots is not removed (1 row of photo_index, an .mp4 stored on the C drive outside every root, of 304 C drive rows under no root, counted 2026-11-30).
-    Nor is a row under what of its root is not confirmed (shares.not_confirmed, Linux): a mount under the root that
-    shows nothing of its own or did not answer, a root on a network filesystem. Each that held a row back is put in `not_there`,
-    {key: (place, the sentence saying why)}, for the sync to say."""
+    library's roots is not removed (1 row of photo_index, an .mp4 stored on the C drive outside every root, of 304 C drive rows under no root, counted 2026-11-30)."""
     if not candidates:
         return []
     roots = store_roots.roots_for(conn)
@@ -423,14 +420,7 @@ def _removable(conn, candidates, by_key, on_disk, walked, not_there=None):
     removable = []
     for place_key, (place, rows) in sorted(wanted.items()):
         if place_key not in unseen and shares.folder_state(place, FOLDER_WAIT) == "there":
-            kept = shares.not_confirmed(place, FOLDER_WAIT)
-            for photo_id, path in rows:
-                under = next(((where, why) for where, why in kept
-                              if paths.same(path, where) or paths.is_under(path, where)), None)
-                if under is None:
-                    removable.append((photo_id, path))
-                elif not_there is not None:
-                    not_there[paths.key(under[0])] = under
+            removable.extend(rows)
     return sorted(removable)
 
 
@@ -636,13 +626,11 @@ def look(library, folder, fields, roots=(), ignored=()):
         # Removed: a missing row the walk looked for and did not find, its root confirmed there -- only in a sync of
         # the whole library that looked at every folder (a file moved out of one folder is looked for in the others),
         # and only when a second walk, made only then, finds it gone too (_gone_again: a file moved mid-walk).
-        to_remove, not_there = [], {}
+        to_remove = []
         if folder is None and not not_looked_at:
             held_rows = {paths.key(path) for path in ambiguous_rows}
             to_remove = _removable(conn, [(photo_id, path) for photo_id, path in missing
-                                          if paths.key(path) not in held_rows], by_key, on_disk, walked, not_there)
-            for _place, why in sorted(not_there.values()):
-                logger.warning(why)
+                                          if paths.key(path) not in held_rows], by_key, on_disk, walked)
             if to_remove:
                 to_remove = _gone_again(conn, to_remove, roots, library_folders, fields)
         removing = {photo_id: (0, 0) for photo_id, _path in to_remove}
@@ -705,7 +693,6 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "to_remove": len(removing), "to_remove_faces": sum(faces for faces, _named in removing.values()),
                 "to_remove_named": sum(named for _faces, named in removing.values()),
                 "folders_gone": sum(1 for _f, _n, gone in by_folder if gone), "roots_gone": len(roots_gone),
-                "mounts_not_there": len(not_there),
                 "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at)},
         ids={"changed": sorted(changed.values()), "read_empty": sorted(read_empty.values()),
              "to_write": sorted(reread[p] for p in to_write), "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
@@ -719,8 +706,7 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "ambiguous": {"rows": ambiguous_rows, "files": sorted(new[key][0] for key in ambiguous_files),
                               "held_back_folders": sorted(held_back, key=paths.key)},
                 "missing_folders": [{"folder": f, "rows": n, "gone": gone} for f, n, gone in by_folder],
-                "roots_gone": roots_gone, "not_looked_at": sorted(not_looked_at, key=paths.key),
-                "mounts_not_there": [{"folder": where, "why": why} for where, why in sorted(not_there.values())]},
+                "roots_gone": roots_gone, "not_looked_at": sorted(not_looked_at, key=paths.key)},
         work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing})
 
 
@@ -825,8 +811,8 @@ def in_step(counts, result=None):
     """Is the library in step with its folders by what a sync found (`counts`) and, once
     applied, did (`result`)? Nothing new, nothing changed, moved or to remove left unwritten, nothing
     unreadable, no picture to check, no folder it could not look at. A missing file whose root sync could not confirm
-    there (an unplugged drive, or a mount under the root that shows nothing of its own or does not answer), or found by
-    a sync of one folder, does not count: it is reported, and removed by the next whole sync that confirms it. A sync refused found nothing to say so."""
+    there (an unplugged drive), or found by a sync of one folder, does not count: it is reported, and removed by the next
+    whole sync that confirms it. A sync refused found nothing to say so."""
     if not counts:
         return False
     if (counts.get("new") or counts.get("unreadable") or counts.get("to_check") or counts.get("moved_changed")
@@ -905,7 +891,7 @@ def _what_it_looks_at(folder):
 
 #: What a sync's closing line counts, when it found any: what it found to do, and what it could not look at or read.
 SAID_FOUND = ("new", "changed", "moved", "missing", "to_remove", "unreadable", "to_check", "ambiguous_rows",
-              "folders_not_looked_at", "mounts_not_there")
+              "folders_not_looked_at")
 
 
 def _said(folder, apply, result, began, error=None):

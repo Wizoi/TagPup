@@ -44,7 +44,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
-from tagpup.core import paths  # noqa: E402
+from tagpup.core import mounts, paths  # noqa: E402
 from tagpup.files import field_values, names, recycle_bin, shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import file_changes, job_runs  # noqa: E402
@@ -358,7 +358,7 @@ class APhotoDeletedOffWindows(unittest.TestCase):
                 spelled = os.path.realpath(point).replace(os.sep, "/").replace(" ", chr(92) + "040")
                 out.write("%d 22 0:%d / %s rw,relatime shared:%d - zfs tank/photos%d rw\n" % (40 + n, 40 + n, spelled,
                                                                                            2 + n, n))
-        patcher = mock.patch.object(recycle_bin, "MOUNT_TABLE", table)
+        patcher = mock.patch.object(mounts, "MOUNT_TABLE", table)
         patcher.start()
         self.addCleanup(patcher.stop)
 

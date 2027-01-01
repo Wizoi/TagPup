@@ -1,0 +1,65 @@
+"""The mount table: the mounts this process sees, read from Linux's own table of them, the one reader of it.
+
+A root can span more than one filesystem on a Linux server (a NAS's child dataset for each year, or a second bind mount
+of a container under the first). What is mounted where, and which folder of which filesystem each mount shows, is read
+here alone: by tagpup.files.shares, which confirms each mount under a root before a sync removes a row under it, and by
+tagpup.files.recycle_bin, whose kept folder is at the top of each filesystem a root spans.
+
+Windows has no such table: MOUNT_TABLE is not there, and `read` answers no mount.
+"""
+import collections
+import re
+
+from tagpup.core import paths
+
+#: Where Linux lists the mounts this process sees (proc(5), mountinfo).
+MOUNT_TABLE = "/proc/self/mountinfo"
+
+#: A line of the mount table: the folder it is mounted on, its filesystem's kind, the filesystem (its device, "major:minor")
+#: and the folder of that filesystem it shows there (its root: "/" for a whole filesystem, a folder of it for a bind).
+Mount = collections.namedtuple("Mount", "point kind device source")
+
+#: The kinds of filesystem that are a network's or a program's (FUSE), not a disk of this machine's: a look at one is not
+#: bounded as a share's is on Windows (remote).
+REMOTE_KINDS = frozenset({"nfs", "nfs4", "cifs", "smb3", "9p", "fuse"})
+
+_ESCAPED = re.compile(r"\\([0-7]{3})")
+
+
+def _unescaped(field):
+    """A folder as mountinfo spells it: a space, tab, newline or backslash in it written as an octal escape."""
+    return _ESCAPED.sub(lambda found: chr(int(found.group(1), 8)), field)
+
+
+def read():
+    """[Mount] of every mount this process sees, in the table's order (a later mount at one point is over the earlier);
+    [] where there is no table (Windows). Raises the OSError of a read that fails otherwise: no mount is taken as there,
+    nor as absent, from a table not read."""
+    try:
+        with open(MOUNT_TABLE, encoding="utf-8", errors="surrogateescape") as table:
+            lines = table.read().splitlines()
+    except FileNotFoundError:
+        return []
+    mounts = []
+    for line in lines:
+        fields = line.split(" ")
+        # "36 35 98:0 /mnt1 /mnt/parent rw,noatime master:1 - ext3 /dev/root rw": the device third, the folder of it
+        # shown fourth, the point fifth, the kind after "-".
+        mounts.append(Mount(_unescaped(fields[4]), fields[fields.index("-", 6) + 1], fields[2], _unescaped(fields[3])))
+    return mounts
+
+
+def remote(kind):
+    """Is a filesystem of `kind` a network's or a program's (REMOTE_KINDS, and every "fuse.<program>")?"""
+    return kind in REMOTE_KINDS or kind.startswith("fuse.")
+
+
+def on(folder, table):
+    """The Mount of `table` (read) `folder` is on: the deepest at or above it, the later of two at one point; None when
+    the table names none (Windows)."""
+    found = None
+    for mount in table:
+        if (paths.same(mount.point, folder) or paths.is_under(folder, mount.point)) and (
+                found is None or len(paths.key(mount.point)) >= len(paths.key(found.point))):
+            found = mount
+    return found
