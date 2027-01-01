@@ -22,7 +22,7 @@ A child outlives this process unless it is told not to: start(end_with_this=True
 (a conversion's ffmpeg), end_with_this_process(pid) on Windows for one another library started (ExifTool). A child
 started with own_group leads a group of its own (a session off Windows), and kill_tree ends such a leader with its
 group; any other with the processes under it, never its group, which is its parent's. tools/run_tests.py gives
-end_with_this_process its own id, so that every process a test run starts, and theirs, ends with the run (job_members:
+end_with_this_process its own id, so that on Windows every process a test run starts, and theirs, ends with the run (job_members:
 the ones still running); and starts each test file into a Job of its own, so that what that file started can be told
 from another's and ended, its parent gone or not.
 
@@ -227,9 +227,11 @@ def unnamed(text, params=()):
     return text
 
 
-#: Off Windows: how long kill_tree gives a process to end on SIGTERM before it sends SIGKILL. Nothing TagPup starts
-#: handles SIGTERM (Python and ffmpeg end on it at once), so one still there after it is stuck -- in a read of a share
-#: that stopped answering -- or ignores it.
+#: Off Windows: how long kill_tree gives a group (a server's, an install's) to end on SIGTERM before it sends SIGKILL.
+#: Python ends on it at once and an ffmpeg in the group finishes its output first, so one still there after it is stuck
+#: -- in a read of a share that stopped answering -- or ignores it. A process that leads no group is sent SIGKILL at
+#: once, as taskkill /F ends it on Windows: an ffmpeg stopped (Cancel, a stall, a deadline) would finish its output on
+#: SIGTERM, a whole second pass with +faststart, into a temp nothing keeps.
 TERM_WAIT = 5
 
 
@@ -238,10 +240,10 @@ def kill_tree(pid, timeout=30, tree=None):
     the one thing that reaches a server's indexer. Elsewhere a process that leads its group (started with own_group: a
     server, an install) is ended with its group (killpg: the indexer and the ffmpeg it started are in it; a child it
     started to outlive it, own_group, leads another); any other (an ffmpeg, a tool) with the processes under it, read
-    from /proc, and never its group, which is its parent's: the server's. Each is sent SIGTERM, then SIGKILL if it has
-    not ended in TERM_WAIT seconds (`timeout` when shorter). A /proc that cannot be read is never "nothing runs": the
-    group is waited for the whole TERM_WAIT, and a process that leads none is ended alone and OSError raised, its
-    children unknown.
+    from /proc, and never its group, which is its parent's: the server's. A group is sent SIGTERM, then SIGKILL if it
+    has not ended in TERM_WAIT seconds (`timeout` when shorter); any other SIGKILL at once, and is waited for as long. A
+    /proc that cannot be read is never "nothing runs": the group is waited for the whole TERM_WAIT, and a process that
+    leads none is ended alone and OSError raised, its children unknown.
     `tree`: the ids of its tree as the caller read them (tagpup.core.resources.tree_of), each
     started after its parent: exactly those are ended. taskkill /T walks the parents' ids, and
     a process whose parent ended keeps that id, which Windows soon gives to another process."""
@@ -255,9 +257,10 @@ def kill_tree(pid, timeout=30, tree=None):
 
 
 def _end_on_posix(pid, wait, tree):
-    """kill_tree off Windows: SIGTERM to the group `pid` leads, or to `pid` and the processes under it (exactly `tree`
-    when given); SIGKILL to what is left after `wait` seconds. Each process is signalled only while it is the one that
-    was read (its start unchanged): an ended process's id may be another's by then."""
+    """kill_tree off Windows: SIGTERM to the group `pid` leads, and SIGKILL to what is left of it after `wait` seconds;
+    or SIGKILL to `pid` and the processes under it (exactly `tree` when given), each waited for `wait` seconds. Each
+    process is signalled only while it is the one that was read (its start unchanged): an ended process's id may be
+    another's by then."""
     import signal
     import time
 
@@ -274,11 +277,11 @@ def _end_on_posix(pid, wait, tree):
         ids = [pid] + (under or [])
     aimed = {one: (table[one][3] if one in table else None) if table is not None else started(one) for one in ids}
     aimed = {one: at for one, at in aimed.items() if at is not None}
-    _signal(group, aimed, signal.SIGTERM)
+    _signal(group, aimed, signal.SIGTERM if group is not None else signal.SIGKILL)
     deadline = time.monotonic() + wait
-    while _left(group, aimed) and time.monotonic() < deadline:
+    while under is not None and _left(group, aimed) and time.monotonic() < deadline:
         time.sleep(0.05)
-    if _left(group, aimed):
+    if group is not None and _left(group, aimed):
         _signal(group, aimed, signal.SIGKILL)
     if under is None:
         raise OSError("the processes under process %d could not be read from /proc: it alone was ended" % pid)

@@ -111,6 +111,22 @@ class AConvertWhileTheOwnerUpdates(unittest.TestCase):
         self.assertIsNone(indexer.poll(), "the server's other child runs on")
         self.assertFalse(gone(its_child), "and its child")
 
+    def test_an_ffmpeg_stopped_is_never_let_finish_its_output(self):
+        # ffmpeg handles SIGTERM by finishing its output (the trailer, a second pass with +faststart) into a temp that is
+        # removed after: a stopped one is ended at once, as taskkill /F ends it on Windows. This one says so if asked.
+        finisher = "\n".join([
+            "import signal, time",
+            "signal.signal(signal.SIGTERM, lambda *_: print('finishing its output', flush=True))",
+            "print('converting', flush=True)",
+            "time.sleep(120)",
+        ])
+        ffmpeg = processes.start([sys.executable, "-c", finisher], stdout=subprocess.PIPE)
+        self.addCleanup(self.end, ffmpeg)
+        self.assertEqual(b"converting", ffmpeg.stdout.readline().strip())
+        processes.kill_tree(ffmpeg.pid)
+        self.assertEqual(-signal.SIGKILL, ffmpeg.wait(timeout=30))
+        self.assertEqual(b"", ffmpeg.stdout.read(), "it was never told to finish")
+
     def test_a_server_killed_outright_takes_its_conversions_ffmpeg_with_it(self):
         server, (ffmpeg,) = self.parent(1, end_with_this=True)
         os.kill(server.pid, signal.SIGKILL)
