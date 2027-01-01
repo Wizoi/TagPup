@@ -123,9 +123,10 @@ junction the service's account put there. It refuses a `<tools>` under a folder 
 account owns or may delete, empty or change the rights of, sets `<tools>` administrators-only on every run (owner
 Administrators, a protected root, everything beneath reset by `icacls /T`; never asked file by file; one it did not
 make is made again when empty and refused when not, since `icacls /T` follows a junction and setting rights takes out
-no file another account put there), and downloads gh 2.102.0, ffmpeg 9.0.2 (gyan.dev's full build, NVENC included;
-`-Ffmpeg <zip>` names that zip downloaded already) and uv on every run, each refused unless its zip's SHA-256 is the
-publisher's pinned in the script, gh and ffmpeg unpacked into a `<tools>\gh`, `<tools>\ffmpeg` made anew: nothing is
+no file another account put there), and downloads gh 2.102.0, ffmpeg (the BtbN month-end gpl build `locks/ffmpeg.json`
+pins, NVENC included, from the release of `-Repo` mirroring it; `-Ffmpeg <zip>` names that zip downloaded already) and
+uv on every run, each refused unless its zip's SHA-256 is the publisher's pinned in the script, gh and ffmpeg unpacked
+into a `<tools>\gh`, `<tools>\ffmpeg` made anew: nothing is
 taken from where a program was found. It asks gh whether it is signed in (`<tools>\gh\gh.exe auth login` signs it in)
 and keeps Python 3.11.9 in `<tools>`; the service's XML names `<tools>` (`--tools`) and the host gives its server a PATH
 of those folders and System32 alone (I81). Never grant a right inside `<tools>`: if one was granted, remove the folder
