@@ -75,12 +75,14 @@ KINDS = {
                  "Somebody looked at %d photos and faces today, far more than they normally do. Admin, Sign-in and addresses says who."),
     MANY_DOWNLOADS: ("Somebody downloaded far more full-size photos today than they normally do. Admin, Sign-in and addresses says who.",
                      "Somebody downloaded %d full-size photos today, far more than they normally do. Admin, Sign-in and addresses says who."),
-    MANY_VIEWS_AGAIN: ("Somebody has now looked at far more photos and faces today, well past their first alert."
+    # The louder kinds stand alone: a first alert may never have come (one ZIP past both marks, a budget spent).
+    MANY_VIEWS_AGAIN: ("Somebody looked at many times more photos and faces today than they normally do."
                        " Admin, Sign-in and addresses says who.",
-                       "Somebody has now looked at %d photos and faces today, well past their first alert. Admin, Sign-in and addresses says who."),
-    MANY_DOWNLOADS_AGAIN: ("Somebody has now downloaded far more full-size photos today, well past their first alert."
+                       "Somebody looked at %d photos and faces today, many times more than they normally do."
+                       " Admin, Sign-in and addresses says who."),
+    MANY_DOWNLOADS_AGAIN: ("Somebody downloaded many times more full-size photos today than they normally do."
                            " Admin, Sign-in and addresses says who.",
-                           "Somebody has now downloaded %d full-size photos today, well past their first alert."
+                           "Somebody downloaded %d full-size photos today, many times more than they normally do."
                            " Admin, Sign-in and addresses says who."),
     MANY_CHANGES: ("A contributor made far more changes today than they normally do.",
                    "A contributor made %d changes today, far more than they normally do."),

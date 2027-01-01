@@ -167,8 +167,10 @@ class ADaysSecondMarkIsLouder(Home):
                          "ntfy's high (4); its max (5) breaks through do-not-disturb")
         self.assertEqual(["Somebody downloaded 501 full-size photos today, far more than they normally do. Admin, "
                           "Sign-in and addresses says who.",
-                          "Somebody has now downloaded 5001 full-size photos today, well past their first alert. "
+                          "Somebody downloaded 5001 full-size photos today, many times more than they normally do. "
                           "Admin, Sign-in and addresses says who."], said)
+        for kind in (alerts.MANY_VIEWS_AGAIN, alerts.MANY_DOWNLOADS_AGAIN):   # a first alert may never have come
+            self.assertNotIn("first", " ".join(alerts.KINDS[kind]), kind)
         for _ in range(alerts.PER_HOUR):
             alerts.tell(alerts.MANY_DOWNLOADS, 501)
         self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS_AGAIN, 5001), "the louder kind's budget is its own")
