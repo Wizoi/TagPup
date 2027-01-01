@@ -64,16 +64,6 @@ export function monthSaid(md) {
     return MONTHS[Number(String(md).split('-')[0]) - 1];
 }
 
-/** A file's size as a person reads it: "820 KB", "3.4 MB", "1.2 GB" (of 1,024); "" for a size not read. */
-export function fileSizeSaid(bytes) {
-    if (!Number.isFinite(bytes) || bytes < 0) return '';
-    const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
-    let at = 0;
-    let shown = bytes;
-    while (shown >= 1024 && at < units.length - 1) { shown /= 1024; at += 1; }
-    return `${at === 0 || shown >= 100 ? Math.round(shown) : shown.toFixed(1)} ${units[at]}`;
-}
-
 export function parseExifDateToLocalDate(rawStr) {
     const match = String(rawStr).trim().match(TAKEN_DIGITS);
     if (!match) return null;

@@ -17,7 +17,8 @@ import { api } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { state } from './state.js';
 import { answerOf, askAgain } from './common/poll.js';
-import { bytes, clock } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { clock } from './format.js';
 import { showTab } from './tabs.js';
 import { badge, outcomeKind } from './view.js';
 
@@ -94,7 +95,7 @@ const fileOf = name => state.logs.files.find(file => file.name === name) || null
 
 function logButton(file) {
     const chosen = file.name === state.logs.name;
-    const size = file.group === RUN ? bytes(file.bytes) : `${bytes(file.bytes)}, ${clock(file.modified)}`;
+    const size = file.group === RUN ? sizeSaid(file.bytes) : `${sizeSaid(file.bytes)}, ${clock(file.modified)}`;
     const button = buildElement('button', {
         className: chosen ? 'log-file chosen' : 'log-file', title: `${file.name}, last written ${clock(file.modified)}`,
         attrs: { type: 'button', 'aria-pressed': chosen ? 'true' : 'false' },
@@ -229,7 +230,7 @@ function renderLogHead() {
         // The size is the file's as the last read found it; the listing's last write is older once it has grown.
         const grown = file && state.logs.bytes !== null && state.logs.bytes !== file.bytes;
         about.textContent = file
-            ? `${where}${file.name}, ${bytes(grown ? state.logs.bytes : file.bytes)}, last written ${grown ? 'after ' : ''}${clock(file.modified)}`
+            ? `${where}${file.name}, ${sizeSaid(grown ? state.logs.bytes : file.bytes)}, last written ${grown ? 'after ' : ''}${clock(file.modified)}`
             : state.logs.name || '';
     }
 }

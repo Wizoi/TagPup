@@ -14,7 +14,7 @@ import { SOURCE_SAID } from './common/gather-decide.js';
 import { icon } from './common/icons.js';
 import { placeBeside } from './common/popup-place.js';
 import { state } from './state.js';
-import { fileSizeSaid } from './format.js';
+import { sizeSaid } from './common/sizes.js';
 
 /**
  * Each status a candidate of a gathering's view has, as the owner reads it: a duplicate of a library photo is listed under Set
@@ -58,7 +58,7 @@ export function sentSaid(photo) {
  */
 export function candidateSaid(photo, takenSaid) {
     const sent = sentSaid(photo);
-    const size = [photo.width && photo.height ? `${photo.width} x ${photo.height}` : '', fileSizeSaid(photo.size)].filter(Boolean).join(', ');
+    const size = [photo.width && photo.height ? `${photo.width} x ${photo.height}` : '', sizeSaid(photo.size)].filter(Boolean).join(', ');
     const near = photo.stack !== null && photo.stack !== undefined ? 'A near match of another photo gathered' : '';
     return [photo.name, sent, `Taken ${takenSaid || 'at an unknown time'}`, photo.out_of_window ? "Taken outside the gathering's dates" : '',
         size, DECISION_SAID[photo.status], near].filter(Boolean).join('\n');

@@ -33,7 +33,7 @@ import { openCandidate } from './gathering-decide.js';
 import { pictureCheckSaid, whereWritten } from './write-queue.js';
 import { photoDeleted, photosGone, photosWritten, recordsWritten } from './cache.js';
 import { markOf } from './face-mark.js';
-import { fileSizeSaid } from './format.js';
+import { sizeSaid } from './common/sizes.js';
 import { namesAPerson, normalizeTag } from './tags.js';
 import {
     deleteWaits, leavePhotoThen, onThisPage, queueWriteOf, redrawIfShowing, removalOut, removePhotoTags, saidOfSave, saveDetailEdits,
@@ -474,7 +474,7 @@ export function showPhoto(path) {
     // Render values. A photo whose file is gone has no picture to ask for; a video is played in the image's place (media.js).
     showMedia(photo, photo.missing ? '' : photoFileUrl(photo, 800));
     showPhotoPath(photo);
-    detailSize.textContent = fileSizeSaid(photo.size);
+    detailSize.textContent = sizeSaid(photo.size);
     showCamera(photo);
     showLocation(photo);
     showLastChange(photo);

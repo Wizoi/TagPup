@@ -13,9 +13,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { JSDOM } from 'jsdom';
-import { REPO_ROOT, pageScript, flush, testClock, advance } from './harness.mjs';
+import { REPO_ROOT, pageScript, loadApp, FakeServer, openFolder, click, flush, testClock, advance, closeAllApps }
+    from './harness.mjs';
 
 const SHARE = path.join(REPO_ROOT, 'web', 'share');
+const ACTIVITY = JSON.parse(fs.readFileSync(new URL('./fixtures/activity.json', import.meta.url), 'utf8')).morning;
 const PASSCODE = 'K7mPq2Rs9xTz';
 const NOT_TAKEN = 'Only photos (JPEG, PNG, TIFF) and videos (MOV, MP4) can be sent here; this file is neither.';
 const SENDING = '3 files are being sent from here already: wait for one to finish.';
@@ -349,4 +351,52 @@ test('a closed link opened says it ended and to ask for a new one, and nothing m
     assert.equal($('drop-ended-said').textContent, 'This link has ended: ask the person who shared it for a new one.');
     assert.equal($('drop-passcode').hidden, true);
     assert.deepEqual(server.asked, ['GET data']);
+});
+
+// One number, said by the four pages that say a size (#6562): the guest's drop, Status > Libraries (the activity page),
+// a photo's Size line in the library, and the admin's Looked at. 12,345,678 bytes is "11.8 MB" in units of 1,024.
+test('one number of bytes reads the same to the guest, in Libraries, on a photo\'s Size line and in Looked at', async (t) => {
+    const size = 12345678;
+    const drop = new DropServer();
+    drop.holdAt = ['IMG_2001.jpg', 0];   // the row is drawn at once: none of the file need arrive
+    const guest = await openedPage(t, drop);
+    await welcomed(guest);
+    const file = new guest.File(['x'], 'IMG_2001.jpg', { lastModified: 1 });
+    Object.defineProperty(file, 'size', { value: size });
+    const input = guest.document.getElementById('drop-input');
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    input.dispatchEvent(new guest.window.Event('change', { bubbles: true }));
+    await flush(guest, 4);
+
+    const libraries = { libraries: ACTIVITY.libraries.libraries.map(each => (each.name !== 'harbour' ? each
+        : { ...each, database: { bytes: size, wal_bytes: 0 } })) };
+    const activity = await loadApp('activity', { t, url: 'http://localhost:8090/activity/?every=5000#libraries',
+        server: new FakeServer().on('/api/activity/libraries', libraries).on('/api/activity/now', ACTIVITY.now)
+            .on('/api/activity/jobs', ACTIVITY.jobs) });
+
+    const photo = { path: 'D:\\Pictures\\Run\\a.jpg', filename: 'a.jpg', title: '', captions: '', date_taken: '2026:03:15 09:00:00',
+        people: [], keywords: [], suggestions: null, size };
+    const library = await loadApp('tagpup', { t, server: new FakeServer()
+        .on('/api/folder/scan', [photo]).on('/api/taxonomy/tree', []).on('/api/people', []).on('/api/tags', [])
+        .on('/api/photo-faces', { faces: [], total: 0, unmatched: 0 }).on('/api/folder/suggest-status', { status: 'idle' }) });
+    await openFolder(library, 'D:\\Pictures\\Run');
+    await advance(library.window, 60);
+    click(library.window, library.document.querySelector('.photo-item-file'));
+    await advance(library.window, 40);
+
+    const looked = await loadApp('workbench', { t, url: 'http://localhost:8090/hollow-farm/workbench/#admin/activity/looked',
+        server: new FakeServer().on('/api/databases', { databases: ['hollow-farm'] }).on('/api/activity/looked', {
+            days: 30, detail_days: 90, recording: true, people: [], folders: [], unread: [],
+            sent: { today: { full: 1, views: 0, bytes: size }, days: 30, last_days: { full: 1, views: 0, bytes: size } } }) });
+    await flush(activity.window, 8);
+    await advance(looked.window, 40);
+
+    const said = {
+        guest: guest.document.querySelector('.drop-file-size').textContent,
+        libraries: activity.document.querySelector('tr.library-row[data-library="harbour"]').querySelectorAll('td')[2].textContent,
+        photo: library.document.getElementById('detail-size').textContent,
+        looked: looked.document.querySelector('.usage-sent tbody tr').children[3].textContent,
+    };
+    assert.deepEqual(said, { guest: '11.8 MB', libraries: '11.8 MB', photo: '11.8 MB', looked: '11.8 MB' });
+    await closeAllApps();
 });

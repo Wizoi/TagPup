@@ -252,7 +252,7 @@ class TheStorageSectionInABrowser(unittest.TestCase):
             walking.release()
             self.client.get(STORAGE + "?again=1", base_url=LOCAL)   # that walk ends, and is kept
         page.wait_for_function("() => !document.getElementById('storage-status').textContent", timeout=SETTLED_MS)
-        self.assertIn("5.0 KB", self.cells(page, "logs")[1], "the walk that was under way is shown")
+        self.assertIn("4.9 KB", self.cells(page, "logs")[1], "the walk that was under way is shown")
         self.assertEqual([], self.errors)
 
     def test_a_look_cut_short_says_at_least_and_why(self):

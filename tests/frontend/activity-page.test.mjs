@@ -334,7 +334,7 @@ describe("the other sections", () => {
     assert.match(sync.textContent, /not in step/);
     assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
-    assert.match(document.getElementById("libraries-body").textContent, /, snapshots 3\.0 GB/);
+    assert.match(document.getElementById("libraries-body").textContent, /, snapshots 2\.8 GB/);
     assert.match(sync.querySelector('[data-part="snapshots"]').textContent, /1 h/);
   });
 
@@ -1116,8 +1116,8 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     const { document, window } = await open(t, server(), 5000, "libraries");
     await flush(window, 8);
     // Its file's size is two stats, which a file that is no database still answers.
-    assert.match(row(document, "pier").textContent, /^piernot read1\.2 MBnot read.*cannot be read$/);
-    assert.doesNotMatch(row(document, "pier").textContent.replace("1.2 MB", ""), /\d/);
+    assert.match(row(document, "pier").textContent, /^piernot read1\.1 MBnot read.*cannot be read$/);
+    assert.doesNotMatch(row(document, "pier").textContent.replace("1.1 MB", ""), /\d/);
     assert.match(row(document, "breakwater").textContent, /sync: share/);
     openRow(window, "pier");
     assert.match(opened(document, "pier").textContent, /Could not read this library: file is not a database/);
@@ -1132,11 +1132,11 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     const { document, window } = await open(t, fake, 5000, "libraries");
     await flush(window, 8);
     const total = () => document.querySelector("#libraries-body p.total").textContent;
-    // Five files of 1.2 MB; four libraries' photos of 17 bytes each read, pier's not.
-    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots not read yet");
+    // Five files of 1.1 MB; four libraries' photos of 17 bytes each read, pier's not.
+    assert.equal(total(), "Libraries 5.7 MB, their photos at least 68 bytes as indexed, snapshots not read yet");
     answer(SNAPSHOTS);
     await flush(window, 8);
-    assert.equal(total(), "Libraries 6.0 MB, their photos at least 68 bytes as indexed, snapshots 3.0 GB");
+    assert.equal(total(), "Libraries 5.7 MB, their photos at least 68 bytes as indexed, snapshots 2.8 GB");
   });
 
   test("the line below the rows when no library's photos could be read: not read, never 0", async (t) => {
@@ -1144,7 +1144,7 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
     const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", held]] }), 5000, "libraries");
     await flush(window, 8);
     assert.equal(document.querySelector("#libraries-body p.total").textContent,
-                 "Libraries 6.0 MB, their photos not read, snapshots 3.0 GB");
+                 "Libraries 5.7 MB, their photos not read, snapshots 2.8 GB");
   });
 
   test("an opened row says what of its file's size is its write-ahead log, which a checkpoint does not shrink", async (t) => {
@@ -1152,10 +1152,10 @@ describe("Now's doors and version, and the libraries' rows: asked when shown, ea
       : { ...each, database: { bytes: 4_160_000_000, wal_bytes: 12_000_000 } })) };
     const { document, window } = await open(t, server("morning", { first: [["/api/activity/libraries", libraries]] }), 5000, "libraries");
     await flush(window, 8);
-    assert.equal(row(document, "harbour").querySelectorAll("td")[2].textContent, "4.2 GB");
+    assert.equal(row(document, "harbour").querySelectorAll("td")[2].textContent, "3.9 GB");
     openRow(window, "harbour");
     assert.equal(opened(document, "harbour").querySelector('[data-part="database"] p').textContent,
-                 "4.2 GB, of it 12 MB in its write-ahead log");
+                 "3.9 GB, of it 11.4 MB in its write-ahead log");
     openRow(window, "jetty");
     assert.equal(opened(document, "jetty").querySelector('[data-part="database"]'), null, "an empty -wal: nothing said of it");
   });
@@ -1506,7 +1506,7 @@ describe("Logs", () => {
     assert.ok(shown(document, "log-view"));
     assert.equal(document.getElementById("log-title").textContent, "Web server");
     assert.equal(document.getElementById("log-state").textContent, "", "a program's own log said to be a run's");
-    assert.match(document.getElementById("log-about").textContent, /^tagpup_web\.log, 20 KB, last written after \d{4}-/);
+    assert.match(document.getElementById("log-about").textContent, /^tagpup_web\.log, 20\.0 KB, last written after \d{4}-/);
     assert.equal(document.activeElement, document.getElementById("log-back"), "the focus left on a hidden button");
     const read = reads(fake).at(-1);
     assert.ok(read.startsWith("/api/activity/logs/tagpup_web.log?"), read);
@@ -1567,7 +1567,7 @@ describe("Logs", () => {
     await flush(window, 8);
     followOn(window);
     click(window, listed(document, "tagpup_web.log"));
-    await settled(() => /5\.0 MB/.test(document.getElementById("log-about").textContent), "the head to show the grown size");
+    await settled(() => /4\.8 MB/.test(document.getElementById("log-about").textContent), "the head to show the grown size");
     assert.doesNotMatch(document.getElementById("log-about").textContent, /82 bytes/);
   });
 

@@ -1,4 +1,4 @@
-// How the Activity page says a time, a length of time, a size, a count of things and a set of counts. The
+// How the Activity page says a time, a length of time, a count of things and a set of counts. The
 // server's times are local, "YYYY-MM-DD HH:MM:SS", as the library's records spell them.
 
 /** A server time as a Date, or null. */
@@ -45,18 +45,6 @@ export function clock(seconds) {
     const date = new Date(Number(seconds) * 1000);
     const two = (number) => String(number).padStart(2, '0');
     return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}`;
-}
-
-/** A number of bytes as "1.4 GB". */
-export function bytes(count) {
-    let value = Number(count) || 0;
-    const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
-    let unit = 0;
-    while (value >= 1000 && unit < units.length - 1) {
-        value /= 1000;
-        unit += 1;
-    }
-    return unit ? `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}` : `${value} bytes`;
 }
 
 /** A count and its noun, plural past one: "1 file", "64,667 files". */

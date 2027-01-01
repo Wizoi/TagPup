@@ -23,6 +23,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { viewAddress } from './common/library.js';
 import { adminAddress, showHash } from './common/rail.js';
+import { sizeSaid } from './common/sizes.js';
 import { addressWith, filterSelect, filtersOf, librarySelect, personWords, readLibraries, showWith, unreadLines } from './activity-parts.js';
 import { state } from './state.js';
 
@@ -74,18 +75,6 @@ function lasted(ms) {
     if (seconds < 60) return `${seconds} s`;
     const minutes = Math.round(seconds / 60);
     return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
-
-/** A number of bytes as a person reads it: 950 bytes, 4.2 MB, 31 GB. */
-function bytesSaid(count) {
-    let value = Number(count) || 0;
-    const units = ['bytes', 'KB', 'MB', 'GB', 'TB'];
-    let unit = 0;
-    while (value >= 1000 && unit < units.length - 1) {
-        value /= 1000;
-        unit += 1;
-    }
-    return unit ? `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}` : `${value} bytes`;
 }
 
 /** A folder's name, opening it in Browse in its own library (`recursive`: with its subfolders). */
@@ -253,7 +242,7 @@ function listOf(title, columns, rows, none) {
 /** What the server sent: today and the last `days` days, UTC days as the usage file keys them (said: the admin
  * west of UTC reads Today after midnight UTC), each its photos sent whole, views and bytes. */
 function sentTable({ today, days, last_days: lastDays }) {
-    const cells = (when, counts) => [when, String(counts.full), String(counts.views), bytesSaid(counts.bytes)];
+    const cells = (when, counts) => [when, String(counts.full), String(counts.views), sizeSaid(counts.bytes)];
     return buildElement('div', { className: 'usage-sent' }, [
         listOf('What was sent', ['', 'Photos sent whole', 'Smaller views', 'Data'],
             [cells('Today (UTC)', today), cells(`Last ${days} days`, lastDays)], ''),
