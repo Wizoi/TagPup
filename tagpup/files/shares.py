@@ -389,9 +389,10 @@ def _its_own(mount, table):
     """Does `mount` (a Mount of `table`) show a folder of its own? Not when it is of the filesystem its parent folder is
     on and shows the very folder that filesystem holds at its point: a bind of the folder it is mounted on, holding
     nothing but it (the mount point of a dataset not mounted, bound into a container on its own). A bind of another
-    folder of the same disk shows its own; so does a filesystem of its own (another device)."""
+    folder of the same disk shows its own; so does a filesystem of its own (another device). Its parent folder is on a
+    mount of the table always (Linux lists "/")."""
     parent = _on(os.path.dirname(mount.point), table)
-    if parent is None or parent.device != mount.device:
+    if parent.device != mount.device:
         return True
     below = os.path.relpath(mount.point, parent.point).replace(os.sep, "/")
     return posixpath.normpath(posixpath.join(parent.source, below)) != posixpath.normpath(mount.source)
