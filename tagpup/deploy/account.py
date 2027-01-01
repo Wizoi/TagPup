@@ -10,14 +10,22 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   once, never root (owner, Q13: "A"): an effective uid not 0; the real, effective and saved uids one; no uid, gid or
   group 0; no new privileges to gain (PR_GET_NO_NEW_PRIVS 1); no capability, effective or in the bounding set (CapEff
   and CapBnd 0), and a seccomp filter (Seccomp 2), both read from /proc/self/status; the installed folder and the home
-  owned by its effective uid. A fact that cannot be read (/proc not mounted, a folder not there, no folder judged)
-  refuses, never allows; each reason names the compose file's line that fixes it.
+  owned by its effective uid, writable by neither its group nor others (either could replace TagPup's code, or a
+  library), and on a filesystem of the server's own disk, never a network's or a program's (FUSE: SQLite's
+  write-ahead log is not safe there; tagpup.core.mounts, the mount table's one reader, says which kind each is); and
+  a network namespace of its own, never the server's (`network_mode: host`: every program of the server would reach
+  the local door, which asks no sign-in), told by the interfaces only a server's own namespace holds (HOST_INTERFACES).
+  A fact that cannot be read (/proc not mounted, a folder not there, no folder judged) refuses, never allows; each
+  reason names the compose file's line, or the volume's fix, that puts it right.
 """
 import ctypes
 import os
+import stat
 import sys
 from collections import namedtuple
 from ctypes import wintypes
+
+from tagpup.core import mounts
 
 #: Which arm judges this process.
 WINDOWS = sys.platform == "win32"
@@ -91,21 +99,34 @@ def refusal(user, administrator, service, marked):
 
 #: prctl's option asking whether this process may gain no new privileges (linux/prctl.h), and Seccomp's filter mode.
 PR_GET_NO_NEW_PRIVS, SECCOMP_FILTER = 39, 2
-#: Where the POSIX arm reads this process's capabilities and seccomp mode.
-PROC_STATUS = "/proc/self/status"
+#: Where the POSIX arm reads this process's capabilities and seccomp mode, and its network namespace's interfaces.
+PROC_STATUS, NET_DEV = "/proc/self/status", "/proc/self/net/dev"
+#: How the interfaces only a server's own network namespace holds begin, never a container's own: a container
+#: runtime's bridges (docker0, br-<id>, podman0, cni-podman0) and the server's end of each container's veth pair (a
+#: container's own end is its eth0).
+HOST_INTERFACES = ("docker", "br-", "veth", "podman", "cni")
+#: The write bits of a folder's group and others.
+GROUP_OR_OTHER_WRITE = stat.S_IWGRP | stat.S_IWOTH
+#: A folder judged: its path, the uid owning it, its permission bits and the kind of filesystem it is on (mounts.Mount's
+#: `kind`); the owner and mode None when it cannot be looked at, the kind when the mount table cannot be read.
+Folder = namedtuple("Folder", "path owner mode kind")
 #: What the POSIX arm is given, each read by `posix_facts` itself: the (real, effective, saved) uids and gids, the
-#: supplementary groups, PR_GET_NO_NEW_PRIVS, CapEff, CapBnd and Seccomp of PROC_STATUS, and (a folder, the uid owning
-#: it) for each folder judged. A fact not read is None, which `posix_refusal` refuses.
-PosixFacts = namedtuple("PosixFacts", "uids gids groups no_new_privs cap_eff cap_bnd seccomp owners")
+#: supplementary groups, PR_GET_NO_NEW_PRIVS, CapEff, CapBnd and Seccomp of PROC_STATUS, a Folder for each folder
+#: judged, and the names of the interfaces NET_DEV lists. A fact not read is None, which `posix_refusal` refuses.
+PosixFacts = namedtuple("PosixFacts", "uids gids groups no_new_privs cap_eff cap_bnd seccomp owners interfaces")
 
 
 def posix_facts(folders=()):
-    """This process's PosixFacts, read here (never given by the arguments or the environment), the owner of each of
+    """This process's PosixFacts, read here (never given by the arguments or the environment), a Folder of each of
     `folders` among them: the installed folder and the home."""
     status = _status()
+    try:
+        table = mounts.read()
+    except OSError:   # each folder's kind then unread, which refuses
+        table = None
     return PosixFacts(os.getresuid(), os.getresgid(), tuple(os.getgroups()), _no_new_privs(),
                       _number(status, "CapEff", 16), _number(status, "CapBnd", 16), _number(status, "Seccomp", 10),
-                      tuple((folder, _owner(folder)) for folder in folders))
+                      tuple(_folder(folder, table) for folder in folders), _interfaces())
 
 
 def _status():
@@ -134,12 +155,25 @@ def _no_new_privs():
     return answer if answer in (0, 1) else None
 
 
-def _owner(folder):
-    """The uid owning `folder`, or None when it cannot be looked at (not there, not reachable)."""
+def _folder(folder, table):
+    """The Folder of `folder`, its kind from the mount table `table` (mounts.read; None: not read)."""
     try:
-        return os.stat(folder).st_uid   # unbounded: the installed folder or the home, a volume of the container
+        found = os.stat(folder)   # unbounded: the installed folder or the home, a volume of the container
+    except OSError:
+        return Folder(folder, None, None, None)
+    mount = mounts.on(os.path.realpath(folder), table) if table is not None else None
+    return Folder(folder, found.st_uid, stat.S_IMODE(found.st_mode), mount.kind if mount is not None else None)
+
+
+def _interfaces():
+    """The names of the interfaces of this process's network namespace (NET_DEV, after its two lines of headings), or
+    None when it cannot be read."""
+    try:
+        with open(NET_DEV, encoding="ascii", errors="replace") as handle:
+            lines = handle.read().splitlines()[2:]
     except OSError:
         return None
+    return tuple(line.split(":", 1)[0].strip() for line in lines if ":" in line)
 
 
 def _unread(what):
@@ -173,14 +207,32 @@ def posix_refusal(facts):
     elif facts.seccomp != SECCOMP_FILTER:
         reasons.append("no seccomp filter holds it (Seccomp %d): the compose file keeps the container runtime's "
                        "default profile, never `seccomp=unconfined`" % facts.seccomp)
-    for folder, owner in facts.owners:
-        if owner is None:
-            reasons.append(_unread("the owner of %s" % folder))
-        elif owner != effective and effective != 0:   # root's fix is its `user:`, never a chown to root
+    for folder in facts.owners:
+        if folder.owner is None:
+            reasons.append(_unread("the owner of %s" % folder.path))
+            continue
+        if folder.owner != effective and effective != 0:   # root's fix is its `user:`, never a chown to root
             reasons.append("%s is owned by uid %d, not TagPup's: its volume is given to TagPup's uid (chown %d)"
-                           % (folder, owner, effective))
+                           % (folder.path, folder.owner, effective))
+        if folder.mode & GROUP_OR_OTHER_WRITE:
+            reasons.append("%s may be written by its group or by others (mode %04o), who could replace TagPup's code "
+                           "or a library: its volume is TagPup's alone (chmod go-w %s)" % (folder.path, folder.mode,
+                                                                                           folder.path))
+        if folder.kind is None:
+            reasons.append(_unread("the filesystem %s is on (%s)" % (folder.path, mounts.MOUNT_TABLE)))
+        elif mounts.remote(folder.kind):
+            reasons.append("%s is on a %s filesystem, a network's or a program's, where SQLite's write-ahead log is not "
+                           "safe: its volume is a named volume on the server's own disk" % (folder.path, folder.kind))
     if not facts.owners:   # a caller that judged no folder has not looked
         reasons.append(_unread("the owners of the installed folder and the home"))
+    if facts.interfaces is None:
+        reasons.append(_unread("its network interfaces (%s)" % NET_DEV))
+    else:
+        theirs = sorted(name for name in facts.interfaces if name.startswith(HOST_INTERFACES))
+        if theirs:
+            reasons.append("it shares the server's own network (%s), where every program of the server reaches its "
+                           "local door, which asks no sign-in: the compose file gives it the sidecar's network "
+                           "(`network_mode: service:<the sidecar>`), never `network_mode: host`" % ", ".join(theirs[:3]))
     if not reasons:
         return None
     return ("TagPup was started as uid %d, gid %d (groups %s), and runs only as its own user with no privilege to "
