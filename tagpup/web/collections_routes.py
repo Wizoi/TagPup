@@ -8,7 +8,8 @@ names and how many of those each keeps, nothing counted), GET /api/collections/p
 its ids, as the grid pages them through /api/library/cards, oldest first or `order=taken-desc` newest first, the people
 and tags on them with `cloud=1` (its cloud), and with `among` (a cloud item's source, JSON) the ids of those holding it, and `link`, its live public link's options and how many
 photos Update link would add, share_links.of_collection, or null: null too for anyone but this PC and an admin signed
-in who is not capped at the public door, auth.shares_publicly); POST create {name}, rename {id, name}, delete {id}, add and
+in who is not capped at the public door, auth.shares_publicly, and to them `link_lifetimes`, the lifetimes a link may
+be given and its default, share_links.lifetimes, the admin's too); POST create {name}, rename {id, name}, delete {id}, add and
 remove {id, photos: [ids]}, add {id, folder} and remove {id, item}: a folder item named as the collection holds it, not a
 path the door vets (taking one's own item out reads no disk). VIEW at the remote door (tagpup.web.auth.NEEDS): a viewer
 keeps collections too, and is not shown in them what the views withhold from them (tagpup.web.state.withheld).
@@ -69,8 +70,8 @@ def collections_listed():
 @routes.get("/api/collections/photos")
 def collection_photos():
     """One collection open: its photos' ids in the views' order, its photo items and its folders, its live public
-    link (null for none): counted from the ids just resolved, not resolved again; and the limits on a link the asker
-    makes (null for none)."""
+    link (null for none): counted from the ids just resolved, not resolved again; the limits on a link the asker
+    makes (null for none); and, to whoever may share publicly, the lifetimes a link may be given and its default."""
     def opened():
         library, owner = state.require(), actor.login()
         reply = collections.opened(library, owner, _id(request.args.get("id")), withheld=state.withheld(),
@@ -78,7 +79,8 @@ def collection_photos():
                                    cloud=request.args.get("cloud") == "1")
         shares = auth.shares_publicly()
         link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if shares else None
-        return dict(reply, link=link, link_limits=link_tokens.limits() if shares else None)
+        return dict(reply, link=link, link_limits=link_tokens.limits() if shares else None,
+                    link_lifetimes=share_links.lifetimes() if shares else None)
     return _answered(opened)
 
 

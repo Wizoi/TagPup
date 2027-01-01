@@ -21,7 +21,7 @@ import hashlib
 import hmac
 import os
 
-from tagpup.core import actor
+from tagpup.core import actor, durations
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import thumbs
 from tagpup.services import accounts
@@ -49,7 +49,6 @@ SHARER_LIVE = 10
 #: may be in a library its maker can no longer open, which the admin alone can then revoke (too_many).
 TOO_MANY_LIVE = ("You have %d live links: end or revoke one first. They are of: %s. "
                  "The admin can revoke one in a library you can no longer open.")
-ENDS_WITHIN = "A link you make ends within %d days" % SHARER_DAYS
 AT_MOST = "A link you make holds at most %d photos" % SHARER_MOST
 NEEDS_A_PASSCODE = "A link of more than %d photos needs a passcode" % SHARER_OPEN
 #: The same of a link already given, which no writer gives a passcode: the way out (share_links.update).
@@ -95,11 +94,17 @@ def too_many(live):
     return TOO_MANY_LIVE % (len(live), ", ".join("%s (%s)" % (name, os.path.splitext(key)[0]) for name, key in live))
 
 
+def ends_within():
+    """Why a sharer's link past SHARER_DAYS is refused, made from the value when it is refused: SHARER_DAYS is one the
+    admin may change (docs/plans/security-page.md, Q2), so no sentence keeps a copy taken at import."""
+    return "A link you make ends within %s" % durations.said(SHARER_DAYS * durations.DAY)
+
+
 def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None):
     """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
     revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
     or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
-    (ENDS_WITHIN), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
+    (ends_within), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
     give None. `live`, given only for a link being added, is the live links its maker gives already (store.live_of_maker):
     SHARER_LIVE or more is refused (too_many), read in the write that adds it."""
@@ -108,7 +113,7 @@ def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=
     if live is not None and len(live) >= SHARER_LIVE:
         raise Refused(too_many(live))
     if ends is None or ends > (at or now()) + datetime.timedelta(days=SHARER_DAYS):
-        raise Refused(ENDS_WITHIN)
+        raise Refused(ends_within())
     if count > SHARER_MOST:
         raise Refused(AT_MOST)
     if count > SHARER_OPEN and not passcode:

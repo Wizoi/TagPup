@@ -102,7 +102,7 @@ class ASignInAMinuteOldAddsAPasskey(ANewPasskey):
 
         later = accounts._now() + accounts.NEW_PASSKEY_SHOWN + datetime.timedelta(minutes=1)
         with mock.patch.object(accounts, "_now", lambda: later):
-            self.assertEqual([], self.get(laptop, "/api/account")["new_passkeys"], "shown for 7 days")
+            self.assertEqual([], self.get(laptop, "/api/account")["new_passkeys"], "shown for NEW_PASSKEY_SHOWN")
         self.assertEqual(1, len(accounts.passkeys_of(self.accounts, self.wren)), "and kept")
 
     def test_removing_ones_own_passkey_confirms_first(self):

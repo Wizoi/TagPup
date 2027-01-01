@@ -91,7 +91,7 @@ import zlib
 from typing import NamedTuple
 
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
-from tagpup.core import paths
+from tagpup.core import durations, paths
 from tagpup.files import containers
 from tagpup.services import accounts, gather_import, link_tokens, share_links
 from tagpup.store import gather, gather_drop
@@ -167,7 +167,6 @@ META, PART, DONE = ".json", ".part", ".done"
 
 NO_GATHERING = "There is no such gathering."
 NO_LINK = "This gathering has no drop link: make one first."
-CLOSES = "A drop link closes at an instant to come, within %d days, written as 2026-12-31T23:59:59Z." % MOST_DAYS
 CLOSED_ALREADY = "This drop link's date has passed: give it a new date to open it again."
 FINISHED = "This gathering is finished: it takes no more files, so it has no drop link to open."
 WHO_FIRST = "Give your name first."
@@ -250,15 +249,22 @@ def _instant(text):
     return datetime.datetime.strptime(text, _INSTANT).replace(tzinfo=datetime.timezone.utc)
 
 
+def closes():
+    """Why a drop link's closing date is refused, made from MOST_DAYS when it is refused: a value the admin may change
+    (docs/plans/security-page.md, Q2), so no sentence keeps a copy taken at import."""
+    return "A drop link closes at an instant to come, within %s, written as 2026-12-31T23:59:59Z." % durations.said(
+        MOST_DAYS * durations.DAY)
+
+
 def _closing(closes_at):
-    """`closes_at` as the gather file keeps an instant, when it is one to come within MOST_DAYS; else Refused(CLOSES)."""
+    """`closes_at` as the gather file keeps an instant, when it is one to come within MOST_DAYS; else Refused(closes())."""
     try:
         instant = _instant(closes_at)
     except (TypeError, ValueError):
-        raise Refused(CLOSES) from None
+        raise Refused(closes()) from None
     now = datetime.datetime.now(datetime.timezone.utc)
     if not now < instant <= now + datetime.timedelta(days=MOST_DAYS):
-        raise Refused(CLOSES)
+        raise Refused(closes())
     return instant.strftime(_INSTANT)
 
 

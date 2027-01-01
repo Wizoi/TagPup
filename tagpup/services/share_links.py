@@ -74,7 +74,7 @@ import threading
 import time
 from typing import NamedTuple
 
-from tagpup.core import paths
+from tagpup.core import durations, paths
 from tagpup.core import library as core_library
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.files import images, thumbs
@@ -106,7 +106,9 @@ DOOR = "door"
 NOTHING_TO_SHARE = "This collection holds no photo to share"
 NO_IDENTITY = ("This collection's photos have no document id yet, so a link cannot hold them: TagPup gives "
                "each one when it indexes their folder again")
-HOW_LONG = "A link lasts 1, 7 or 30 days, or until it is revoked"
+#: What a lifetime not among EXPIRY_DAYS is refused, made from them (EXPIRY_DAYS is fixed: said once, at import).
+_LASTS = [durations.said(days * durations.DAY) for days in EXPIRY_DAYS if days is not None]
+HOW_LONG = "A link lasts %s or %s, or until it is revoked" % (", ".join(_LASTS[:-1]), _LASTS[-1])
 TITLE = "A link's title is at most %d characters" % MOST_TITLE
 NO_PICTURE = "There is no such picture"
 ONE_LIVE = "This collection has a live link already: update it, or revoke it and make a new one"
@@ -193,6 +195,13 @@ def _frozen(library, owner, collection_id):
     if not frozen:
         raise Refused(NO_IDENTITY if shared else NOTHING_TO_SHARE)
     return frozen
+
+
+def lifetimes():
+    """{days, default}: the lifetimes a link may be given (EXPIRY_DAYS, None: until it is revoked) and the one given
+    unless another is chosen (DEFAULT_DAYS), read when asked, so the Share sheet offers them from the collection's reply
+    (tagpup.web.collections_routes) and no page keeps a copy; a sharer's cap on them is link_tokens.limits'."""
+    return {"days": list(EXPIRY_DAYS), "default": DEFAULT_DAYS}
 
 
 def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):

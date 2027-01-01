@@ -56,7 +56,7 @@ from collections import deque
 from dataclasses import dataclass, field, replace
 from typing import Dict, NamedTuple, Optional
 
-from tagpup.core import dates
+from tagpup.core import dates, durations
 from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import CONFIRM, Result, Unavailable
@@ -96,6 +96,11 @@ LAST_ADMIN = "This is the last admin who can sign in: make another admin first, 
 #: Why a person turned off is given no invite and made no admin: they are turned on first (enable; an asker is let in).
 DISABLED = "That person is disabled."
 
+#: How recently a session must have been opened or confirmed to make a way in (confirmed_lately), and the same in words,
+#: as every sentence below that states it says it (tagpup.core.durations; never typed: docs/plans/security-page.md).
+RECENT_SIGN_IN = datetime.timedelta(minutes=10)
+RECENTLY = durations.said(RECENT_SIGN_IN)
+
 #: What adding a passkey while signed in answers when the passkey's answer does not check out (a cancel never posts).
 #: A passkey begun past the address's BEGUN_LIMIT, the door's BEGUN_AT_A_DOOR, or while PENDING_CEREMONIES are
 #: pending: no login was typed, so not FAILED, and no device is at fault, so not PASSKEY_NOT_ADDED.
@@ -105,11 +110,11 @@ PASSKEY_NOT_ADDED = "That passkey was not added. Try again: if it fails again, t
 #: the last RECENT_SIGN_IN, however lately it was opened (`_passkeys_proven`; owner, 2026-12-30: "always confirm"): a
 #: passkey is a way in that outlives Sign out everywhere and a new password. Refused as CONFIRM, so the page asks in
 #: place.
-CONFIRM_TO_ADD_A_PASSKEY = ("Confirm it's you first: a new passkey is added only in the 10 minutes after you confirm "
-                            "it's you.")
+CONFIRM_TO_ADD_A_PASSKEY = ("Confirm it's you first: a new passkey is added only in the %s after you confirm "
+                            "it's you." % RECENTLY)
 #: The same for one of their passkeys removed by the person themselves.
-CONFIRM_TO_REMOVE_A_PASSKEY = ("Confirm it's you first: a passkey is removed only in the 10 minutes after you confirm "
-                               "it's you.")
+CONFIRM_TO_REMOVE_A_PASSKEY = ("Confirm it's you first: a passkey is removed only in the %s after you confirm "
+                               "it's you." % RECENTLY)
 #: What either sentence goes on to say to a session whose only way to confirm in place is a passkey (no password it
 #: may type): the device in hand may hold no passkey of theirs, and the box that asks shows this sentence with Use a
 #: passkey and Cancel only, so the sentence itself names the other way `_passkeys_proven` takes, a new sign-in.
@@ -117,8 +122,8 @@ OR_SIGN_IN_AGAIN = " No passkey of yours on this device? Sign out and sign in ag
 #: Why a session with no way to confirm in place (Google alone; the admin capped at the public door, who signed in
 #: there by a passkey) adds or removes no passkey when it was not opened in the last RECENT_SIGN_IN: its sign-in is
 #: its confirm (`_passkeys_proven`).
-SIGN_IN_AGAIN = ("Sign out and sign in again first: a passkey is added or removed only in the 10 minutes after you "
-                 "sign in.")
+SIGN_IN_AGAIN = ("Sign out and sign in again first: a passkey is added or removed only in the %s after you "
+                 "sign in." % RECENTLY)
 #: The door a session opened at the public door is recorded with (sessions.door; tagpup.web.auth names the door it
 #: answers): the remote door on a port of its own that a proxy open to the internet forwards to (Tailscale Funnel, a
 #: tunnel). A session opened there is capped at every door (tagpup.web.auth.Door, Person.capped_here), and the admin
@@ -142,12 +147,12 @@ ADD_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("The admin adds a passkey at the private a
                                       "address on My account at the private address.")
 #: Why the admin's session not proven in the last RECENT_SIGN_IN does not set someone's email: an email is a way in
 #: (Continue with Google), and a session left open on a shared device must not hand one out. Refused as CONFIRM.
-SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in again: an email is set only in the 10 "
-                           "minutes after you sign in or confirm.")
+SIGN_IN_TO_SET_AN_EMAIL = ("Confirm it's you first, or sign out and sign in again: an email is set only in the %s "
+                           "after you sign in or confirm." % RECENTLY)
 #: Why the admin's session not proven lately makes no invite (`invite` with an asker): a new invite resets the person's
 #: ways in and hands over the one way in left, the link, so a session taken from the admin must not make one.
-SIGN_IN_TO_INVITE = ("Confirm it's you first, or sign out and sign in again: an invite is made only in the 10 minutes "
-                     "after you sign in or confirm.")
+SIGN_IN_TO_INVITE = ("Confirm it's you first, or sign out and sign in again: an invite is made only in the %s "
+                     "after you sign in or confirm." % RECENTLY)
 #: Why a person's last way in is not removed (store.signs_in_without): a passkey of the private address, when they
 #: have no password and no other; a phone's passkey for the public door signs in capped, so it is none.
 LAST_WAY_IN = "This passkey is your only way to sign in: add another one first."
@@ -170,8 +175,6 @@ INVITE_LIFETIME = datetime.timedelta(days=7)
 PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 #: How long a ceremony (a passkey's options until its answer) may take.
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
-#: How recently a session must have been opened or confirmed to make a way in (confirmed_lately).
-RECENT_SIGN_IN = datetime.timedelta(minutes=10)
 #: How long a new passkey is shown to its person as one added lately (`_new_passkeys`): on My account, and in what Sign
 #: out everywhere else and a new password answer, since neither ends it.
 NEW_PASSKEY_SHOWN = datetime.timedelta(days=7)
@@ -606,8 +609,8 @@ def _expire(conn, now):
     request, and of each that asks who holds an email. One event, REQUESTS_EXPIRED, says how many. How many."""
     gone = store.expire_askers(conn, _expired_before(now))
     if gone:
-        _event(conn, now, None, REQUESTS_EXPIRED, None, "%d removed, %d days after they asked or were turned away"
-               % (gone, ASKING_KEPT.days))
+        _event(conn, now, None, REQUESTS_EXPIRED, None, "%d removed, %s after they asked or were turned away"
+               % (gone, durations.said(ASKING_KEPT)))
     return gone
 
 
@@ -999,7 +1002,7 @@ def remove_request(path, person_id, by=None, address=None):
 
 
 def invite(path, person_id, by=None, address=None, asker=None):
-    """A one-time invite for the person, good for 7 days; an earlier one of theirs stops working, and so do their
+    """A one-time invite for the person, good for INVITE_LIFETIME; an earlier one of theirs stops working, and so do their
     password, passkeys, sessions and the provider account bound to them, with an email they set themselves (an email the
     admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it.
     Refused SIGN_IN_TO_INVITE as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC and for a
@@ -1288,12 +1291,12 @@ def your_sessions(path, token):
 #: the page asks in place; a session capped at the public door, which confirms nothing there, is refused
 #: SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE.
 CONFIRM_TO_SIGN_OUT_ELSEWHERE = ("Confirm it's you first, or sign out and sign in again: another device is signed out "
-                                 "only in the 10 minutes after you sign in or confirm.")
+                                 "only in the %s after you sign in or confirm." % RECENTLY)
 #: The same, said to the admin capped at the public door: no box there, but a new sign-in there is proven as any is,
 #: so the phone in hand still signs the other device out (a lost laptop while away from the private address).
 SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE = ("Sign out and sign in again here first, or do this at the private address: "
-                                       "another device is signed out only in the 10 minutes after you sign in, and "
-                                       "here nothing asks you to confirm it's you.")
+                                       "another device is signed out only in the %s after you sign in, and "
+                                       "here nothing asks you to confirm it's you." % RECENTLY)
 
 
 def _may_end_others(path, asker):
@@ -1370,7 +1373,7 @@ def sign_out_elsewhere(path, asker, token, address=None):
 def _lifetime(person, keep):
     """A session's sliding lifetime by role (owner, 2026-12-11, docs/plans/logins-roles-and-public-access.md, question 8):
     LONG_SESSION for a viewer, and for anyone whose sign-in asked to stay signed in; SHORT_SESSION for an admin or a
-    contributor otherwise. A viewer's invite, which asks no "keep", opens one of 30 days."""
+    contributor otherwise. A viewer's invite, which asks no "keep", opens one of LONG_SESSION."""
     if keep or not (person.is_admin or CONTRIBUTOR in person.roles.values()):
         return LONG_SESSION
     return SHORT_SESSION

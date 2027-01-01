@@ -86,7 +86,7 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         page.locator(".confirm-box").wait_for(state="visible", timeout=SETTLED_MS)
         self.assertEqual([PC], [s["user_agent"] for s in accounts.sessions_of(self.accounts, self.wren)],
                          "Wren still signed in while the box is open")
-        self.confirmed_in_the_box(page, "an invite is made only in the 10 minutes", label + "-invite-confirm")
+        self.confirmed_in_the_box(page, accounts.SIGN_IN_TO_INVITE, label + "-invite-confirm")
         self.assertIn("/welcome#", page.locator(".users-link-text").input_value(timeout=SETTLED_MS))
         self.assertEqual([], accounts.sessions_of(self.accounts, self.wren))
 
@@ -98,8 +98,7 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         page.locator(".confirm-box").wait_for(state="visible", timeout=SETTLED_MS)
         self.assertIn(TABLET, [s["user_agent"] for s in accounts.sessions_of(self.accounts, self.second)],
                       "the tablet still signed in while the box is open")
-        self.confirmed_in_the_box(page, "another device is signed out only in the 10 minutes",
-                                  label + "-own-device-confirm")
+        self.confirmed_in_the_box(page, accounts.CONFIRM_TO_SIGN_OUT_ELSEWHERE, label + "-own-device-confirm")
         page.locator(".users-status", has_text="Chrome on Android is signed out.").wait_for(timeout=SETTLED_MS)
         self.assertNotIn(TABLET, [s["user_agent"] for s in accounts.sessions_of(self.accounts, self.second)])
         self.seen(page, label + "-own-device-signed-out")
@@ -110,7 +109,7 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         page.locator(".confirm-box").wait_for(state="visible", timeout=SETTLED_MS)
         self.assertEqual(["Old desk"], [k["name"] for k in accounts.passkeys_of(self.accounts, self.second)],
                          "the passkey kept while the box is open")
-        self.confirmed_in_the_box(page, "a passkey is removed only in the 10 minutes", label + "-own-passkey-confirm")
+        self.confirmed_in_the_box(page, accounts.CONFIRM_TO_REMOVE_A_PASSKEY, label + "-own-passkey-confirm")
         page.locator(".users-status", has_text='The passkey "Old desk" is removed.').wait_for(timeout=SETTLED_MS)
         self.assertEqual([], accounts.passkeys_of(self.accounts, self.second))
         self.seen(page, label + "-own-passkey-removed")
