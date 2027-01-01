@@ -239,6 +239,19 @@ class AScriptTakesEveryOriginal(RemoteDoor):
             self.take_every_original(client, size=240)   # the 600 px shores made smaller; the 60 px lake is every pixel
         self.assertEqual([(alerts.MANY_VIEWS, MOST + 1)], self.told)
 
+    def test_a_thumbnail_is_a_download_only_when_it_is_the_photo_full_size(self):
+        """A page's thumbnail is at most 300 px (thumbs.SIZE): of a 600 px shore a view; of the 60 px lake, every pixel
+        of it, a download (16 of the seven libraries' photos are 375 px or less, counted 2026-12-31). The rule every
+        copy is counted by, photos.full_size."""
+        client, _ = self.signed_in()
+        listed = client.post("/library/api/library/ids", base_url=REMOTE, headers=SIGNED,
+                             json={"kind": "all"}).get_json()["ids"]
+        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", PHOTOS):
+            for photo_id in listed:
+                thumb = self.get(client, "/library/api/photo-thumb", query_string={"id": photo_id})
+                self.assertEqual((200, "ok"), (thumb.status_code, thumb.headers.get("X-TagPup-Thumb")), thumb.data[:300])
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 1)], self.told, "the lake's alone; six thumbnails, no more views than the mark")
+
     def test_a_copy_that_keeps_every_pixel_is_a_download(self):
         """A page's size at or past every photo's long side is each photo whole, re-encoded: counted as the file itself,
         so a script cannot take every original as a view by asking the largest size the pages show."""
@@ -385,17 +398,31 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
             self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "told once, as the link went past")
 
-    def test_two_links_count_apart_and_the_grid_is_a_view(self):
-        """Each link has its own budget, whoever opens it; a grid's picture is a view, as a page's thumbnail is."""
+    def test_two_links_count_apart(self):
+        """Each link has its own budget, whoever opens it."""
         public, shore = self.app(public=True).test_client(), self.link_path()
         garden = self.published("Garden days", [self.ids["Garden/rose.jpg"]])
         with mock.patch.object(usage, "MOST_FULL", 1), mock.patch.object(usage, "MOST_VIEWS", 2):
-            for path, asked in ((shore, "i/1"), (garden, "i/1"), (shore, "t/1"), (shore, "t/2")):
-                self.assertEqual(200, public.get("%s/%s" % (path, asked), base_url=REMOTE, headers=STRANGER).status_code)
-            self.assertEqual([], self.told, "one each: two links count apart; two grid pictures, no download")
+            for path in (shore, garden):
+                self.assertEqual(200, public.get(path + "/i/1", base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual([], self.told, "one each: two links count apart")
             self.assertEqual(200, public.get(shore + "/i/2", base_url=REMOTE, headers=STRANGER).status_code)
-            self.assertEqual(200, public.get(shore + "/t/3", base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual(200, public.get(shore + "/i/3", base_url=REMOTE, headers=STRANGER).status_code)
         self.assertEqual([(alerts.MANY_DOWNLOADS, 2), (alerts.MANY_VIEWS, 3)], self.told)
+
+    def test_a_links_grid_picture_is_a_download_only_when_it_is_the_photo_full_size(self):
+        """A stranger scrolls a link's grid, pictures 512 px at most (images.PUBLIC_GRID_SIDE): of a 4,032 px photo each
+        is a view; of a 500 px photo, every pixel of it, a download (321 of the seven libraries' photos are 640 px or
+        less on their long side, counted 2026-12-31). The rule every copy is counted by, photos.full_size."""
+        public = self.app(public=True).test_client()
+        wide = self.published("Wide", [self.sized_photo("wide.jpg", 4032, 3024)])
+        small = self.published("Small", [self.sized_photo("small.jpg", 500, 375)])
+        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", 0):
+            self.assertEqual(200, public.get(wide + "/t/1", base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual([(alerts.MANY_VIEWS, 1)], self.told, "a 512 px picture of a 4,032 px photo is a view alone")
+            self.assertEqual(200, public.get(small + "/t/1", base_url=REMOTE, headers=STRANGER).status_code)
+        self.assertEqual([(alerts.MANY_VIEWS, 1), (alerts.MANY_VIEWS, 1), (alerts.MANY_DOWNLOADS, 1)], self.told,
+                         "a 500 px picture of a 500 px photo is a download")
 
     def test_a_links_picture_is_a_download_only_when_it_is_the_photo_full_size(self):
         """A visitor on a 4K screen opens a link's pictures, 2,048 px at most (images.PUBLIC_SIDE): of a 4,032 px photo it

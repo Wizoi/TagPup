@@ -404,14 +404,15 @@ class Copy(bytes):
 
 
 def kept_copy(jpeg, photo_size):
-    """The Copy of `jpeg`, one smaller_copy made before and kept (a public link's picture, tagpup.files.thumbs): its long
-    side read from its header, nothing decoded, the photo's from `photo_size`, (width, height) as the photo's row holds
-    them (read from the header of the file the copy was made from, which its row's mtime and size the copy is kept by
-    stamp)."""
+    """The Copy of `jpeg`, one smaller_copy made before and kept (a public link's picture, a page's thumbnail,
+    tagpup.files.thumbs): its long side read from its header, nothing decoded, the photo's from `photo_size`, (width,
+    height) as the photo's row holds them (read from the header of the file the copy was made from, which its row's mtime
+    and size the copy is kept by stamp); None when the row holds none (a photo Suggest added and the index never read,
+    tests/photo_rows.add_unread)."""
     copy = Copy(jpeg)
     with Image.open(io.BytesIO(jpeg)) as img:
         copy.side = max(img.size)
-    copy.photo_side = max(photo_size)
+    copy.photo_side = None if None in photo_size else max(photo_size)
     return copy
 
 

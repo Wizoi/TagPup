@@ -7,12 +7,11 @@ by its token's hash: no lookup, nothing of the link kept); `what(args, view_args
 usage.FULL (the file whole, or a copy of it full-size), usage.VIEW (a smaller copy, a thumbnail, a crop) or usage.ZIP (an
 album's ZIP, its bytes alone), thing what is distinct (a photo, `_photo`, named here alone; ("face", id); the ZIP's
 album), or None when the request names none by id (a path, which only this PC's own browser may ask). Where only the
-sender knows what was sent, the answer says it, never the request's text: /api/photo-file whether it was full-size
-(`sent`, what tagpup.services.photos.page_copy decided: a size is the asker's to choose), a link's picture which photo its
-item is now (`showing`, what tagpup.services.share_links.picture read: an album changes under a link's item numbers) and
-whether it was full-size (`sent`: photos.full_size, the one rule both ask); a link's grid picture is a view, as a page's
-thumbnail is. A
-ZIP is streamed, its length not known when it is answered: its route sends it as a Counted, which holds its photos
+sender knows what was sent, the answer says it, never the request's text: /api/photo-file and /api/photo-thumb whether
+it was full-size (`sent`, what tagpup.services.photos.page_copy decided, or photos.full_size of the thumbnail: a size is
+the asker's to choose), a link's picture and its grid picture which photo its item is now (`showing`, what
+tagpup.services.share_links.picture read: an album changes under a link's item numbers) and whether it was full-size
+(`sent`: photos.full_size, the one rule every copy is asked by). A ZIP is streamed, its length not known when it is answered: its route sends it as a Counted, which holds its photos
 (photos.Download.holds), each counted as taken whole when the answer begins, and whose bytes are told when it ends
 (docs/plans/door-hardening.md, DV4 and DV8).
 
@@ -56,7 +55,8 @@ def showing(response, photo_id):
 
 
 def _photo_file(args, _view_args, response):
-    """FULL when the answer says the photo was sent whole (`sent`, tagpup.web.responses.photo), else VIEW."""
+    """FULL when the answer says the photo was sent whole (`sent`, tagpup.web.responses.photo; a thumbnail's,
+    tagpup.web.tagpup_routes.photo_thumb), else VIEW."""
     return (usage.FULL if response.sent_whole else usage.VIEW), _photo_named(args)
 
 
@@ -78,11 +78,11 @@ def _face(args, _view_args, _response):
 
 SERVED = {
     "/api/photo-file": (PERSON, _photo_file),
-    "/api/photo-thumb": (PERSON, lambda args, _view_args, _response: (usage.VIEW, _photo_named(args))),
+    "/api/photo-thumb": (PERSON, _photo_file),
     "/api/face-crop": (PERSON, _face),
     "/api/video-file": (PERSON, lambda args, _view_args, _response: (usage.FULL, _photo_named(args))),
     "/s/<token>/i/<int:n>": (LINK, _link_picture),
-    "/s/<token>/t/<int:n>": (LINK, lambda _args, _view_args, response: (usage.VIEW, _photo(response.photo_id))),
+    "/s/<token>/t/<int:n>": (LINK, _link_picture),
     "/api/albums/download": (PERSON, _album),
     "/s/<token>/download": (LINK, lambda _args, _view_args, _response: (usage.ZIP, ("album", None))),
 }

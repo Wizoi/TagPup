@@ -341,7 +341,8 @@ class AViewerAndTheHiddenTag(RemoteDoor):
         corpus.jpeg(ward, dict(JUNE, **{"XMP:Subject": ["Private"]}), EXIFTOOL, size=(60, 30))
         conn = db.connect(self.library.path)
         try:
-            unread = {photo_rows.add_unread(conn, ward), photos_store.ensure_row(conn, clip, kind="video")}
+            ward_id = photo_rows.add_unread(conn, ward)
+            unread = {ward_id, photos_store.ensure_row(conn, clip, kind="video")}
             conn.commit()
             dated = conn.execute("SELECT COUNT(*) FROM photos WHERE id IN (%s) AND taken IS NOT NULL"
                                  % ",".join("?" * len(unread)), sorted(unread)).fetchone()[0]
@@ -359,6 +360,8 @@ class AViewerAndTheHiddenTag(RemoteDoor):
                         reply = client.get(route % photo_id, base_url=base)
                         if viewer:
                             self.assertEqual(404, reply.status_code, route)
+                        elif "thumb" in route and photo_id == ward_id:   # its row holds no size: photos.full_size
+                            self.assertEqual(200, reply.status_code, reply.data[:300])
                 folders = client.get("/library/api/library/navigator?section=folders", base_url=base).get_json()["folders"]
                 self.assertEqual(not viewer, any(folder["name"] == "ward" for folder in folders))
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)

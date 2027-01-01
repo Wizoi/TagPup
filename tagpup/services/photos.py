@@ -532,9 +532,11 @@ FULL_SIDE, FULL_SHARE = 2560, 0.8
 
 def full_size(copy):
     """Whether `copy` (an images.Copy: its long side and its photo's) is the photo full-size, FULL_SIDE or more on its long
-    side or FULL_SHARE of the photo's or more: a download, as the file itself is; smaller, a view. The one rule a page's
-    copy (page_copy) and a public link's picture (tagpup.services.share_links.picture) are counted by."""
-    return copy.side >= FULL_SIDE or copy.side >= FULL_SHARE * copy.photo_side
+    side or FULL_SHARE of the photo's or more: a download, as the file itself is; smaller, a view. A photo whose row holds
+    no size (images.kept_copy: a photo Suggest added and the index never read) is asked FULL_SIDE alone. The one rule a page's copy
+    (page_copy), its thumbnail (tagpup.web.tagpup_routes.photo_thumb) and a public link's picture
+    (tagpup.services.share_links.picture) are counted by."""
+    return copy.side >= FULL_SIDE or copy.photo_side is not None and copy.side >= FULL_SHARE * copy.photo_side
 
 
 def page_copy(photo_path, max_size=None, upright=True):

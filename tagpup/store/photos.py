@@ -665,19 +665,20 @@ def remove_under(conn, folder):
 
 #: A photo as the thumbnail cache asks for it: its id, its path as the row holds it (what the cache's
 #: entry is keyed by, so that a library moved to another place keeps its entries), and its native path.
-#: What a thumbnail is made from: the photo's id, its path as the row holds it, its native path, and its kind
-#: ('photo' or 'video', photos.kind): a clip's thumbnail is its poster frame, never a decode of its file.
-ThumbRow = collections.namedtuple("ThumbRow", "id row_path path kind")
+#: What a thumbnail is made from: the photo's id, its path as the row holds it, its native path, its kind
+#: ('photo' or 'video', photos.kind): a clip's thumbnail is its poster frame, never a decode of its file; and its size,
+#: (width, height) as the row holds them (a clip's None): what a thumbnail is measured against (photos.full_size).
+ThumbRow = collections.namedtuple("ThumbRow", "id row_path path kind size")
 
 
 def thumb_row(conn, photo_id):
     """The ThumbRow of the photo with this id, or None: one read by primary key, never a BLOB. Raises
     paths.RootsError for a photo under a root this machine does not place."""
-    row = conn.execute("SELECT path, kind FROM photos WHERE id = ?", (photo_id,)).fetchone()
+    row = conn.execute("SELECT path, kind, width, height FROM photos WHERE id = ?", (photo_id,)).fetchone()
     if row is None:
         return None
     native = store_roots.from_row(conn, row[0])
-    return ThumbRow(photo_id, row[0], native, row[1])
+    return ThumbRow(photo_id, row[0], native, row[1], (row[2], row[3]))
 
 
 def path_and_kind(conn, photo_id):
@@ -716,13 +717,14 @@ def thumb_rows(conn, folder=None, after=0, limit=1000):
     """[ThumbRow] of the photos with an id above `after`, in id order, at
     most `limit`: those under `folder` at any depth, or every one. What warming the cache walks, a batch
     at a time."""
-    query, params = "SELECT id, path, kind FROM photos WHERE id > ?", [after]
+    query, params = "SELECT id, path, kind, width, height FROM photos WHERE id > ?", [after]
     if folder:
         where, folder_params = store_roots.sql_under(conn, "path", folder)
         query += " AND " + where
         params += list(folder_params)
     rows = conn.execute(query + " ORDER BY id LIMIT ?", params + [limit]).fetchall()
-    return [ThumbRow(photo_id, row_path, store_roots.from_row(conn, row_path), kind) for photo_id, row_path, kind in rows]
+    return [ThumbRow(photo_id, row_path, store_roots.from_row(conn, row_path), kind, (width, height))
+            for photo_id, row_path, kind, width, height in rows]
 
 
 def raw_rows(conn):
