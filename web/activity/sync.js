@@ -5,12 +5,22 @@ import { ago, counts } from './format.js';
 import { badge, none } from './view.js';
 import { runLinks } from './logs.js';
 
-/** The folders a sync could not look at (a share asleep, a listing denied): their rows were neither missing nor moved. */
+/** The folders a sync could not look at (a share asleep, a listing denied, a mount under a root not confirmed): their rows
+ *  were neither missing nor moved. */
 function notLookedAt(found) {
     const folders = found ? found.folders_not_looked_at : 0;
     if (!folders) return null;
     return buildElement('span', { className: 'detail',
-        text: `${folders} folder${folders === 1 ? '' : 's'} not looked at (share not answering or not listable)` });
+        text: `${folders} folder${folders === 1 ? '' : 's'} not looked at (a share not answering, a folder not listable, or a mount not confirmed)` });
+}
+
+/** The names a rename not finished holds (a Smart Rename stopped part way, or still being written): neither new nor
+ *  missing, nothing indexed there, until it ends or TagPup's next start settles it. */
+function renaming(found) {
+    const names = found ? found.renaming : 0;
+    if (!names) return null;
+    return buildElement('span', { className: 'detail',
+        text: `${names} name${names === 1 ? '' : 's'} held by a rename not finished (until it ends, or TagPup's next start settles it)` });
 }
 
 function syncLine(label, record, library) {
@@ -22,6 +32,7 @@ function syncLine(label, record, library) {
         badge(record.in_step ? 'in step' : 'not in step', record.in_step ? 'ok' : 'busy'),
         buildElement('span', { className: 'detail', text: counts(record.changed) || 'nothing changed' }),
         notLookedAt(record.found),
+        renaming(record.found),
         ...runLinks(record.run, record.logs,
                     { title: `${label}, ${library}`, outcome: record.in_step ? 'in step' : 'not in step' }),
     ]);

@@ -779,9 +779,6 @@ NOT_MOVED_WHY = "TagPup could not move it into its bin: %s"
 NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPup's user and open to no one else): "
             "nothing was deleted. Move it away by hand, and TagPup makes its own.")
 
-#: Linux's table of this process's mounts: the one source of the tops a kept folder is at (_mounts_under).
-MOUNT_TABLE = "/proc/self/mountinfo"
-
 _used_lock = threading.Lock()
 _used = {}   # {paths.key of a kept folder: its bytes, summed once a process (deleted_bytes) and counted on since}
 
@@ -816,35 +813,16 @@ def _own_folder(folder, device):
         raise OSError(NOT_OURS % folder)
 
 
-def _mounts_under(root):
-    """The mount points under `root` (MOUNT_TABLE, its fifth field with its octal escapes): each the top of a filesystem
-    of its own, a child dataset or a bind mount. The table names where a folder really is, so a root reached through a
-    link is compared by where it leads (os.path.realpath), and each point is spelled under `root` as given, as a delete
-    spells its kept folder. [] where there is no such table (Windows)."""
-    try:
-        with open(MOUNT_TABLE, encoding="utf-8") as table:
-            lines = table.read().splitlines()
-    except OSError:
-        return []
-    real, found = os.path.realpath(root), set()
-    for line in lines:
-        parts = line.split(" ")
-        if len(parts) > 4:
-            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[4])
-            if paths.is_under(point, real):
-                found.add(paths.stored(os.path.join(root, os.path.relpath(point, real))))
-    return sorted(found)
-
-
 def _tops(root, others=()):
-    """The tops of `root`: the root itself, and each mount point under it (_mounts_under) but one at or under another
+    """The tops of `root`: the root itself, and each mount point under it (shares.mount_points_under, spelled under
+    `root` as given, as a delete spells its kept folder, the very points a sync confirms) but one at or under another
     library's root nested in it (`others`: a child dataset the inner library is rooted at, say), which is that
     library's top, its kept folder kept by that library's days. The one rule of a root's tops, read by a delete
     (_top_of) and by the daily job and the storage view (deleted_folders). A delete of this library's photo below such a
     mount is kept at a top above it, a rename the system refuses across the mount (EXDEV), so it is asked
     (names.MoveRefused)."""
     nested = [other for other in others if paths.is_under(other, root)]
-    return [paths.stored(root)] + [point for point in _mounts_under(root) if not any(
+    return [paths.stored(root)] + [point for point in shares.mount_points_under(root) if not any(
         paths.key(point) == paths.key(other) or paths.is_under(point, other) for other in nested)]
 
 

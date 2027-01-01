@@ -53,6 +53,7 @@ import page_writes  # noqa: E402
 from tagpup.services import file_changes, file_only, tagging, photos as photo_actions  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import sync  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 
@@ -249,6 +250,44 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         change = self.killed_at_unlink(2)
         self.assertIn(NEW_NAME, self.names())
         self.assert_renamed_at_the_next_start(change, 2)
+
+    def assert_a_sync_before_the_settle_finds_nothing(self, nth):
+        """The watcher's sync runs between the kill and the next start: the names the rename holds are neither new nor
+        missing (#6707), so no row is added for the temporary name and none removed or held as a copy."""
+        change = self.killed_at_unlink(nth)
+        before = self.rows("SELECT id, path FROM photos ORDER BY id")
+        queued = []
+
+        def queue(folders, new=False):
+            queued.append(folders)
+            result = file_changes.Result()
+            result.changed = len(folders)
+            return result
+        result = sync.sync(self.library, apply=True, queue=queue)
+        self.assertTrue(result.ok, result.message())
+        counts = result.details["counts"]
+        self.assertEqual((0, 0, 0, 0), (counts["new"], counts["ambiguous_rows"], counts["missing"],
+                                        result.details["changed"]["removed"]), counts)
+        self.assertEqual([], queued, counts)
+        # Killed in the first pass: the photo's name and the temporary one, the row at its name. In the second: the
+        # temporary name and the new, the row at the old name missing from the disk and held.
+        self.assertEqual({1: 1, 2: 3}[nth], counts["renaming"], counts)
+        self.assertFalse(result.details["in_step"], "a rename not finished is work left")
+        self.assertEqual(before, self.rows("SELECT id, path FROM photos ORDER BY id"))
+        # The owner runs `sync` to see why: it names the held names and what settles them, never a share.
+        said = CliRunner().invoke(tagpup_cli.cli, ["--db", self.library.path, "sync"])
+        self.assertEqual(0, said.exit_code, said.output)
+        self.assertIn("%d name(s) held by a rename not finished" % counts["renaming"], " ".join(said.output.split()))
+        self.assertIn("--apply brings the rest in step.", said.output)
+        if "held back" in said.output:     # the index's work owed in the folder waits for the rename too
+            self.assertIn("or a rename not finished holds a name there", " ".join(said.output.split()))
+        self.assert_renamed_at_the_next_start(change, 2)
+
+    def test_a_sync_killed_in_the_first_pass_finds_no_new_photo_and_removes_none(self):
+        self.assert_a_sync_before_the_settle_finds_nothing(1)
+
+    def test_a_sync_killed_in_the_second_pass_finds_no_new_photo_and_removes_none(self):
+        self.assert_a_sync_before_the_settle_finds_nothing(2)
 
     def test_killed_moving_aside_the_file_in_its_way_both_are_where_they_go(self):
         shutil.copy2(self.a, self.new)

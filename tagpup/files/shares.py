@@ -26,14 +26,19 @@ It owns "back" as well as "away": the look that did not answer in time is left r
 the share is awake -- its mark is cleared at once, whoever waits for it (`wait_back`) is woken, and whoever asked to be
 told (`on_back`) is told, on that thread. No thread of its own, no polling: a share that answered late (1.3 s for a 1.0 s
 moment, 2026-10-27 and 2026-10-28) is back when its answer comes, not when its away window runs out (#2101).
+
+It owns the mounts under a root too (`mounts_under`, Linux): a mount that shows nothing of its own, does not answer, or
+was seen under a root before and is not mounted now, is "not confirmed", never a folder emptied.
 """
+import collections
 import errno
 import logging
 import os
+import posixpath
 import threading
 import time
 
-from tagpup.core import dates, paths
+from tagpup.core import dates, mounts, paths
 from tagpup.core.result import SHARE_AWAY, Result, Unavailable
 from tagpup.files import lock_owners, recycle_bin
 
@@ -301,6 +306,106 @@ def make_folder(folder):
     if isinstance(found, (FileNotFoundError, NotADirectoryError)):
         return "gone"
     raise found
+
+
+# Mounts under a root (Linux). A root can span more than one filesystem: a NAS's child dataset for each year, or a second
+# bind mount of a container under the first. A mount is told by its line of the mount table (tagpup.core.mounts) -- its
+# filesystem (the device) and the folder of that filesystem it shows (its source) -- never by the device a stat gives,
+# which a bind mount of a folder of its parent's own disk shares with its parent. One that shows nothing of its own (its
+# parent's device, and the very folder its parent shows there: an unmounted dataset's mount point bound into a container
+# on its own), that does not answer, or that a sync saw under the root before and no line names now (a dataset not
+# mounted on a Linux host, or under a root bound into a container as one volume) is not confirmed: no row under it is
+# removed, and the sync is not in step until it is.
+
+#: What a sync says of a mount point under a root that shows nothing of its own (_its_own).
+MOUNT_NOT_THERE_SENTENCE = ("%s is a mount point under a root, and nothing of its own is mounted on it (it shows the "
+                            "folder it is mounted on): no row under it is removed, and the library is not in step, "
+                            "until it is mounted. If it is a folder of the root's own, bind the root alone.")
+#: What a sync says of a mount point under a root that did not answer, or could not be read (mount_state "unanswered").
+MOUNT_UNANSWERED_SENTENCE = ("%s is a mount point under a root that did not answer, or could not be read: no row under "
+                             "it is removed, and the library is not in step, until it answers.")
+#: What a sync says of a mount a sync saw under a root (on the UTC day given) that the mount table names no more.
+MOUNT_GONE_SENTENCE = ("%s was a mount under a root when a sync saw it on %s, and it is not mounted now: no row under it "
+                       "is removed, and the library is not in step, until it is mounted again.")
+
+#: What mounts_under finds under a root: the mount points it confirmed, and [(point, the sentence saying why)] of those
+#: it did not.
+Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed")
+
+
+def _under(root, table):
+    """[(point, Mount)] of each mount of `table` (tagpup.core.mounts.read) under `root`, its point spelled under `root` as
+    given (paths.stored), as a row under the root and a kept folder are. The table names where a folder really is, so a
+    root reached through a link is compared by where it leads (os.path.realpath). No look at the root for an empty table
+    (Windows)."""
+    if not table:
+        return []
+    real = os.path.realpath(root)
+    return [(paths.stored(os.path.join(root, os.path.relpath(mount.point, real))), mount)
+            for mount in table if paths.is_under(mount.point, real)]
+
+
+def mount_points_under(root):
+    """The mount points under `root`, each the top of a filesystem of its own (a child dataset, a bind mount), spelled
+    under `root` as given (_under, the one answer of which mounts are under a root, and how they are spelled), sorted.
+    One read of the mount table (tagpup.core.mounts.read, which raises the OSError of a read that fails); [] on Windows.
+    """
+    return sorted({point for point, _mount in _under(root, mounts.read())})
+
+
+def _its_own(mount, table):
+    """Does `mount` (a Mount of `table`) show a folder of its own? Not when it is of the filesystem its parent folder is
+    on and shows the very folder that filesystem holds at its point: a bind of the folder it is mounted on, holding
+    nothing but it (the mount point of a dataset not mounted, bound into a container on its own). A bind of another
+    folder of the same disk shows its own; so does a filesystem of its own (another device). Its parent folder is on a
+    mount of the table always (Linux lists "/")."""
+    parent = mounts.on(os.path.dirname(mount.point), table)
+    if parent.device != mount.device:
+        return True
+    below = os.path.relpath(mount.point, parent.point).replace(os.sep, "/")
+    return posixpath.normpath(posixpath.join(parent.source, below)) != posixpath.normpath(mount.source)
+
+
+def _mounted(mount):
+    """"there" when `mount` lists. Raises the OSError of a listing that failed."""
+    _list(mount)
+    return "there"
+
+
+def mount_state(mount, seconds=None):
+    """"there" when `mount` lists (_mounted), or "unanswered": a mount whose listing failed, or did not answer within
+    `seconds` (SHARE_WAIT by default), is not confirmed, never taken as empty. On a thread of its own, waited for
+    (bounded)."""
+    mount = paths.stored(mount)
+    state, found = bounded(mount, lambda: _mounted(mount), SHARE_WAIT if seconds is None else seconds)
+    return found if state == "ok" else "unanswered"
+
+
+def mounts_under(folder, seen=None, seconds=None):
+    """Mounts of what is mounted under `folder` (a root's first place, there), the shallowest first: each mount the
+    table names under it (_under: a root reached through a link, by where it leads; each point spelled under `folder`)
+    is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
+    `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
+    remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
+    A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
+    mounts.read, which raises the OSError of a read that fails); none on Windows, where nothing is mounted under a
+    folder."""
+    folder = paths.stored(folder)
+    table = mounts.read()
+    named = {paths.key(point): (point, mount) for point, mount in _under(folder, table)}
+    confirmed, not_confirmed = [], []
+    for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
+        if not _its_own(mount, table):
+            not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
+        elif mount_state(point, seconds) != "there":
+            not_confirmed.append((point, MOUNT_UNANSWERED_SENTENCE % point))
+        else:
+            confirmed.append(point)
+    for point, day in sorted((seen or {}).items(), key=lambda item: len(paths.key(item[0]))):
+        if paths.is_under(point, folder) and paths.key(point) not in named:
+            point = paths.stored(point)
+            not_confirmed.append((point, MOUNT_GONE_SENTENCE % (point, day)))
+    return Mounts(confirmed, not_confirmed)
 
 
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or
