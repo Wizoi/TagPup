@@ -525,12 +525,18 @@ def decoding(door, person, making=None, wait=None):
     return _DECODES.turn(door, person, making, wait)
 
 
+#: A copy at least this long on its long side, in pixels, or at least FULL_SHARE of the photo's long side, is the photo
+#: full-size: a download, as the file itself is; a smaller one is a view (owner, 2026-12-31).
+FULL_SIDE, FULL_SHARE = 2560, 0.8
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type, whole) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
     `upright`. A copy that cannot be made falls back to the file. `whole` is what was sent, said here alone: True for the
-    file itself (its fallback too) and for a copy that kept every pixel (`max_size` at or past its long side), False for a
-    copy made smaller (what tagpup.web.bytes_served counts a download or a view; never the request's size).
+    file itself (its fallback too) and for a copy full-size (FULL_SIDE or more on its long side, or FULL_SHARE of the
+    photo's or more), False for a smaller one (what tagpup.web.bytes_served counts a download or a view; never the
+    request's size).
 
     Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
     or one there that cannot be read, is Unavailable, try again (shares.reachable_stamp), never NotFound.
@@ -542,7 +548,7 @@ def page_copy(photo_path, max_size=None, upright=True):
     if max_size:
         try:
             copy = images.smaller_copy(photo_path, max_size, upright)
-            return copy, "image/jpeg", copy.every_pixel
+            return copy, "image/jpeg", copy.side >= FULL_SIDE or copy.side >= FULL_SHARE * copy.photo_side
         except Exception as e:
             logger.warning("Could not make a smaller copy of %s: %s", photo_path, e)
     with open(photo_path, "rb") as f:

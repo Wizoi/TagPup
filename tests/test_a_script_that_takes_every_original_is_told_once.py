@@ -7,6 +7,7 @@ remote door; the counter's day and the writer's flush are the test's. What the s
 off and a library gone still add to, is tests/test_recording_what_family_look_at.py's (DV8).
 """
 import datetime
+import io
 import os
 import sys
 import unittest
@@ -191,6 +192,36 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         client, _ = self.signed_in()
         self.take_every_original(client, size=3840)
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told)
+
+    def test_a_full_size_copy_is_a_download_and_a_screens_slide_a_view(self):
+        """A copy of 2,560 px or more on its long side, or of 80% of the photo's, is the photo full-size (owner,
+        2026-12-31): a relative's slideshow on a 4K TV (web/common/slideshow.js deviceSize of a 1920 x 1080 window at two
+        device pixels a pixel: 3,200) and a script asking size=3840 each take a 4032 px photo; a 1280 screen's slide is
+        a view. What each answer was is the day's total, one answer at a time."""
+        conn = db.connect(self.library.path)
+        try:
+            path = os.path.join(self.home.root, "harbour.jpg")
+            Image.new("RGB", (4032, 3024)).save(path)
+            harbour = photo_rows.add_read(conn, path, {})
+            conn.commit()
+        finally:
+            conn.close()
+        client, _ = self.signed_in()
+
+        def totals():
+            usage.flush(self.place)
+            return usage_store.read(self.place, lambda cursor: cursor.execute(
+                "SELECT full, views FROM sent_days").fetchone(), nothing=None) or (0, 0)
+
+        for size, counted in ((1280, (0, 1)), (3200, (1, 0)), (3840, (1, 0))):
+            with self.subTest(size=size):
+                before = totals()
+                photo = self.get(client, "/library/api/photo-file", query_string={"id": harbour, "size": size})
+                self.assertEqual(200, photo.status_code)
+                with Image.open(io.BytesIO(photo.get_data())) as copy:
+                    self.assertEqual(min(size, 4032), max(copy.size), "a copy of the size asked")
+                after = totals()
+                self.assertEqual(counted, (after[0] - before[0], after[1] - before[1]), "(downloads, views)")
 
 
 class ALinkIsCountedByItsLink(unittest.TestCase):
