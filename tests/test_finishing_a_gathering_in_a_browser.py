@@ -25,13 +25,26 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_gathering_saved_and_finished_at_its_step_4 import AGatheringAtItsStep4  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
-from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
+from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser, until  # noqa: E402
 
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 
 FINISHED = "Finished: nothing more is saved into it."
+#: The boxes of an element, its parent and the gathering's head, as the page has them drawn in one task (null: not
+#: laid out): every read of the view draws step 4 again, and an element one call found may be gone by the next.
+BOXES = """found => [found, found.parentElement, document.querySelector('#gather-head')].map(one => {
+    const box = one && one.getClientRects().length ? one.getBoundingClientRect() : null;
+    return box && { x: box.x, y: box.y, width: box.width, height: box.height };
+})"""
+#: Keeps every sentence the status line says from here on: the next one replaces it (an index's end, "Ready" after
+#: 6 s), and Playwright looks for a locator at gaps, so one no longer there may never be seen.
+KEEP_WHAT_IS_SAID = """() => {
+    const line = document.querySelector('#status-text');
+    window.said = [];
+    new MutationObserver(() => window.said.push(line.textContent)).observe(line, { childList: true, subtree: true });
+}"""
 
 
 class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
@@ -75,7 +88,13 @@ class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
         page.locator("#btn-gather-step-finish").click()
         page.locator("#btn-gather-finish-now").wait_for(timeout=SETTLED_MS)
         page.wait_for_timeout(100)   # the frame the step is laid out in
+        page.evaluate(KEEP_WHAT_IS_SAID)
         return page
+
+    def wait_said(self, page, sentence):
+        """Until the status line has said `sentence` since step 4 was opened, whether or not it still does."""
+        page.wait_for_function("sentence => window.said.some(one => one.includes(sentence))", arg=sentence,
+                               timeout=SETTLED_MS)
 
     def current(self, page):
         """The step the strip marks current."""
@@ -83,21 +102,21 @@ class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
                 for step in ("name", "select", "approve", "finish")].index("true")
 
     def within(self, page, selector, viewport):
-        """The element `selector`, laid out inside the gathering's head and the window: its box."""
-        box = page.locator(selector).bounding_box()
+        """The element `selector`, laid out inside the gathering's head and the window: its box and its parent's."""
+        page.locator(selector).wait_for(state="visible")
+        box, parent, head = page.eval_on_selector(selector, BOXES)
         self.assertIsNotNone(box, selector + " is laid out")
-        head = page.locator("#gather-head").bounding_box()
         self.assertTrue(head["x"] <= box["x"] and box["x"] + box["width"] <= min(head["x"] + head["width"], viewport["width"]),
                         (selector, box, head))
-        return box
+        return box, parent
 
     def strip_laid_out(self, page, viewport, rows):
         """The four steps in reading order on `rows` lines inside the head, none broken inside itself (the line between
         steps above its button, the strip wider than the head, as the phone showed it before)."""
         steps = ("name", "select", "approve", "finish")
-        boxes = [self.within(page, "#btn-gather-step-%s" % step, viewport) for step in steps]
-        for step, box in zip(steps, boxes):
-            item = page.locator("#btn-gather-step-%s" % step).locator("xpath=..").bounding_box()
+        boxes, items = zip(*(self.within(page, "#btn-gather-step-%s" % step, viewport) for step in steps))
+        boxes = list(boxes)
+        for step, box, item in zip(steps, boxes, items):
             self.assertLess(item["height"] - box["height"], 2, "step %s on one line: %s, its button %s" % (step, item, box))
         self.assertEqual(rows, len({round(box["y"]) for box in boxes}), "the steps on %d line(s): %s" % (rows, boxes))
         self.assertEqual(boxes, sorted(boxes, key=lambda box: (round(box["y"]), box["x"])), "in reading order")
@@ -136,12 +155,11 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertFalse(page.locator("#gather-finish").is_visible())
         page.locator("#btn-gather-step-finish").click()
         button.click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
-        page.wait_for_timeout(300)
+        self.wait_said(page, "Saved 2 to “Harbour Day”. " + FINISHED)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertFalse(self.shown()["open"])
-        self.assertIn("Saved 2 to “Harbour Day”. " + FINISHED, page.locator("#status-text").inner_text())
         # Finish goes to the folder just added (owner, 2026-12-19): its library view, not the gathering
+        page.wait_for_url(lambda url: parse_qs(urlsplit(url).query).get("view") == ["folder"])
         query = parse_qs(urlsplit(page.url).query)
         self.assertEqual(["folder"], query.get("view"), page.url)
         self.assertEqual([self.folder], query.get("value"), page.url)
@@ -160,7 +178,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.within(page, "#gather-finish button >> text=Back to Approve", PHONE)
         self.look(page, "phone-step4-before")
         page.locator("#btn-gather-finish-now").dblclick()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         page.wait_for_timeout(300)   # a second finish, had one been sent, answered
         self.assertEqual(1, len(self.finishes_sent()), "two presses, one finish")
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files(), "each kept one saved once")
@@ -185,11 +203,13 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertIn("1 kept, not saved yet.", said)
         problem = page.locator("#gather-finish .gather-problem")
         self.assertIn("Its share stopped answering", problem.inner_text())
-        colour, danger, size = problem.evaluate(
-            "e => { const p = document.createElement('span'); p.style.color = 'var(--danger)'; document.body.append(p);"
-            " const danger = getComputedStyle(p).color; p.remove(); return [getComputedStyle(e).color, danger, getComputedStyle(e).fontSize]; }")
-        self.assertEqual((danger, page.locator("#gather-finish .gather-card-text").first.evaluate("e => getComputedStyle(e).fontSize")),
-                         (colour, size), "why it stopped said as a problem, in the step's own size")
+        colour, danger, size, own = page.evaluate(   # one drawing: a read of the view draws the step again
+            "() => { const e = document.querySelector('#gather-finish .gather-problem');"
+            " const p = document.createElement('span'); p.style.color = 'var(--danger)'; document.body.append(p);"
+            " const danger = getComputedStyle(p).color; p.remove();"
+            " const text = document.querySelector('#gather-finish .gather-card-text');"
+            " return [getComputedStyle(e).color, danger, getComputedStyle(e).fontSize, getComputedStyle(text).fontSize]; }")
+        self.assertEqual((danger, own), (colour, size), "why it stopped said as a problem, in the step's own size")
         self.assertNotIn(FINISHED, said)
         self.assertEqual(3, self.current(page), "still at step 4")
         self.assertEqual(["gathering"], parse_qs(urlsplit(page.url).query).get("view"), "a Save cut short stays on the gathering")
@@ -197,7 +217,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertTrue(self.shown()["open"])
         self.look(page, "phone-step4-cut-short")
         page.locator("#btn-gather-finish-now").click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertEqual(0, page.locator("#gather-finish .gather-problem").count(), "why it stopped is gone once it finished")
         self.assertEqual(2, len(self.finishes_sent()))
@@ -231,20 +251,24 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
 
     def test_a_guests_photo_being_taken_in_is_said_and_the_next_press_finishes(self):
         page = self.refused_while_taken_in(DESKTOP)
-        # the index the Save queued ends and reads the view again too: let go after it, so only the step's own read tells
-        page.locator("#status-text", has_text="Folder indexed.").wait_for(timeout=SETTLED_MS)
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(500)
+        # the index the Save queued ends and reads the view again too: let go once that read is answered (its grid's
+        # cards, the last it asks after the index's end is heard), so only the step's own read tells
+        self.wait_said(page, "Folder indexed.")
+        until(page, self.view_read_since_indexed, "the view read again once its index ended")
         self.taken.set()
         page.locator("#gather-finish", has_text="2 undecided will be let go.").wait_for(timeout=SETTLED_MS)
         self.assertEqual({"imported": 2, "pending": 2}, self.counts(), "the guest's photo in the review")
         self.assertEqual(1, len(self.finishes_sent()), "no press made the step read again")
         self.look(page, "desktop-step4-taking-in")
         page.locator("#btn-gather-finish-now").click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         self.assertFalse(self.shown()["open"])
         self.assertEqual(2, len(self.finishes_sent()))
         self.assertEqual([], self.errors, "nothing thrown")
+
+    def view_read_since_indexed(self):
+        heard = [at for at, (_method, path) in enumerate(self.asked) if path.endswith("/api/folder/index-status")]
+        return bool(heard) and ("GET", "/harbour/api/library/cards") in self.asked[heard[-1]:]
 
     def test_on_the_phone_a_guests_photo_being_taken_in_is_said_within_the_window(self):
         page = self.refused_while_taken_in(PHONE, phone=True)

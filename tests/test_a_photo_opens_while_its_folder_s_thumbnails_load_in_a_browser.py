@@ -21,7 +21,7 @@ from urllib.parse import quote, urlsplit
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
-from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, Browser  # noqa: E402
+from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, Browser, until  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
 LOCAL = "http://localhost:8090"
@@ -133,12 +133,8 @@ class APhotoOpensWhileItsFoldersThumbnailsLoadInABrowser(unittest.TestCase):
         return page, wire
 
     def thumbnails_held(self, page, wire, at_least=4):
-        """Wait (5 s at most) until the grid has as many thumbnails on the wire as it will put there."""
-        for _ in range(200):
-            if len(wire.held) >= at_least:
-                return
-            page.wait_for_timeout(25)
-        self.fail("the grid never asked for %d thumbnails (held %d)" % (at_least, len(wire.held)))
+        """Wait until the grid has as many thumbnails on the wire as it will put there."""
+        until(page, lambda: len(wire.held) >= at_least, "the grid to ask for %d thumbnails" % at_least)
 
     def saved(self, page, name):
         folder = os.environ.get("TAGPUP_SCREENSHOTS")

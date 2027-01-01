@@ -68,6 +68,8 @@ class AnEmailAPersonSetsWaitsForTheAdmin(unittest.TestCase):
         press = (lambda target: target.tap(timeout=SETTLED_MS)) if phone else (lambda target: target.click(timeout=SETTLED_MS))
         wren = self.device("wren", "public", IPHONE) if phone else self.device("wren", "remote", PC)
         mine_page = self.page(wren, viewport, "/account")
+        # the page's first read of the account answered and drawn: it writes the saved email into the field
+        mine_page.locator("#account-who", has_text="You sign in as").wait_for(timeout=SETTLED_MS)
         email = mine_page.locator("#account-email")
         email.fill(THEIR_OWN, timeout=SETTLED_MS)
         mine_page.locator("#account-email-password").fill(mine.PASSWORD)
