@@ -1633,9 +1633,10 @@ def _record_renames(library, rows, state, forward):
 def _settle_renames(library, rows, forward, redo):
     """Settle renames by where each file is: at its new name (the old, undoing), recorded;
     at its old name, renamed again with `redo`, else taken out of the change (or, undoing,
-    a conflict); nowhere, a conflict. Under both names -- a copy in the way that the plan
-    cannot tell from it -- a conflict, the files left as they are, and so is the move
-    aside of the file in its way, which was only to make room for it (#269)."""
+    a conflict); nowhere, a conflict. Under both names it is one file (the fingerprint holds its file id, which a copy
+    never shares, #269): a move killed between its link and its unlink (names.move), finished by the unlink of its old
+    name and recorded; so is a second name it was left under between rename_all's two passes, a temporary one the
+    index would otherwise take for another photo."""
     finished = "done" if forward else "undone"
 
     def origin(row):
@@ -1644,39 +1645,36 @@ def _settle_renames(library, rows, forward, redo):
     def target(row):
         return row.new_path if forward else row.path
 
-    arrived, waiting, doubtful = [], [], set()
+    def one_name(row, name):
+        # Its temporary names, one a pass of rename_all may have left it under, taken away.
+        for temporary in (names.temporary_name(row.path), names.temporary_name(row.new_path)):
+            names.finish_move(temporary, name)
+
+    arrived, waiting = [], []
     for row in rows:
         if paths.same(origin(row), target(row)):
             # A rename of the case alone: both names are the one file, and the name the
             # folder lists it by says which it has (#283).
             if not _holds(origin(row), row):
                 _conflict(library, row, "not found under either name")
-            elif paths.spelled_as(target(row)):
+                continue
+            one_name(row, origin(row))
+            if paths.spelled_as(target(row)):
                 arrived.append(row)
             else:
                 waiting.append(row)
             continue
-        # Where it was first: a file there too at its new name is a copy, or in doubt.
         at_origin, at_target = _holds(origin(row), row), _holds(target(row), row)
-        if at_origin and at_target:
-            _conflict(library, row, "found under both names, one of them a copy it cannot be told from;"
-                                    " neither is renamed")
-            doubtful.add(paths.key(target(row)))
-        elif at_origin:
-            waiting.append(row)
+        if at_origin and at_target and not names.finish_move(origin(row), target(row)):
+            _conflict(library, row, "found under both names, two files; neither is renamed")
         elif at_target:
+            one_name(row, target(row))
             arrived.append(row)
+        elif at_origin:
+            one_name(row, origin(row))
+            waiting.append(row)
         else:
             _conflict(library, row, "not found under either name")
-    # A move aside of the file in the way of one left where it is.
-    making_room = [row for row in waiting if paths.key(origin(row)) in doubtful]
-    if making_room:
-        waiting = [row for row in waiting if row not in making_room]
-        if forward:
-            file_journal.withdraw(library.path, [row.id for row in making_room])
-        else:
-            for row in making_room:
-                _conflict(library, row, "left where it is: the file to take its place was found under both names")
     if waiting and redo:
         # Only onto a name that is free, or that another of these is leaving.
         ready = list(waiting)
