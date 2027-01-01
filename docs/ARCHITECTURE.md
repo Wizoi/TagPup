@@ -305,7 +305,9 @@ programs only. A moved module takes every importer with it and leaves nothing at
   process, via the CLI's `index`, asked for its progress as typed facts on its stdout, `tagpup.core.progress_line`, and
   its log to its run's own file; each run its `index` row of `job_runs`, which the Activity page reads -- the queue
   keeps no history), Suggest runs, Name faces from tags, Identify caches. **Recurring jobs**
-  (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops); `updates`, every
+  (`tagpup.jobs.recurring`: snapshots, sync; picture review: daily, stops at a hand-over (Job.stops); deleted photos:
+  daily, off Windows, removes what TagPup's bin kept past `deleted.keep_days` (`services.photos.expire_deleted`,
+  `files.recycle_bin.expire`; docs/plans/linux-install.md, "The TagPup bin"); `updates`, every
   ten minutes, registered only in a server the host started (`runtime.host_jobs`, `deploy.UNDER_HOST`): a newer release
   found, verified and staged by `tagpup.deploy.updater`, its state in the installed folder's `updates\state.json`, a job
   not run per library and so recorded in none) are
