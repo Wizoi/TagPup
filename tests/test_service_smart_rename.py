@@ -13,7 +13,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from service_fixture import TempLibrary  # noqa: E402
 
-from tagpup.files import field_values  # noqa: E402
+from tagpup.files import field_values, names  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.services import photos  # noqa: E402
 
@@ -88,7 +88,7 @@ class SmartRenaming(unittest.TestCase):
     def test_a_failed_rename_is_undone_and_the_index_left_alone(self):
         a = self.lib.photo("a.jpg")
         self.lib.add_row(a)
-        real_rename = os.rename
+        real_move = names.move
         failed = []
 
         def rename(src, dst):
@@ -97,9 +97,9 @@ class SmartRenaming(unittest.TestCase):
             if "tmp_rename_" in os.path.basename(src) and not failed:
                 failed.append(src)
                 raise PermissionError("the file is open in another program")
-            return real_rename(src, dst)
+            return real_move(src, dst)
 
-        with mock.patch("os.rename", side_effect=rename):
+        with mock.patch.object(names, "move", side_effect=rename):
             result = self.rename([a], {a: "Start"})
         self.assertFalse(result.ok)
         self.assertIn("Every photo was put back", result.message())

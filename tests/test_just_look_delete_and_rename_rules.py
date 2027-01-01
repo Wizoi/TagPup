@@ -107,7 +107,7 @@ class ASmartRenameSplitsOnce(jl.Base):
 
     def test_a_folder_not_held_failing_part_way_puts_every_photo_back_and_says_how_to_recover(self):
         from tagpup.files import names as file_names
-        real, calls = os.rename, []
+        real, calls = file_names.move, []
 
         def second_fails(source, target):
             calls.append(source)
@@ -115,7 +115,7 @@ class ASmartRenameSplitsOnce(jl.Base):
                 raise OSError("the share went away")
             return real(source, target)
 
-        with mock.patch.object(file_names.os, "rename", second_fails):
+        with mock.patch.object(file_names, "move", second_fails):
             reply = self.post("/folder/rename-photos", {"grouping": "Lighthouse",
                                                        "selection": {"paths": self.loose}})
         self.assertEqual(500, reply.status_code, reply.data)

@@ -49,6 +49,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | A write reports what changed | `tests/test_a_file_holds_what_exiftool_kept.py` |
 | A write records its row once, in the transaction that marks its file done (`store.photos.follow_fields`; a save reads its file back whole first) | `tests/test_tag_a_photo_read_it_back_and_undo.py` |
 | Check the destination before moving data into it | `tests/test_relink_checks_the_destination.py` |
+| A move to a name no file may hold never lands on a file (`names.move`: a link then an unlink off Windows, a kill between them finished by `_settle_renames`) | `tests/test_a_rename_stopped_part_way.py`, `tests/test_on_linux_a_move_never_lands_on_a_file.py`, `tests/test_rules_have_one_owner.py` |
 | The indexer writes no identity into a photo that does not decode; a photo cut short takes a tag, its picture untouched | `tests/test_no_writes_to_damaged_photos.py`, `tests/test_tag_a_photo_read_it_back_and_undo.py` |
 | A share that does not answer is not missing | `tests/test_a_share_asleep.py` |
 | Rows only in folders held or asked to add | `tests/test_roots_scenarios.py` (AFolderTheLibraryDoesNotHold), `tests/test_rows_only_in_folders_added.py` |
@@ -91,7 +92,7 @@ Read `.claude/agents/tagpup-reviewer.md` and review as it says: read-only; name 
 Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong` a wrong result the owner sees, `low`; only the first two block a merge), `file:line`, a concrete failure scenario with concrete inputs, the evidence, and confidence (confirmed, likely, possible); as a row for docs/findings.md with `| ? |`. Say plainly when nothing blocks, and what you checked. At most two rounds; the second asks which single place should own this.
 
 ## Scenarios (tests/owners.py)
-Scenario ids: F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F19 F20 F21 F27. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
+Scenario ids: F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F19 F20 F21 F24 F27. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,

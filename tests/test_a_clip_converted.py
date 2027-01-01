@@ -53,8 +53,8 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import fields, paths, processes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.files import (clip_carry, clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
-                          shares, thumbs, video_frames)
+from tagpup.files import (clip_carry, clip_convert, clip_fields, containers, field_values, in_place, names,  # noqa: E402
+                          recycle_bin, shares, thumbs, video_frames)
 from tests import oracle  # noqa: E402
 from tagpup.services import batches, clip_makings, convert, file_changes, sync, tagging  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
@@ -446,7 +446,7 @@ class CutShort(AnOldClipInTheLibrary):
                 return real(path, *args, **kwargs)
             return look
         with mock.patch.object(os, "stat", hang(os.stat)), mock.patch.object(os, "remove", hang(os.remove)), \
-                mock.patch.object(os, "rename", hang(os.rename)), mock.patch.object(shares, "LISTING_WAIT", 0.1), \
+                mock.patch.object(names, "move", hang(names.move)), mock.patch.object(shares, "LISTING_WAIT", 0.1), \
                 mock.patch.object(convert, "_reached", side_effect=lambda step: step == "temp verified" and asleep.set()):
             result = self.convert(self.source)
             asleep.clear()
