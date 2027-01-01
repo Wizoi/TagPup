@@ -17,8 +17,10 @@ version before it starts it, and before a rollback starts the version before:
    with the version), verified by gh offline against the image's trust root, the repository and signer workflow from
    the image's root-owned file (Image.signer), never machine.json, the home, an argument or a variable;
 3. that zip names the version (its VERSION.txt), and the version's folder is its unpack exactly: every member there,
-   byte for byte, and no other file but the unpack's MARK (a `__pycache__` .pyc among them: a container's servers
-   write no bytecode, host.environment) and no link;
+   byte for byte, and no other file but the unpack's MARK and no link. Bytecode is removed before (`without_bytecode`,
+   the host's): the servers the host starts write none (PYTHONDONTWRITEBYTECODE, host.environment), a Python it did
+   not start on the version's code writes it (the CLI by `docker exec`, with the image's environment), and Python runs
+   a .pyc in its source's place, so none is kept whoever wrote it;
 4. its lock is the one the image's Python environment was built from (the image owns the Python packages, owner
    2027-01-01): a release with another lock needs a newer image (`needs_a_newer_image`, asked at install too).
 
@@ -29,6 +31,7 @@ is not stopped by it, nor a file changed between the check and the server readin
 import hashlib
 import json
 import os
+import shutil
 import stat
 import subprocess
 import zipfile
@@ -60,6 +63,8 @@ Image = namedtuple("Image", "trust_root signer python lock")
 IMAGE = Image("/opt/tagpup/trust/trusted_root.jsonl", "/opt/tagpup/trust/signer.json", "/opt/tagpup/env/bin/python",
               "/opt/tagpup/env/lock.txt")
 NEWER_IMAGE = "pull the new image"
+#: The folder Python writes a module's bytecode in, beside its source.
+BYTECODE = "__pycache__"
 
 
 def bundle_of(zip_path):
@@ -142,6 +147,22 @@ def _digest(stream):
 def _linked(info):
     """A link, as the container's Linux has them (the check runs in a container alone)."""
     return stat.S_ISLNK(info.st_mode)
+
+
+def without_bytecode(folder):
+    """Remove every BYTECODE folder under the version folder `folder`, before it is checked (the module's 3): (how
+    many were removed, why one could not be, or None). A link is never followed: rmtree refuses one, and so the check."""
+    removed = 0
+    for top, dirs, _files in os.walk(folder):   # unbounded: the installed folder's own version, no link followed
+        if BYTECODE in dirs:
+            dirs.remove(BYTECODE)
+            try:
+                shutil.rmtree(os.path.join(top, BYTECODE))
+            except OSError as e:
+                return removed, "its %s could not be removed (%s)" % (os.path.relpath(
+                    os.path.join(top, BYTECODE), folder).replace(os.sep, "/"), type(e).__name__)
+            removed += 1
+    return removed, None
 
 
 def unlike(folder, zip_path, name):

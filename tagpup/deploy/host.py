@@ -76,7 +76,8 @@ installer wrote.
   version's host is never taken, nor the volume's run by `bootstrap`: a new host comes with a new image); the servers
   run on the image's Python environment (attestation.Image's `python`, PYTHONDONTWRITEBYTECODE set by the host, so no
   .pyc is written beside a version's files); and the first thing a start and a rollback do is check the version
-  (`Host._refused`, tagpup.deploy.attestation's `refusal`: no older than the image's release, its kept zip verified by
+  (`Host._refused`: the bytecode a Python the host did not start wrote removed, said, attestation.without_bytecode;
+  then tagpup.deploy.attestation's `refusal`: no older than the image's release, its kept zip verified by
   gh offline against the image's trust root, every file that zip's member and no other, its lock the image's). A
   version refused is said in a sentence and never tried again: the version before it (`previous`) is started, itself
   checked, or with none the host stops, said. The check stops persistence across a restart only.
@@ -243,7 +244,7 @@ def environment(installed, home, machine, tools, environ=None, container=IN_A_CO
     given.update({"PATH": os.pathsep.join(folders + system),
                   "UV_PYTHON_INSTALL_DIR": os.path.join(tools, UV_PYTHON), "UV_PYTHON_PREFERENCE": UV_PYTHON_PREFERENCE,
                   "UV_CACHE_DIR": os.path.join(installed, UV_CACHE)})
-    if container:   # no bytecode: a .pyc beside a version's files is a file its release does not hold
+    if container:   # no bytecode beside a version's files: its start removes what another Python wrote
         given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
                       "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1",
                       "PYTHONDONTWRITEBYTECODE": "1"})
@@ -563,7 +564,12 @@ class Host:
         """In a container, why version `name` is not started (attestation.refusal), a Refusal; else None."""
         if not self.container:
             return None
-        why = attestation.refusal(self.installed, name, self.variant, self._drop(), self.image, self.env)
+        removed, why = attestation.without_bytecode(self._code(name))
+        if removed:
+            self.say("TagPup %s: %d bytecode folder%s (%s) a Python the host did not start wrote beside its files %s "
+                     "removed before its check." % (name, removed, "s" if removed > 1 else "", attestation.BYTECODE,
+                                                    "were" if removed > 1 else "was"))
+        why = why or attestation.refusal(self.installed, name, self.variant, self._drop(), self.image, self.env)
         return Refusal("TagPup %s is refused at its start: %s" % (name, why)) if why else None
 
     def _roll_back(self, new, previous, why):

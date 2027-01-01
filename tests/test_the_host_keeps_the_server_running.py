@@ -63,6 +63,7 @@ import contextlib
 import io
 import json
 import os
+import py_compile
 import runpy
 import shutil
 import subprocess
@@ -872,11 +873,10 @@ class TheHost(unittest.TestCase):
         self.version(V1)
         self.released(V1)
         serving.write_current(self.installed, V1)
-        added = os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup", "__pycache__", "host.cpython-311.pyc")
-        os.makedirs(os.path.dirname(added))
+        added = os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup", "usercustomize.py")
         with open(added, "wb") as handle:
-            handle.write(b"planted")
-        for lock, why in ((LOCK, "tagpup/__pycache__/host.cpython-311.pyc is not a file of its release"),
+            handle.write(b"# planted\n")
+        for lock, why in ((LOCK, "tagpup/usercustomize.py is not a file of its release"),
                           (b"flask==3.1.0\n", "it needs a newer image: its lock is not the one the image's Python "
                                               "environment was built from (pull the new image)")):
             with self.subTest(why):
@@ -888,8 +888,29 @@ class TheHost(unittest.TestCase):
                               stopped)
                 self.assertIn("Stopped: " + stopped, self.said)
                 self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
-            if os.path.isdir(os.path.dirname(added)):
-                shutil.rmtree(os.path.dirname(added))   # the next: the version whole, its lock not the image's
+            if os.path.isfile(added):
+                os.remove(added)   # the next: the version whole, its lock not the image's
+
+    def test_in_a_container_bytecode_a_python_not_the_hosts_wrote_is_removed_before_the_check_and_the_version_started(self):
+        """The owner ran the CLI by `docker exec` (the image's environment, not the host's): Python wrote bytecode beside
+        the version's files. At the next restart, the last update steady, that bytecode is removed, said, and the
+        version checked and started; a .pyc is never run in its source's place."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        code = os.path.join(self.installed, deploy.VERSIONS, V1)
+        written = [py_compile.compile(os.path.join(code, *each.split("/")), doraise=True)
+                   for each in ("tagpup/deploy/host.py", "tagpup/core/serving.py")]
+        self.assertTrue(all(os.path.isfile(each) for each in written), written)
+        host = self.host(until=lambda: self.answers(V1), stop=lambda: bool(self.state().get("stopped")),
+                         container=True, image=self.image())
+        with self.assertRaises(Enough, msg=self.said):
+            host.run()
+        host.stop()
+        self.assertIn("TagPup %s: 2 bytecode folders (__pycache__) a Python the host did not start wrote beside its "
+                      "files were removed before its check." % V1, self.said)
+        self.assertEqual([], [each for each in written if os.path.exists(os.path.dirname(each))])
+        self.assertEqual([V1], self.checks())
 
     def test_in_a_container_an_image_of_the_release_rolled_back_from_installs_it_though_the_gate_would_leave_it(self):
         """The update to V2 did not come up and was rolled back to V1; the owner pulls the image published for V2. V1 is
