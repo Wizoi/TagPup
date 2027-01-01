@@ -26,6 +26,7 @@ import os
 
 from flask import Blueprint, abort, jsonify, make_response, request
 
+from tagpup import logs
 from tagpup.core import library as libraries
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
@@ -170,8 +171,9 @@ def first_admin():
     if result.refused:
         return responses.refused(result)
     if remote:
-        logger.info("TagPup: the admin was made at %s from %s.", result.details["made_at"],
-                    address or "an address the proxy did not give")
+        # Said where the code was printed (stdout: `docker logs`), and logged: a claim by someone else is seen there.
+        logs.tell(logger, "the admin was made at %s from %s." % (result.details["made_at"],
+                                                                 address or "an address the proxy did not give"))
     return jsonify({"success": True, "changed": result.changed, "person_id": result.details["person_id"]})
 
 

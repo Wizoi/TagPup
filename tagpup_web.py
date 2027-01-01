@@ -135,12 +135,8 @@ def release(sockets):
 
 
 def tell(line):
-    """Say `line` at the launcher's window -- the log goes only to its file -- and log it."""
-    logger.info(line)
-    try:
-        print("TagPup: " + line, flush=True)
-    except (OSError, ValueError, AttributeError):
-        pass   # no console (pythonw.exe)
+    """Say `line` at the launcher's window and log it (logs.tell)."""
+    logs.tell(logger, line)
 
 
 def public_address_looks():
@@ -165,12 +161,13 @@ def served_libraries(startup=None):
 def say_setup_code(data_folder, door_address):
     """A container's first start: the setup code for its first admin minted (accounts.mint_setup_code) and printed, the
     one line holding it, to stdout alone -- never through logging, whose file the Activity page serves and backups hold.
-    Why none was minted is logged, with nothing of a code in it."""
+    Why none was minted is said at stdout too, and logged (tell): in a container stdout is all its owner reads before
+    an admin exists; nothing of a code in it."""
     code, why = accounts.mint_setup_code(data_folder, door_address)
     if code is not None:
         print(accounts.setup_code_said(code, door_address), flush=True)
     elif why is not None:
-        logger.info(why)
+        tell(why)
 
 
 def main(argv=None):

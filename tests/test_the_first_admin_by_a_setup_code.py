@@ -2,17 +2,21 @@
 it at the private address (Integration, I91; docs/plans/linux-install.md, "The setup code", Q11).
 
 The start prints one line holding the code, to stdout, and keeps only its digest in memory: no file under the home holds
-the code or its hash, the log included. The private address then answers the claim and the sign-in page alone while no
+the code or its hash, the log included. Why a start minted none, and the claim that made the admin, are said at stdout
+too (`docker logs`, all a container's owner reads before an admin exists), and logged. The private address then answers the claim and the sign-in page alone while no
 accounts file is there (auth.SETTING_UP); every other route is 503, and with that arm taken away the claim is too. The
 public door and a server outside a container never take a claim; the local door makes the first admin as before. Two
 claims at once make one admin, the loser told 404 as a route not there; a wrong code is counted before any password is
 hashed, the tenth ends the code, and the right one after it is refused in the one sentence a wrong, an expired, a
-replaced and a never printed code all get. A home that holds a library or an accounts file prints no code.
+replaced and a never printed code all get. A home that holds a library or someone's account prints no code, and
+says why.
 
 Each test in a home of its own, through Flask's test client; fictional names and example.org only.
 """
 import base64
+import contextlib
 import hashlib
+import io
 import logging
 import os
 import re
@@ -60,14 +64,21 @@ class AContainersFirstStart(unittest.TestCase):
         self.printed = []
 
     def start(self):
-        """The server's start as tagpup_web.main makes it: the code minted and its one line printed; the code, or None."""
-        before = len(self.printed)
-        with mock.patch.object(tagpup_web, "print", side_effect=lambda line, **_kw: self.printed.append(line),
-                               create=True):
-            tagpup_web.say_setup_code(self.home.data, auth.private_address())
-        lines = self.printed[before:]
+        """The server's start as tagpup_web.main makes it: the code minted and its one line printed, or why not said;
+        the code, or None. What it wrote to stdout is kept in self.printed."""
+        lines = self.stdout_of(lambda: tagpup_web.say_setup_code(self.home.data, auth.private_address()))
         self.assertLessEqual(len(lines), 1, "one line a start")
-        return SAID.search(lines[0]).group(1) if lines else None
+        codes = [found.group(1) for found in map(SAID.search, lines) if found]
+        return codes[0] if codes else None
+
+    def stdout_of(self, work):
+        """The lines `work()` writes to stdout, kept in self.printed too."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            work()
+        lines = out.getvalue().splitlines()
+        self.printed.extend(lines)
+        return lines
 
     def claim(self, code, app=None, base=PRIVATE_URL, login="warden", headers=None):
         return (app or self.private).test_client().post(
@@ -89,13 +100,20 @@ class TheOwnerClaimsTheFirstAdmin(AContainersFirstStart):
         for page in ("/signin", "/signin/signin.js", "/signin/signin.css", "/common/api.js", "/common/door.css"):
             with self.subTest(page=page):
                 self.assertEqual(200, client.get(page, base_url=PRIVATE_URL).status_code)
+        replies = []
         with self.assertLogs("tagpup.web.accounts_routes", "INFO") as logged:
             # A cookie of a home before reaches the page still: nobody is signed in while nobody has an account.
-            reply = self.claim(code, headers={"Cookie": "%s=a-session-of-another-home" % auth.COOKIE})
+            said = self.stdout_of(lambda: replies.append(
+                self.claim(code, headers={"Cookie": "%s=a-session-of-another-home" % auth.COOKIE})))
+        reply = replies[0]
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
         self.assertEqual(1, reply.get_json()["changed"])
         self.assertIn("the admin was made at", logged.output[-1])
         self.assertIn("from %s." % ADDRESS, logged.output[-1])
+        self.assertEqual(1, len(said), "the claim said where the code was printed, as a claim by someone else would be")
+        self.assertTrue(said[0].startswith("TagPup: the admin was made at "), said)
+        self.assertIn("from %s." % ADDRESS, said[0])
+        self.assertNotIn(code, said[0] + logged.output[-1])
         added = accounts.events(self.accounts, kind="added")
         self.assertEqual([(reply.get_json()["person_id"], ADDRESS)], [(event[1], event[3]) for event in added])
         signed = client.post("/api/signin", base_url=PRIVATE_URL, headers=SIGNED,
@@ -206,7 +224,7 @@ class WhatTheStartPrints(AContainersFirstStart):
                     self.assertNotIn(secret, data, name)
         self.assertGreaterEqual(looked, 2, "the log and the accounts file were looked in")
 
-    def test_a_home_with_a_library_prints_nothing_and_neither_does_one_with_no_private_address_or_no_container(self):
+    def test_a_home_with_a_library_or_no_private_address_says_why_at_stdout_and_one_out_of_a_container_nothing(self):
         with mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": PUBLIC}), self.assertLogs("tagpup_web", "INFO") as logged:
             self.assertIsNone(self.start())
         self.assertEqual([accounts.NO_CODE_DOOR], [record.getMessage() for record in logged.records])
@@ -217,18 +235,19 @@ class WhatTheStartPrints(AContainersFirstStart):
         with self.assertLogs("tagpup_web", "INFO") as logged:
             self.assertIsNone(self.start())
         self.assertEqual([accounts.NO_CODE_LIBRARY], [record.getMessage() for record in logged.records])
-        self.assertEqual([], self.printed)
+        # `docker logs` is all the owner reads before an admin exists: each sentence there too, and no code.
+        self.assertEqual(["TagPup: " + accounts.NO_CODE_DOOR, "TagPup: " + accounts.NO_CODE_LIBRARY], self.printed)
         self.assert_refused(self.claim("anything"))
         self.assertFalse(accounts.is_there(self.accounts))
 
-    def test_a_home_whose_admin_was_made_at_this_pc_prints_nothing(self):
+    def test_a_home_whose_admin_was_made_at_this_pc_prints_no_code_and_says_why(self):
         self.assertEqual(200, self.local.test_client().post(
             CLAIM, base_url=LOCAL, json={"login": "warden", "display_name": "Ada Warden", "password": PASSWORD}
         ).status_code)
         with self.assertLogs("tagpup_web", "INFO") as logged:
             self.assertIsNone(self.start())
         self.assertEqual([accounts.NO_CODE_ACCOUNTS], [record.getMessage() for record in logged.records])
-        self.assertEqual([], self.printed)
+        self.assertEqual(["TagPup: " + accounts.NO_CODE_ACCOUNTS], self.printed)
         self.assertEqual(404, self.claim("anything", login="rook").status_code)
 
 if __name__ == "__main__":
