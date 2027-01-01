@@ -27,7 +27,7 @@ from tagpup.core.result import Refused  # noqa: E402
 from tagpup.services import accounts, alerts, link_tokens, public_door, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 
-#: The example instant CLOSES shows how a date is written: its digits are no value.
+#: The example instant drop.closes() shows how a date is written: its digits are no value.
 EXAMPLE = "2026-12-31T23:59:59Z"
 
 
