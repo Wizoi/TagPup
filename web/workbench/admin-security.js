@@ -13,7 +13,7 @@ import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { icon } from './common/icons.js';
 import { sizeSaid } from './common/sizes.js';
-import { settingRow } from './settings-rows.js';
+import { lockedRow } from './settings-rows.js';
 import { WHERE } from './settings-here.js';
 
 const number = value => value.toLocaleString();
@@ -37,7 +37,7 @@ const WORDS = {
 
 function valueRow({ key, label, unit, value, default: byDefault, said, set_in: setIn }) {
     const words = WORDS[unit];
-    return settingRow({ key }, label, `Default: ${words(byDefault, said)}. ${WHERE[setIn]()}`,
+    return lockedRow({ key }, label, `Default: ${words(byDefault, said)}. ${WHERE[setIn]()}`,
         buildElement('div', { className: 'settings-fixed', text: words(value, said) }));
 }
 

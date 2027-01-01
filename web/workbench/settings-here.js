@@ -13,7 +13,7 @@
 import { api, failureSaid } from './common/api.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { albumsShown, showAlbums } from './common/features.js';
-import { settingRow } from './settings-rows.js';
+import { lockedRow, settingRow } from './settings-rows.js';
 import { state } from './state.js';
 
 const names = value => value.join(', ') || 'None';
@@ -103,7 +103,7 @@ function show(main) {
     const places = {};
     const fixed = FIXED.map(({ key, label, hint }) => {
         places[key] = buildElement('div', { className: 'settings-held' });
-        return settingRow({ key }, [label, ' ', buildElement('span', { className: 'settings-lock', text: 'Locked' })], hint, places[key]);
+        return lockedRow({ key }, label, hint, places[key]);
     });
     const problem = buildElement('p', { className: 'validation-error', attrs: { role: 'alert' } });
     const said = buildElement('p', { className: 'settings-info', attrs: { role: 'status' } });

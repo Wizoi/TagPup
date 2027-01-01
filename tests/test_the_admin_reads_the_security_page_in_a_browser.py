@@ -52,6 +52,9 @@ def drawn(test, page, viewport):
                          section.locator(".settings-row").evaluate_all("rows => rows.map(row => row.dataset.key)"))
     rows = page.eval_on_selector_all(".security-page .settings-row", "rows => rows.map(row => row.innerText)")
     test.assertTrue(all("Default: " in row and "Fixed in the code." in row for row in rows), rows[:3])
+    marks = page.eval_on_selector_all(".security-page .settings-row", "rows => rows.map(row => "
+                                      "[...row.querySelectorAll('.settings-label .settings-lock')].map(mark => mark.textContent))")
+    test.assertEqual([["Locked"]] * len(rows), marks, "each row says it is not changed here")
     test.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"], page.url)
     return said
 

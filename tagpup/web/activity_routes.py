@@ -51,7 +51,7 @@ raw, downloaded) show background work. What it asks:
   (tagpup.services.security_values, docs/plans/security-page.md), the values held in tagpup/web, tagpup.logs and
   tagpup.jobs given to it as a `Held` read from their constants at each ask; never kept by a browser (no-store).
 - GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
-  Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
+  Admin entry's count. GET /api/activity/overview: that and the cards' facts (home_status.overview).
 - GET /api/activity/changes?by=&what=&days=&limit=: every library's History as one list (activity.changes), each line
   naming its library; an undo is that library's own route, /<library>/api/history/<id>/undo. GET
   /api/activity/looked?who=&days=: what people looked at, over every library (usage.looked). Nothing is withheld from

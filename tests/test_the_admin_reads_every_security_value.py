@@ -100,6 +100,7 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                 self.assertIn(value["unit"], security_values.UNITS)
                 self.assertEqual(("code", None), (value["set_in"], value["editable"]))
                 self.assertTrue(value["label"])
+                self.assertNotIn("null", value["label"], "a label is what the admin reads, not the reply's words")
                 self.assertEqual(value["unit"] in (security_values.SECONDS, security_values.DAYS, security_values.LIMIT),
                                  value["said"] is not None, "a length and a limit are said in words, a number is not")
         values = values_of(said)
@@ -108,6 +109,10 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                          values["account_limit"]["default"])
         self.assertEqual("%d in %s, then refused for %s" % (limit.failures, durations.said(limit.window),
                                                           durations.said(limit.lock)), values["account_limit"]["said"])
+        self.assertEqual("{:,} in {}".format(drop.UPLOADS_PER_LINK.failures,
+                                             durations.said(drop.UPLOADS_PER_LINK.window)),
+                         values["uploads_per_link"]["said"].removeprefix("at most "),
+                         "a limit's count is grouped, as the page groups a count")
         self.assertEqual(accounts.SHORT_SESSION.total_seconds(), values["short_session"]["default"])
         self.assertEqual(durations.said(accounts.SHORT_SESSION), values["short_session"]["said"])
         self.assertEqual(accounts.MOST_SESSION.days, values["most_session"]["default"])

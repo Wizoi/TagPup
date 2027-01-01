@@ -11,7 +11,7 @@
  * `?view=gathering`, the admin's: a new gathering's Name step and the gatherings not finished, web/tagpup/gathering-name.js;
  * docs/plans/gather-redesign.md, V4), Tags (the workbench page's `#tags`, web/workbench/tags.js) and, at its foot,
  * one entry of the two: Admin for an admin (the workbench page's `#admin`: what needs attention, how many on its icon,
- * and the pages Status, People & access, Activity and Settings; web/workbench/admin.js), History for a contributor (its
+ * and the pages Status, People & access, Activity, Settings and Security; web/workbench/admin.js), History for a contributor (its
  * `#history`, their own changes: web/workbench/history.js). The phone's page builds no header, so it has no rail.
  *
  * Every page is the one server's (DECISIONS 2026-12-11, FACES IS A PAGE OF TAGPUP), so every entry is an address on it,
@@ -51,7 +51,7 @@ export const RAIL_ENTRIES = Object.freeze([
     { id: 'gather', page: 'tagpup', hash: '', view: 'gathering', needs: 'admin', label: 'Gather', title: "Gather: an event's photos from Google Photos, OneDrive and guests, into a folder" },
     { id: 'tags', page: 'workbench', hash: '#tags', needs: 'admin', label: 'Tags', title: 'Tags: the tag tree, its people and groups' },
     { id: 'history', page: 'workbench', hash: '#history', foot: true, needs: 'contribute', unless: 'admin', label: 'History', title: "History: the library's last changes, each undoable" },
-    { id: 'admin', page: 'workbench', hash: '#admin', foot: true, needs: 'admin', label: 'Admin', title: 'Admin: what needs attention, Status, people, activity and settings' },
+    { id: 'admin', page: 'workbench', hash: '#admin', foot: true, needs: 'admin', label: 'Admin', title: 'Admin: what needs attention, Status, people, activity, settings and security' },
 ]);
 
 /** Each entry's icon, by a name written out (tests/frontend/icons.test.mjs reads it). */
