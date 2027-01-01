@@ -238,6 +238,30 @@ class WhenNotificationsMayHaveBeenMissed(Base):
         wait_until(lambda: self.synced)
         self.assertEqual([("harbour", None)], self.synced)
 
+    def test_an_overflow_that_lost_its_folders_watches_watches_again_before_it_syncs_whole(self):
+        # inotify's: a watch a folder, taken as a folder made is read, and an overflow loses those notifications too.
+        scheduled = []
+
+        def observer():
+            made = watching.make_observer()
+            schedule = made.schedule
+
+            def recorded(handler, path, **options):
+                if options.get("recursive"):
+                    scheduled.append(list(self.synced))   # what was synced when the root's watch was made
+                return schedule(handler, path, **options)
+            made.schedule = recorded
+            return made
+        watcher = self.started(self.make(observer=observer))
+        self.assertEqual([[]], scheduled)
+        with self.assertLogs("tagpup.jobs.watching", level="WARNING") as said:
+            watcher.notice(paths.key(self.root), watching.Overflow(self.root, watching._Lately().said(), rewatch=True))
+        wait_until(lambda: self.synced)
+        self.assertEqual([("harbour", None)], self.synced)
+        self.assertEqual([[], []], scheduled, "not watched again before the whole sync")
+        self.assertEqual([paths.stored(self.root)], watcher.watched())
+        self.assertIn("watching it again", said.output[0])
+
     @unittest.skipUnless(os.name == "nt", "Windows' notifications")
     def test_windows_says_so_by_a_read_of_nothing(self):
         from watchdog.observers.api import EventQueue, ObservedWatch

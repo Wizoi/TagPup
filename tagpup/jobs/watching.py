@@ -64,11 +64,14 @@ notifications under it, 6 under this one, and the writes took 4.7 s a file again
 
 On Linux a watch asks inotify for as much (EVENTS, the mask watchdog builds of it): no open, no access, no close
 without a write, so an index reading a folder's photos notifies nothing. inotify takes a watch for each folder under a
-watched one, and an instance for each watched folder, up to the user's limits (max_user_watches, max_user_instances): a
-folder a limit refuses -- as its watch starts, or a folder made under it later -- is not watched, said in a sentence
-(LIMITS; status), its libraries synced whole once, and it is not asked again before start(): each ask walks the whole
-folder again. What the bin keeps is never a photo (images.is_found), and a folder of it or a name gone from it
-(paths.in_bin) is nothing to sync.
+watched one, and an instance for each watched folder, up to the user's limits (max_user_watches, max_user_instances). A
+folder under a watched one gets its watch as its notification is read: watchdog's for a folder made, the emitter's for a
+folder moved in from outside the watch (another root, a staging folder), which watchdog gives none. The kernel's queue
+overflowing loses the notifications of the folders made meanwhile with them, so the watch is made again (its start
+walks every folder) before its libraries are synced whole. A folder a limit refuses -- as its watch starts, or a folder
+made or moved under it later -- is not watched, said once in the log in a sentence (LIMITS), its libraries synced whole
+once, and it is not asked again before start(): each ask walks the whole folder again. What the bin keeps is never a
+photo (images.is_found), and a folder of it or a name gone from it (paths.in_bin) is nothing to sync.
 
 `busy()` is true while a sync it started runs, and from when a folder's notifications settled until it is synced or
 found TagPup's own: an update waits for it (tagpup.web.lifecycle). stop() stops the watches and waits for that sync to end; start()
@@ -125,7 +128,7 @@ COUNTED = 60
 _KINDS = {1: "added", 2: "removed", 3: "modified", 4: "renamed"}
 
 #: Why a watch Linux refused is not watched, by the errno watchdog raises for each of its limits (inotify_c._raise_error):
-#: the status's `not_watched` of the folder, and its log line.
+#: its log line.
 LIMITS = {
     errno.ENOSPC: "Linux lets this user watch fewer folders than it holds (fs.inotify.max_user_watches, one watch a "
                   "folder): raise it and restart TagPup",
@@ -143,18 +146,20 @@ def _limit_refused(e):
 
 
 class Overflow(FileSystemEvent):
-    """Windows dropped notifications for a watched folder: its buffer overflowed. `read_lately` says how many its
-    watch read in the COUNTED seconds before (_Lately.said)."""
+    """Notifications for a watched folder were dropped: Windows' buffer, or the kernel's inotify queue, overflowed.
+    `read_lately` says how many its watch read in the COUNTED seconds before (_Lately.said). `rewatch`: the watch lost
+    its folders' watches with them (inotify's, one a folder, taken as a folder made is read), so it is made again;
+    Windows' one recursive handle loses none."""
     event_type = "overflow"
     is_synthetic = True
 
-    def __init__(self, src_path, read_lately):
+    def __init__(self, src_path, read_lately, rewatch=False):
         super().__init__(src_path)
-        self.read_lately = read_lately
+        self.read_lately, self.rewatch = read_lately, rewatch
 
 
 class Refused(FileSystemEvent):
-    """Linux refused a watch for a folder made under a running one: `said` is the limit's sentence (LIMITS)."""
+    """Linux refused a watch for a folder made or moved under a running one: `said` is the limit's sentence (LIMITS)."""
     event_type = "refused"
     is_synthetic = True
 
@@ -271,10 +276,12 @@ def _tell_overflow(inotify_c):
 
 
 def _inotify_observer():
-    """watchdog's inotify observer, asking for EVENTS and telling the watcher what watchdog passes over: its queue
-    overflowed (Overflow), and a watch refused for a folder made under a running one (Refused, once a watch), which
-    watchdog skips, leaving that folder unwatched and unsaid. A watch refused as it starts closes what it opened --
-    the watches it took count toward the user's limit -- and schedule raises, as watchdog's does."""
+    """watchdog's inotify observer, asking for EVENTS and taking or telling what watchdog passes over: its queue
+    overflowed (Overflow, to watch again); a folder moved in from outside the watch, which watchdog gives events for its
+    files and no watch (its own TODO in Inotify.read_events), watched here; and a watch refused for a folder made or
+    moved under a running one (Refused, once a watch), which watchdog skips, leaving that folder unwatched and unsaid.
+    A watch refused as it starts closes what it opened -- the watches it took count toward the user's limit -- and
+    schedule raises, as watchdog's does."""
     from watchdog.observers import inotify_c
     from watchdog.observers.api import BaseObserver
     from watchdog.observers.inotify import InotifyEmitter
@@ -312,9 +319,26 @@ def _inotify_observer():
             _overflowed.seen = False
             events = super().read_events(*args, **kwargs)
             self.read_lately.add(action for event in events for bits, action in actions if event.mask & bits)
+            if self.is_recursive:
+                for event in events:
+                    # A folder moved within the watch keeps its watches: watchdog moved them to its new name.
+                    if event.is_directory and event.is_moved_to and event.src_path not in self._wd_for_path:
+                        self._moved_in(event.src_path)
             if _overflowed.seen:
-                self._told(Overflow(os.fsdecode(self._path), self.read_lately.said()))
+                self._told(Overflow(os.fsdecode(self._path), self.read_lately.said(), rewatch=True))
             return events
+
+        def _moved_in(self, path):
+            """Watch the folder `path`, moved in from outside the watch, and the folders under it, before the emitter
+            walks it for the files it holds (generate_sub_created_events): a file made in it meanwhile is in that walk. A
+            refusal by a limit is told (_add_watch); a folder moved on again is its new parent's to notify."""
+            with self._lock:
+                if self._closed:
+                    return
+                try:
+                    self._add_dir_watch(path, self._event_mask, recursive=True)
+                except OSError:
+                    pass
 
     class TellingBuffer(InotifyBuffer):
         def __init__(self, path, *, recursive, event_mask, told):
@@ -361,7 +385,8 @@ def make_observer():
 class _Handler(FileSystemEventHandler):
     #: What a watch of a folder dispatches (_filtering): a file made, written (modified, and closed after a write) or
     #: gone, a name moved, a folder gone or moved -- what can change a photo's row -- and the watcher's own two. Not a
-    #: folder made or modified: its files are notified one by one (notice).
+    #: folder made or modified: its files are notified one by one (notice); one moved in from outside the watch is
+    #: watched as inotify's reader reads it (_inotify_observer), its files notified as made.
     EVENTS = (FileCreatedEvent, FileModifiedEvent, FileClosedEvent, FileDeletedEvent, FileMovedEvent, DirDeletedEvent,
               DirMovedEvent, Overflow, Refused)
 
@@ -416,7 +441,8 @@ class Watcher:
         self._make_observer, self.max_watches = observer, max_watches
         self._lock = threading.Lock()
         #: root key -> {"path", "libraries": {library key: Library}, "watch", "absent", "refused"}: `refused`, why one of
-        #: Linux's limits refused its watch (LIMITS), or None; not asked again before start().
+        #: Linux's limits refused its watch (LIMITS), or None; not asked again before start(). "rewatch" while an
+        #: overflow waits for its watch to be made again (notice).
         self._roots = {}
         #: parent key -> {"path", "watch"}: the parent of each folder watched, watched without its
         #: subfolders, since a watch on a folder sees nothing of the folder's own rename.
@@ -502,14 +528,13 @@ class Watcher:
 
     def status(self):
         """What the Activity page shows: {"running", "roots": [{"path", "watched", "absent",
-        "libraries", and "not_watched" for a folder one of Linux's limits refused: why (LIMITS)}], "libraries": {name: {"last_event", "pending_folders", "whole_pending",
+        "libraries"}], "libraries": {name: {"last_event", "pending_folders", "whole_pending",
         "last_sync", "not_watched"}}, "syncing": {"library", "folder", "started", "walking_at"} or None}: `walking_at`,
         the folder its walk is at (tagpup.services.sync.walking_at_into), the one part of how far it got held here; its
         phase and counts are its run's row, the `sync` job's (recurring.sync_whole; tagpup.web.activity_routes)."""
         with self._lock:
-            roots = [dict({"path": root["path"], "watched": root["watch"] is not None, "absent": root["absent"],
-                           "libraries": sorted(library.name for library in root["libraries"].values())},
-                          **({"not_watched": root["refused"]} if root["refused"] else {}))
+            roots = [{"path": root["path"], "watched": root["watch"] is not None, "absent": root["absent"],
+                      "libraries": sorted(library.name for library in root["libraries"].values())}
                      for root in self._roots.values()]
             found = {}
             for key, name in self._names.items():
@@ -564,7 +589,13 @@ class Watcher:
             return
         if isinstance(event, Overflow):
             logger.warning("Notifications for the watched folder %s were lost (they overflowed) after its watch "
-                           "read %s; syncing its libraries whole.", event.src_path, event.read_lately)
+                           "read %s; %ssyncing its libraries whole.", event.src_path, event.read_lately,
+                           "watching it again and " if event.rewatch else "")
+            if event.rewatch:
+                # Made again at the thread's next look (_look), before the whole sync, which waits DEBOUNCE after it.
+                with self._lock:
+                    root["rewatch"] = True
+                self._look_soon.set()
             self._note_whole(libraries)
             return
         if isinstance(event, Refused):
@@ -869,6 +900,9 @@ class Watcher:
         # kept while its emitter lives, and none is made until it answers.
         states = sync_service.watch_states([root["path"] for _key, root in roots], on_back=self._heard_back)
         for key, root in roots:
+            with self._lock:
+                # Its notifications overflowed and took the watches of folders made meanwhile (notice): made again.
+                rewatch = root.pop("rewatch", False)
             if root["refused"]:
                 # Refused by one of Linux's limits (LIMITS): a watch it still has let go of (_refused_later), none asked.
                 with self._lock:
@@ -885,11 +919,11 @@ class Watcher:
                 elif state == "gone":
                     root.pop("away_at", None)
             watch = root["watch"]
-            if watch is not None and (state == "gone" or not _emitter_alive(observer, watch)):
+            if watch is not None and (state == "gone" or rewatch or not _emitter_alive(observer, watch)):
                 with self._lock:
                     dead = self._detach(root)
                 self._unschedule(observer, dead)
-                if there:
+                if there and not rewatch:
                     logger.warning("The watch on %s failed; watching it again and syncing its libraries whole.",
                                    root["path"])
                     self._note_whole(list(root["libraries"].values()))
