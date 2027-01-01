@@ -112,9 +112,9 @@ class TheHostInAContainer(unittest.TestCase):
         self.assertEqual(mounts.on(os.path.realpath(self.home.root), mounts.read()).kind, facts.owners[0].kind)
         with mock.patch.object(mounts, "MOUNT_TABLE", self.home.root):   # a folder: its read fails
             unread = account.posix_facts((self.home.root,))
+            why = account.posix_refusal(unread)   # the sentence names the table as it is when the judge is asked
         self.assertIsNone(unread.owners[0].kind)
-        self.assertIn("the filesystem %s is on (%s) could not be read" % (self.home.root, self.home.root),
-                      account.posix_refusal(unread))
+        self.assertIn("the filesystem %s is on (%s) could not be read" % (self.home.root, self.home.root), why)
 
     def test_a_second_volume_under_the_home_is_judged_as_the_home_is(self):
         """The libraries are in <home>/data: a share of the NAS mounted there is refused, as the home on it would be."""
