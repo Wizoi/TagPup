@@ -234,6 +234,17 @@
     display: none;
 }
 
+/* What went right (the admin made by the setup code), not a refusal. */
+.door-said.signin-told {
+    background: color-mix(in srgb, var(--ok) 14%, transparent);
+    color: var(--ok);
+}
+
+/* The sign-in page's two halves (the setup code's form, the sign-in form) lay out as the card's own rows. */
+.door-card > section:not([hidden]) {
+    display: contents;
+}
+
 .door-note {
     margin: 0;
     color: var(--text-secondary);

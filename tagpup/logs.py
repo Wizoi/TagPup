@@ -247,6 +247,17 @@ def to_file(program, level=logging.INFO, quiet=False):
     return path
 
 
+def tell(logger, line):
+    """Say `line` at the console -- stdout: the launcher's window, a container's `docker logs` -- as "TagPup: <line>",
+    and log it through `logger`: the log goes only to its file (to_file), which a container's owner cannot read without a
+    shell. Nothing secret in it: the log is served on the Activity page and backed up."""
+    logger.info(line)
+    try:
+        print("TagPup: " + line, flush=True)
+    except (OSError, ValueError, AttributeError):
+        pass   # no console (pythonw.exe)
+
+
 # ---- The refused requests' own log ---------------------------------------------------------------------------------
 #
 # A flood of refused requests at a remote door left no record of its volume or its addresses, and a line a request in

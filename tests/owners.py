@@ -962,6 +962,11 @@ SCENARIOS = {
             "redirect, a page, 10 MB, terminal escapes, silence) decides nothing and none of it is printed; a drop a "
             "run left half made is made anew and every other drop removed; a -NoService rehearsal's mark and host "
             "command are removed by a service install."),
+    "I91": ("apps", "The owner starts TagPup in a container the first time, reads the one line the start printed its "
+            "setup code in, and pastes it with the admin's login and password at the private address's sign-in "
+            "page: the admin is made once, then signs in; until then the door answers the claim and the sign-in page "
+            "alone, the public door and a server outside a container never take one, two claims at once make one "
+            "admin, ten wrong codes end it until a restart, and no file of the home holds the code or its hash."),
     "I88": ("apps", "The owner runs the installer on the new server, its data drive's D:\\TagPup not there yet: it makes "
             "the home and its app folder once, empty, granting Administrators, SYSTEM and NT SERVICE\\TagPup alone, the "
             "account unable to remove or rename either, and registers the service as that account on demand, its "
@@ -1295,6 +1300,7 @@ _SCENARIO_FILES = {
     "I86": "test_a_server_is_installed_from_a_release",
     "I87": "test_the_server_installer_repairs_trusting_only_its_tools_folder test_the_server_installer_runs_once_from_a_verified_release",
     "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
+    "I91": "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser",
     "I92": "test_on_linux_a_sealed_value",
     "I94": "test_on_linux_a_process_tree_ends",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
@@ -1907,6 +1913,7 @@ _SIZES = {
         "test_the_admin_signs_in_while_others_start_passkeys "
         "test_sign_in_holds_under_a_flood "
         "test_a_failure_tells_a_remote_person_nothing_of_the_house "
+        "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser "
         "test_a_viewers_script_leaves_this_pc_its_photos "
         "test_managing_who_signs_in test_the_admin_sees_every_librarys_changes_and_looking test_managing_your_own_account test_signing_in_with_a_passkey test_signing_in_with_google test_the_google_button_carries_its_mark_in_a_browser test_connecting_accounts test_a_gathering_fetched_reviewed_and_imported test_a_gathering_saved_and_finished_at_its_step_4 test_a_gathering_fetch_stops_and_says_why test_a_gathering_fetches_a_shared_album_by_its_link test_a_guest_drops_files_into_a_gathering test_an_event_gathered_from_every_source test_the_owner_cancels_a_gathering test_a_gathering_named_with_a_new_folder test_a_guest_opens_the_drop_page test_the_gather_review_replies test_the_gathering_start_replies test_the_remote_door test_the_admin_reads_what_the_home_is_now test_the_admin_sees_everything_that_waits_once test_a_viewer_is_not_shown_the_hidden_tag test_every_route_a_viewer_reaches_withholds_the_hidden_tag test_what_the_server_keeps_follows_a_rename test_workbench_routes test_write_routes_are_classified "
     ),

@@ -19,6 +19,34 @@
     <div class="door-side">
         <main class="door-card">
             <p class="door-brand"><img src="common/icons/tagpup-mark.png" alt="" width="32" height="32"> TagPup</p>
+            <section id="setup" hidden>
+                <h1>Make the admin account</h1>
+                <p class="door-lede">Paste the setup code TagPup printed in its log as it started, then choose the
+                    admin's login and password.</p>
+                <form id="setup-form">
+                    <label class="door-field">Setup code
+                        <input id="setup-code" name="code" autocomplete="one-time-code" autocapitalize="none"
+                               autocorrect="off" spellcheck="false" required>
+                    </label>
+                    <label class="door-field">Login
+                        <input id="setup-login" name="login" autocomplete="username" autocapitalize="none"
+                               autocorrect="off" spellcheck="false" required>
+                    </label>
+                    <label class="door-field">Your name
+                        <input id="setup-name" name="display_name" autocomplete="name" required>
+                    </label>
+                    <label class="door-field">Password
+                        <span class="door-secret">
+                            <input id="setup-password" name="password" type="password" autocomplete="new-password" required>
+                            <button class="door-reveal" type="button" data-reveal="setup-password" aria-pressed="false">Show</button>
+                        </span>
+                    </label>
+                    <p class="door-note">Choose a password of at least ten characters.</p>
+                    <p id="setup-said" class="door-said" role="alert"></p>
+                    <button type="submit">Make the admin account</button>
+                </form>
+            </section>
+            <section id="signin">
             <h1>Welcome home</h1>
             <p class="door-lede">Sign in to look through the family's photos.</p>
             <form id="signin-form">
@@ -42,6 +70,7 @@
             </form>
             <p class="door-note"><a href="help#passkey-will-not-save" target="_blank" rel="noopener noreferrer">Having trouble with a passkey?</a></p>
             <p class="door-note">Forgot your password? Ask the person who invited you to send a new link.</p>
+            </section>
             <p class="door-private">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M10 1.5a4.5 4.5 0 0 0-4.5 4.5v2H5a2 2 0 0 0-2 2v6.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2h-.5V6A4.5 4.5 0 0 0 10 1.5Zm-2.5 4.5a2.5 2.5 0 0 1 5 0v2h-5V6Z"/></svg>
                 <span>Private to family and friends. Only people who were invited can sign in, and the photos stay on the

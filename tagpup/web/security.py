@@ -22,6 +22,7 @@ import urllib.parse
 
 from flask import abort, current_app, request
 
+from tagpup.core import serving
 from tagpup.web import responses
 
 #: The only hosts the apps answer to.
@@ -71,6 +72,10 @@ _CONNECTED = "Connected accounts are managed from this PC, or by the admin signe
 _GATHER = "Gatherings are kept from this PC, or by the admin signed in"
 _DROP = "Drop links are made and closed from this PC, or by the admin signed in"
 
+#: The first admin's making: this PC's alone (THIS_PC_ONLY), but for the private address's claim by the setup code in a
+#: container (setup_claim).
+FIRST_ADMIN = "/api/accounts/first-admin"
+
 THIS_PC_ONLY = (
     ("/api/library", _VIEWS),
     ("/api/today", _VIEWS),
@@ -86,7 +91,7 @@ THIS_PC_ONLY = (
     ("/api/databases/create", "A library is made from this PC, or by the admin signed in"),
     # Before /api/accounts: the first entry a path is under is its own, so the first admin stays refused by door while
     # the accounts and the sign-in providers are the admin's (SIGNED_IN_MAY).
-    ("/api/accounts/first-admin", "The admin account is made on this PC only"),
+    (FIRST_ADMIN, "The admin account is made on this PC only"),
     ("/api/accounts/sign-in-providers", "Sign-in with Google is set from this PC, or by the admin signed in"),
     ("/api/accounts", "Accounts are managed from this PC, or by the admin signed in"),
     *((path, _USAGE) for path in USAGE_VIEWS),
@@ -147,6 +152,15 @@ def refused_by_door(path):
     SIGNED_IN_MAY's entries, which a signed-in person's role decides."""
     prefix, sentence = _entry(path)
     return None if prefix in SIGNED_IN_MAY else sentence
+
+
+def setup_claim():
+    """Is the request the private address's claim of the first admin by the setup code: a POST of FIRST_ADMIN exactly, no
+    library named before it, at a remote door that is not the public one, in a container (serving.in_a_container)? The
+    one request of THIS_PC_ONLY the remote door lets through (docs/plans/linux-install.md, "The setup code"); the route
+    asks for the code, and answers 404 once anyone has an account."""
+    return (door() == REMOTE_DOOR and not is_public() and serving.in_a_container() and request.method == "POST"
+            and request.path == FIRST_ADMIN and not request.script_root)
 
 
 def door():
@@ -293,7 +307,7 @@ def guard():
     if cross_site(request.path, request.headers.get("Sec-Fetch-Site")):
         return responses.error(403, "A file is not served to a page of another site")
     if which == REMOTE_DOOR:
-        sentence = refused_by_door(request.path)
+        sentence = None if setup_claim() else refused_by_door(request.path)
     else:
         sentence = this_pc_only(request.path) if not from_this_pc(request.remote_addr) else None
     if sentence is not None:

@@ -133,6 +133,14 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                          tuple(values[key]["default"] for key in ("most_full", "most_views", "most_loud")))
         self.assertEqual((web.THREADS, web.MOST_BODY), (values["threads"]["default"], values["most_body"]["default"]),
                          "a value held in tagpup/web reaches the catalogue through its Held")
+        setup = [values[key] for key in ("setup_code_lifetime", "setup_code_attempts", "setup_code_bits")]
+        self.assertEqual((accounts.SETUP_CODE_LIFETIME.total_seconds(), accounts.SETUP_CODE_ATTEMPTS,
+                          accounts.SETUP_CODE_BITS), tuple(value["default"] for value in setup),
+                         "a container's setup code: its lifetime, the wrong codes that end it, its bits (I91)")
+        self.assertEqual(["sign_in"] * 3, [group["id"] for group in said["groups"] for value in group["values"]
+                                           if value["key"].startswith("setup_code_")])
+        self.assertEqual([None] * 3, [value["editable"] for value in setup], "shown, never changed")
+        self.assertEqual(durations.said(accounts.SETUP_CODE_LIFETIME), setup[0]["said"])
         self.assertEqual((photos.VIDEO_SPAN, drop.MOST_BOXES, drop.MOST_SEGMENTS),
                          tuple(values[key]["default"] for key in ("video_span", "most_boxes", "most_segments")),
                          "what bounds one video answer and the walk of a stranger's file is shown too")
