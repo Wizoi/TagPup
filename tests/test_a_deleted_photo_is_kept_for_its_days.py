@@ -1,7 +1,7 @@
-"""A photo deleted on a Linux server is kept in TagPup's bin for its days, then removed for good (scenario F22;
-docs/plans/linux-install.md, "The TagPup bin").
+"""A photo deleted is kept in TagPup's bin for its days, then removed for good, on a Linux server and on Windows alike
+(scenario F22; docs/plans/linux-install.md, "The TagPup bin"; owner, Q5: "One path for all recycling").
 
-The owner deletes photos in the grid, quickly, on a server with no Recycle Bin. Each is renamed -- never copied -- into
+The owner deletes photos in the grid, quickly. Each is renamed -- never copied -- into
 the kept folder at the top of its root, <root>/.tagpup-deleted/<the UTC day>/<its path below the root>, and its rows go;
 a second photo of one name deleted that day is kept beside the first as "name (2).jpg", and a name another delete took
 between the look and the move is passed over. A photo larger than the library's share of its disk
@@ -12,9 +12,9 @@ folder holds it once. What is kept past deleted.keep_days is removed at each del
 whose name is a day that far past AND whose own modified time is as old; a young folder of an old name, a name that is
 no day, a day folder that is a junction and a junction planted inside a day folder are never followed, the junction
 removed and what it points at kept; a root that does not answer is skipped and counted, never taken as empty. A kept
-folder that is not TagPup's own refuses the delete. The Linux parts (0700, another user's folder, a symlink) are
-tests/test_on_linux_the_kept_folder_is_ours.py; this runs the kept arm (recycle_bin.KEPT) on any machine, a junction
-standing for a link, as a symlink needs a right this PC's user lacks.
+folder that is not TagPup's own refuses the delete. On Windows the kept folder is hidden, as the Recycle Bin's own
+folder is. The Linux parts (0700, another user's folder, a symlink) are tests/test_on_linux_the_kept_folder_is_ours.py;
+this runs on any machine, a junction standing for a link, as a symlink needs a right this PC's user lacks.
 
 Fails on the old code: recycle_bin had no kept arm. And on the kept arm's first cut: _free_name asked os.path.exists,
 so a link planted at the kept name with nothing behind it was taken as free and the move refused it for ever
@@ -25,12 +25,14 @@ summed or expired where the kept arm runs there; and a delete killed between the
 twice by the settle's send (test_killed_between_the_moves_link_and_its_unlink_...); and a delete found its top by
 each folder's own filesystem walking up while the daily job and the storage view looked at the mount table's points,
 so a photo on a bind mount under its root was kept where neither looked, and a root reached through a link matched
-no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...).
+no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...). And
+before the Windows Recycle Bin was removed (unit B2), a delete on Windows went to it and kept nothing here.
 """
 import datetime
 import os
 import shutil
 import socket
+import stat
 import sys
 import threading
 import time
@@ -77,7 +79,7 @@ def aged(path, days):
     os.utime(path, (NOW - days * DAY, NOW - days * DAY))
 
 
-class APhotoDeletedOffWindows(unittest.TestCase):
+class APhotoDeleted(unittest.TestCase):
     def setUp(self):
         self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
@@ -91,9 +93,9 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         # The bin's clock only: NOW, well inside a UTC day.
         clock = types.SimpleNamespace(time=lambda: NOW, gmtime=time.gmtime, strftime=time.strftime,
                                       monotonic=time.monotonic)
-        for patcher in (mock.patch.object(recycle_bin, "KEPT", True), mock.patch.object(recycle_bin, "time", clock)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(recycle_bin, "time", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         recycle_bin.forget_deleted()
         self.addCleanup(recycle_bin.forget_deleted)
 
@@ -126,6 +128,8 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         kept = os.path.join(self.today, "2026 Harbour", "IMG_0001.jpg")
         self.assertEqual(inode, os.stat(kept).st_ino, "renamed, never copied")
         self.assertEqual([os.path.relpath(kept, self.kept)], self.kept_files())
+        if os.name == "nt":
+            self.assertTrue(os.stat(self.kept).st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN, "hidden on Windows")
 
     def test_rapid_deletes_of_one_name_on_one_day_are_each_kept(self):
         first_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
@@ -393,16 +397,6 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(at_mount, os.path.basename(self.today), "IMG_0002.jpg")))
         found, _away = recycle_bin.deleted_folders([linked])
         self.assertEqual([paths.key(at_mount)], [paths.key(kept.folder) for kept in found])
-
-
-class OnWindows(unittest.TestCase):
-    def test_nothing_is_kept_and_the_daily_job_does_nothing(self):
-        _app, home = web_client.app_for(self)
-        vl = ViewLibrary(self, "library", home=home)
-        with mock.patch.object(recycle_bin, "KEPT", False):
-            self.assertIsNone(photo_actions.keeping_of(vl.library))
-            self.assertEqual(0, photo_actions.expire_deleted(vl.library).changed)
-        self.assertEqual(os.name != "nt", recycle_bin.KEPT)
 
 
 if __name__ == "__main__":

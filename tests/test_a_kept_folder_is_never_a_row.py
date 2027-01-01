@@ -70,9 +70,6 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
             os.makedirs(root, exist_ok=True)
             result = library_settings.change(vl.library, {library_settings.ROOTS: root})
             self.assertTrue(result.ok, result.message())
-        patcher = mock.patch.object(recycle_bin, "KEPT", True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         recycle_bin.forget_deleted()
         self.addCleanup(recycle_bin.forget_deleted)
         self.held = {}
@@ -254,6 +251,10 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         data = self.outer.library.folder
         for name, content in (("damaged.db", b"not a library " * 64), ("empty.db", b"")):
             with self.subTest(name):
+                # Asked before the file was there: the question the page holds when the owner presses OK.
+                asked = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
+                                    base_url=LOCAL)
+                self.assertEqual(200, asked.status_code, asked.get_json())
                 stray = os.path.join(data, name)
                 with open(stray, "wb") as out:
                     out.write(content)
@@ -261,9 +262,10 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
                 single = photo_actions.delete(self.outer.library, photo, field_values.opened())
                 self.assertFalse(single.ok)
                 self.assertIn(said, single.message())
-                asked = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
+                again = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
                                     base_url=LOCAL)
-                self.assertEqual(200, asked.status_code, asked.get_json())
+                self.assertEqual(400, again.status_code, again.get_json())
+                self.assertIn(said, again.get_json()["error"], "the question itself names the file")
                 bulk = client.post("/outer/api/library/bulk-edit", base_url=LOCAL, json={
                     "op": "delete", "selection": {"ids": [photo_id]}, "params": {"token": asked.get_json()["token"]}})
                 self.assertEqual(400, bulk.status_code, bulk.get_json())

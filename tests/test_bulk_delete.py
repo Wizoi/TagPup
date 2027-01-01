@@ -1,10 +1,11 @@
 """Delete of a library view's selection (#674): a bulk edit of op `delete` (POST /api/library/bulk-edit, tagpup.services.bulk_edit) that
 deletes each photo as the folder view's Delete does (tagpup.services.photos.delete_in_chunks: the whole selection one change of the
 journal; stopped part way: test_a_bulk_delete_stopped_part_way), and the question's answer before it -- how many,
-and how many with no Recycle Bin (POST /api/library/selection/delete-check, tagpup.services.selection.where_deleted).
+and how many TagPup's bin would not keep (POST /api/library/selection/delete-check, tagpup.services.selection.where_deleted).
 
-The Recycle Bin is the test's: `send_to_recycle_bin` removes the file and says so, and which folders have none is the test's to
-say; nothing reaches the owner's Recycle Bin. Photos are real small files and rows as the indexer records them. Fictional names only.
+TagPup's bin is the real one, in the test's home: the library is rooted at its Pictures folder, so each photo is renamed into
+<Pictures>/.tagpup-deleted; `sent` is each file handed to recycle_bin.delete_file, watched, never stood in for. Photos are real
+small files and rows as the indexer records them. Fictional names only.
 """
 import os
 import sys
@@ -20,8 +21,12 @@ from view_library import ViewLibrary  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import recycle_bin  # noqa: E402
+from tagpup.files import names, recycle_bin  # noqa: E402
 from tagpup.services import batches  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
+
+#: The one delete of a file, watched by each test (Delete.recycle), before any test watches it.
+DELETE_FILE = recycle_bin.delete_file
 
 REMOTE = {"REMOTE_ADDR": "10.0.0.7"}
 ALL = {"source": {"kind": "all"}}
@@ -35,30 +40,35 @@ class Delete(unittest.TestCase):
         self.library = self.vl.library
         self.files = files_table.standing_in(self)
         self.sent = []
-        self.binless = set()          # folders (paths.key) with no Recycle Bin: a share, as far as the test says
         self.gate = None
-        bin_patch = mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=self.recycle)
-        bin_patch.start()
-        self.addCleanup(bin_patch.stop)
-        reason_patch = mock.patch.object(recycle_bin, "no_bin_reason", side_effect=self.reason)
-        reason_patch.start()
-        self.addCleanup(reason_patch.stop)
+        self.root(self.vl.pictures)
+        recycle_bin.forget_deleted()
+        self.addCleanup(recycle_bin.forget_deleted)
+        watch = mock.patch.object(recycle_bin, "delete_file", side_effect=self.recycle)
+        watch.start()
+        self.addCleanup(watch.stop)
         self.vl.tree("Trips/Coast")
         self.coast = [self.vl.photo("2024 Coast", "c%02d.jpg" % n, taken="2024:06:%02d 10:00:00" % (n + 1), real=True, size=(16, 16))
                       for n in range(30)]
         self.lakes = [self.vl.photo("2023 Lakes", "l%02d.jpg" % n, taken="2023:01:%02d 10:00:00" % (n + 1), real=True, size=(16, 16))
                       for n in range(5)]
 
-    def recycle(self, path):
+    def root(self, folder):
+        """The library's one root folder, as the owner sets it (Admin > Library)."""
+        os.makedirs(folder, exist_ok=True)
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: folder})
+        self.assertTrue(rooted.ok, rooted.message())
+
+    def recycle(self, path, for_good=False, keeping=None):
         if self.gate is not None:
             self.gate()
         self.sent.append(path)
-        os.remove(path)
-        return True
+        return DELETE_FILE(path, for_good=for_good, keeping=keeping)
 
-    def reason(self, path):
-        folder = path if os.path.isdir(path) else os.path.dirname(path)
-        return recycle_bin.NETWORK if paths.key(folder) in self.binless else None
+    def kept(self):
+        """The files TagPup's bin keeps, by name, in the kept folder of whichever root the test set."""
+        return sorted(name for folder, _dirs, files in os.walk(self.vl.pictures) for name in files
+                      if paths.DELETED_FOLDER in folder.split(os.sep))
 
     def folder(self, name):
         return paths.stored(os.path.join(self.vl.pictures, name))
@@ -92,6 +102,7 @@ class Deleting(Delete):
         self.assertEqual([], self.held(chosen), "the rows went with the files")
         self.assertFalse([path for path in paths_of if os.path.exists(path)])
         self.assertEqual(sorted(paths.key(path) for path in paths_of), sorted(paths.key(path) for path in self.sent))
+        self.assertEqual(sorted(os.path.basename(path) for path in paths_of), self.kept(), "each kept in TagPup's bin")
         self.assertEqual(self.coast[3:], self.held(self.coast[3:]), "nothing else is touched")
         self.assertEqual([], self.vl.rows("SELECT id FROM changes WHERE operation LIKE 'bulk delete%'"),
                          "as the folder view's Delete: no journal change")
@@ -108,35 +119,46 @@ class Deleting(Delete):
         self.assertEqual((2, 1, 0), (done["changed"], done["skipped_missing"], done["error_count"]))
         self.assertEqual([self.coast[1]], self.held(self.coast[:3]))
 
-    def test_a_folder_with_no_recycle_bin_goes_through_this_pcs_and_nothing_is_deleted_for_good_694(self):
-        self.binless.add(paths.key(self.folder("2023 Lakes")))
+    def test_a_folder_under_no_root_is_asked_and_deleted_for_good_only_once_confirmed(self):
+        self.root(self.folder("2024 Coast"))
         lakes = [self.vl.path_of(photo_id) for photo_id in self.lakes]
-        done = self.start({"ids": self.coast[:2] + self.lakes})
-        self.assertEqual((7, 0), (done["changed"], done["error_count"]))
+        asked = self.check({"ids": self.coast[:2] + self.lakes})
+        self.assertEqual((7, 5, 0), (asked["total"], asked["for_good"]["count"], asked["bin_full"]))
+        self.assertEqual(sorted(os.path.basename(path) for path in lakes), asked["for_good"]["names"])
+        refused = self.start({"ids": self.coast[:2] + self.lakes}, {"token": asked["token"]}, expect=409)
+        self.assertIn("error", refused)
+        self.assertEqual(self.lakes, self.held(self.lakes), "a start that did not confirm deletes nothing")
+        done = self.start({"ids": self.coast[:2] + self.lakes}, {"token": asked["token"], "for_good": True})
+        self.assertEqual((7, 5, 0), (done["changed"], done["for_good"], done["error_count"]))
         self.assertEqual([], self.held(self.coast[:2] + self.lakes))
-        sent = {paths.key(path) for path in self.sent}
-        for path in lakes:
-            self.assertIn(paths.key(recycle_bin.mirror_of(path)), sent, "the copy went to this PC's Bin")
-            self.assertNotIn(paths.key(path), sent, "the original never went to a Bin it does not have")
-            self.assertFalse(os.path.exists(path))
+        self.assertFalse([path for path in lakes if os.path.exists(path)])
+        self.assertEqual(["c00.jpg", "c01.jpg"], self.kept(), "only the rooted folder's photos are kept")
 
-    def test_a_folder_found_with_no_bin_after_the_question_goes_through_this_pc_too_692(self):
-        asked = self.check({"ids": self.coast[:2]})
-        self.assertEqual(0, asked["through_this_pc"])
-        self.binless.add(paths.key(self.folder("2024 Coast")))     # a drive mounted, a link, since the question
-        done = self.start({"ids": self.coast[:2]}, {"token": asked["token"]})
-        self.assertEqual((2, 0), (done["changed"], done["error_count"]))
-        sent = {paths.key(path) for path in self.sent}
-        self.assertTrue(all(paths.key(recycle_bin.mirror_of(self.folder(os.path.join("2024 Coast", "c%02d.jpg" % n)))) in sent
-                            for n in range(2)), "never for good: through this PC")
+    def test_a_folder_put_under_no_root_after_the_question_is_never_deleted_for_good_unasked(self):
+        asked = self.check({"ids": self.coast[:2] + self.lakes[:1]})
+        self.assertEqual(0, asked["for_good"]["count"])
+        self.root(self.folder("2024 Coast"))         # the owner narrows the roots while the question is open
+        done = self.start({"ids": self.coast[:2] + self.lakes[:1]}, {"token": asked["token"]})
+        self.assertEqual((2, 1, 0), (done["changed"], done["error_count"], done["for_good"]))
+        self.assertIn("would be deleted for good, not kept in TagPup's bin", done["errors"][0]["why"])
+        self.assertEqual(self.lakes[:1], self.held(self.lakes[:1]), "its row and file kept, untouched")
+        self.assertTrue(os.path.exists(self.vl.path_of(self.lakes[0])))
 
-    def test_a_copy_that_cannot_be_made_keeps_the_photo_and_its_row(self):
-        self.binless.add(paths.key(self.folder("2023 Lakes")))
-        with mock.patch("tagpup.files.recycle_bin.shutil.copy2", side_effect=OSError("the share went away")):
-            done = self.start({"ids": self.lakes[:2]})
-        self.assertEqual((0, 2), (done["changed"], done["error_count"]))
-        self.assertIn("left where it is", done["errors"][0]["why"])
-        self.assertEqual(self.lakes[:2], self.held(self.lakes[:2]))
+    def test_a_move_the_share_refuses_keeps_the_photo_and_its_row_and_the_rest_go_on(self):
+        refused = paths.key(self.vl.path_of(self.coast[1]))
+        real_move = names.move
+
+        def move(source, target):
+            if paths.key(source) == refused:
+                raise OSError(13, "the share refused it")
+            return real_move(source, target)
+        with mock.patch.object(names, "move", side_effect=move):
+            done = self.start({"ids": self.coast[:3]})
+        self.assertEqual((2, 1), (done["changed"], done["error_count"]))
+        self.assertIn("still where it was", done["errors"][0]["why"])
+        self.assertEqual([self.coast[1]], self.held(self.coast[:3]))
+        self.assertTrue(os.path.exists(self.vl.path_of(self.coast[1])))
+        self.assertEqual(["c00.jpg", "c02.jpg"], self.kept())
 
     def test_a_photo_that_joins_the_selection_after_the_question_refuses_the_delete_691(self):
         asked = self.check(ALL)
@@ -167,19 +189,6 @@ class Deleting(Delete):
             with self.subTest(params=params):
                 self.start({"ids": self.coast[:1]}, params, expect=400)
         self.assertEqual([], self.sent)
-
-    def test_a_file_the_bin_refuses_is_an_error_and_keeps_its_row_and_the_rest_go_on(self):
-        refused = paths.key(self.vl.path_of(self.coast[1]))
-
-        def recycle(path):
-            if paths.key(path) == refused:
-                return False
-            os.remove(path)
-            return True
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=recycle):
-            done = self.start({"ids": self.coast[:3]})
-        self.assertEqual((2, 1), (done["changed"], done["error_count"]))
-        self.assertEqual([self.coast[1]], self.held(self.coast[:3]))
 
     def test_what_a_delete_asks_for_is_checked_up_front(self):
         token = self.check({"ids": self.coast[:1]})["token"]
@@ -227,34 +236,27 @@ class Deleting(Delete):
 
 class Asking(Delete):
     def test_how_many_and_how_many_for_good_by_folder(self):
-        self.binless.add(paths.key(self.folder("2023 Lakes")))
         found = self.check({"ids": self.coast[:3] + self.lakes})
         token = found.pop("token")
         self.assertEqual(64, len(token))
-        lakes_bytes = sum(os.path.getsize(self.vl.path_of(photo_id)) for photo_id in self.lakes)
-        self.assertEqual({"total": 8, "folders": 2, "through_this_pc": 5, "reasons": [{"reason": "on a network share", "photos": 5}],
-                          "copy_bytes": lakes_bytes, "restores_to": recycle_bin.mirror_root(), "too_long": 0, "no_room": None, "bin_full": 0,
-                          "for_good": {"count": 0, "names": []}, "missing": 0}, found)
+        self.assertEqual({"total": 8, "folders": 2, "bin_full": 0, "for_good": {"count": 0, "names": []}, "keep_days": 30,
+                          "missing": 0}, found)
         self.assertEqual(token, self.check({"ids": list(reversed(self.coast[:3] + self.lakes))})["token"],
                          "the token is of the photos, not of the order they were named in")
         found = self.check({"source": {"kind": "all"}, "excluded": self.lakes})
-        self.assertEqual((30, 1, 0, [], 0), (found["total"], found["folders"], found["through_this_pc"], found["reasons"],
-                                             found["copy_bytes"]))
+        self.assertEqual((30, 1, 0), (found["total"], found["folders"], found["for_good"]["count"]))
         self.assertEqual([], self.sent, "asking deletes nothing")
 
-    def test_the_bin_is_asked_once_a_folder_never_once_a_photo(self):
-        asked = []
-        with mock.patch.object(recycle_bin, "no_bin_reason", side_effect=lambda path: asked.append(path)):
-            self.check(ALL)
-        self.assertEqual(sorted([paths.key(self.folder("2023 Lakes")), paths.key(self.folder("2024 Coast"))]),
-                         sorted(paths.key(path) for path in asked))
-
-    def test_the_bin_of_a_drive_is_asked_once_for_all_its_folders(self):
-        # Two folders on this PC's one drive: its Bin's settings are read twice for the question (what it keeps, how full it is), not once a folder (a Select all
-        # of photo_index is about 2,600 folders on two drives).
-        with mock.patch.object(recycle_bin, "_bin_settings", wraps=recycle_bin._bin_settings) as settings:
+    def test_the_bin_is_asked_once_a_folder_and_its_disk_once_never_once_a_photo(self):
+        # A Select all of the largest library is about 2,600 folders: each is placed once, and the one disk they share is
+        # asked its size once.
+        with mock.patch.object(recycle_bin, "deleted_places", wraps=recycle_bin.deleted_places) as placed, \
+                mock.patch.object(recycle_bin.shutil, "disk_usage", wraps=recycle_bin.shutil.disk_usage) as disk:
             self.assertEqual(35, self.check(ALL)["total"])
-        self.assertEqual(2, settings.call_count, "once for what the Bin keeps, once for how full it is: neither once a folder")
+        (_keeping, folders), _kw = placed.call_args
+        self.assertEqual(sorted([paths.key(self.folder("2023 Lakes")), paths.key(self.folder("2024 Coast"))]),
+                         sorted(paths.key(path) for path in folders))
+        self.assertEqual(1, disk.call_count, "once for the one top both folders are kept at")
 
     def test_over_the_bulk_cap_this_pc_only_and_nonsense(self):
         with mock.patch.object(batches, "MAX_BATCH", 10):

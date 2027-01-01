@@ -48,7 +48,7 @@ from tagpup import runtime as runtimes  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import CHANGED_ON_DISK_SENTENCE, SHARE_AWAY, Result  # noqa: E402
-from tagpup.files import recycle_bin, shares  # noqa: E402
+from tagpup.files import shares  # noqa: E402
 from tagpup.ml import clip  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import activity, bake_after_index, inspect, library_view, settings, sync, tagging  # noqa: E402
@@ -403,7 +403,7 @@ class ASyncThatCannotLookAtAFolder(unittest.TestCase):
         """A local drive letter this machine has nothing on: where the photos of a drive unplugged are spelled."""
         for letter in "QRSTUVWXYZ":
             drive = letter + ":" + os.sep
-            if not recycle_bin.on_a_network_drive(drive) and not os.path.exists(drive):
+            if not shares.on_a_network_drive(drive) and not os.path.exists(drive):
                 return drive
         self.skipTest("every drive letter from Q to Z is in use")
 
@@ -1132,18 +1132,18 @@ class APhotoOnAShareThatDoesNotAnswerIsRefusedAsAway(unittest.TestCase):
 
 class TheCardStatsHaveABudget(unittest.TestCase):
     def setUp(self):
-        recycle_bin._drive_kinds.clear()
-        self.addCleanup(recycle_bin._drive_kinds.clear)
+        shares._drive_kinds.clear()
+        self.addCleanup(shares._drive_kinds.clear)
 
     def test_a_drives_type_is_asked_of_windows_once_for_a_batch_and_a_mapped_drive_is_a_share(self):
         """Break: _drive_kinds not kept (200 asks, 130 ms for 200 cards), or a remote drive type not taken as a share."""
-        with mock.patch("tagpup.files.recycle_bin._drive_type", return_value=3) as kind, \
-                mock.patch("tagpup.files.recycle_bin._mount_point", return_value="C:\\"):
+        with mock.patch("tagpup.files.shares._drive_type", return_value=3) as kind, \
+                mock.patch("tagpup.files.shares._mount_point", return_value="C:\\"):
             for n in range(200):
                 self.assertFalse(shares.on_a_network_drive("C:\\Photos\\p%d.jpg" % n))
         self.assertEqual(1, kind.call_count)
-        with mock.patch("tagpup.files.recycle_bin._drive_type", return_value=4), \
-                mock.patch("tagpup.files.recycle_bin._mount_point", return_value="Z:\\"):
+        with mock.patch("tagpup.files.shares._drive_type", return_value=4), \
+                mock.patch("tagpup.files.shares._mount_point", return_value="Z:\\"):
             self.assertTrue(shares.on_a_network_drive("Z:\\Photos\\a.jpg"))
         self.assertTrue(shares.on_a_network_drive("\\\\server\\share\\a.jpg"))
 
