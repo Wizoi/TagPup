@@ -45,14 +45,17 @@ drop: the version that last came up is kept to roll back to.
 I90: the owner's NAS restarts TagPup's container while an index runs. The host of a container gives its server an
 allow-list alone: the container's language and time zone, PATH the tools folder's program folders and /usr/bin:/bin,
 HOME and the model caches in the installed folder, the variable that says it is in a container; never a loader's
-(LD_*) nor Python's (PYTHON*) variable. With the doors it is given, a request at the local door by the sidecar's name
+(LD_*) nor Python's (PYTHON*) variable but the two it sets (no bytecode, no user site). With the doors it is given, a request at the local door by the sidecar's name
 is refused (security.refusal, the Host). A machine.json giving TAGPUP_ALLOWED_HOSTS stops it before anything starts,
 said and kept, and it stays up idle until the container is stopped, when it ends 0. A restart after a file in the app
 volume changed (L7b): the version is checked before it starts, against the zip kept beside it (gh, the tools folder's,
 asked with the image's trust root) or the image's own drop; one with a file changed is refused in a sentence and the
-version before it started, itself checked; one with a file added (a .pyc), or whose lock is not the image's ("needs a
-newer image"), with no version before it, stops the host idle, nothing started; a version bringing another host is
-served by the image's host, the volume's never run by start.py nor put there. The Linux side of it (the lock names,
+version before it started, itself checked; one with a file added, or whose lock is not the image's ("needs a
+newer image"), with no version before it, stops the host idle, nothing started; the bytecode a Python the host did not
+start wrote beside a version's files (the CLI by `docker exec`) is removed before the check, said, and the version
+started. After a rollback, an image of the release rolled back from installs it (nothing older than the image's release
+starts); its drop failing over an older version stops the host, said, never "started". A version bringing another host
+is served by the image's host, the volume's never run by start.py nor put there. The Linux side of it (the lock names,
 SIGINT, the volumes' modes and filesystems, the server's own network, a link in a version) is
 tests/test_on_linux_the_host_in_a_container.py's; the check itself, on a release's real zip, is
 tests/test_a_release_is_installed_whole.py's.
