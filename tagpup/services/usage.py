@@ -34,8 +34,8 @@ home's accounts file (tagpup.services.accounts.viewing_event: the admin who did 
 one that cannot be written is logged, and the answer still says what was changed.
 
 What the server sent (docs/plans/door-hardening.md, DV4): `served` is told of each photo's bytes a person or a public
-link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin,
-never this PC). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
+link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin
+at the private door, never this PC; the admin's session capped at the public door is counted). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
 and any view (a FULL is a view too); past MOST_FULL whole or MOST_VIEWS of any view it tells the owner's phone
 (tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, and refuses nothing. None of it is written
 as a look: seen and opened in the usage file are the page's alone (web/common/usage.js: half on screen for a second,

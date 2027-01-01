@@ -180,6 +180,14 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual([], self.told)
         self.assertIsNone(usage.flush(self.place))
 
+    def test_the_admins_session_capped_at_the_public_door_is_counted(self):
+        """The admin at the public door is a contributor there and is counted as one (owner, 2026-12-31): a phone signed
+        in there and taken is heard of; at the private door the admin is not counted."""
+        capped = self.capped_admin()
+        self.told.clear()   # the passkey the admin added to sign in there, told as it was added
+        self.take_every_original(capped)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], self.told)
+
     def test_a_smaller_copy_is_a_view_not_a_download(self):
         client, _ = self.signed_in()
         with mock.patch.object(usage, "MOST_VIEWS", MOST):

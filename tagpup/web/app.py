@@ -393,11 +393,12 @@ def _count_what_is_served(response):
     person's or its public link's (tagpup.services.usage.served), which may tell the owner's phone and refuses nothing.
     Only what was sent (200, or a range's 206), its bytes (its Content-Length, from its range's start; a ZIP's, a
     bytes_served.Counted, when it ends, and each photo it holds as taken whole now, as it begins); never this PC's
-    door, never the admin's, at either remote door."""
+    door, never the admin's at the private door. The admin's session at the public door, capped to a contributor there,
+    is counted as anyone's (owner, 2026-12-31)."""
     if response.status_code not in (200, 206) or security.door() == security.LOCAL_DOOR or request.url_rule is None:
         return response
     who = auth.person()
-    if who is not None and (who.is_admin or who.capped):
+    if who is not None and who.is_admin:
         return response
     taken = bytes_served.taken(request.url_rule.rule, request.args, request.view_args, who, response)
     if taken is not None:
