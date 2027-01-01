@@ -119,11 +119,12 @@ def program(name, environ=None):
     """The full path of the program `name` (gh, uv): its `program_file` in the first folder of PATH holding it. Never the
     working folder, which CreateProcess (and Python 3.11's shutil.which on Windows) looks in before PATH, a server's
     being its home; nor a folder PATH names relatively or by a drive's working folder (`.`, `bin`, `\\bin`, `C:bin`).
+    Off Windows a path has no drive: every absolute folder is looked in.
     FileNotFoundError when no folder holds it: its callers say the program is not installed."""
     environ = os.environ if environ is None else environ
     for folder in environ.get("PATH", "").split(os.pathsep):
         folder = folder.strip().strip('"')
-        if os.path.splitdrive(folder)[0] and os.path.isabs(folder):
+        if os.path.isabs(folder) and (os.name != "nt" or os.path.splitdrive(folder)[0]):
             path = os.path.join(folder, program_file(name))
             if os.path.isfile(path):   # unbounded: a folder of this machine's PATH
                 return path
@@ -136,8 +137,9 @@ def folder_of(envs, lock):
 
 
 def python_of(folder):
-    """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
-    return os.path.join(folder, "Scripts", "python.exe")
+    """The Python of the environment at `folder`, where this platform's `uv venv` puts it: `Scripts/python.exe` on
+    Windows, `bin/python` elsewhere."""
+    return os.path.join(folder, "Scripts" if os.name == "nt" else "bin", program_file("python"))
 
 
 #: In an environment's folder: the mark that it is built, holding the folder's name (tagpup.deploy.environments writes it

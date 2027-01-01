@@ -3,7 +3,7 @@
 
 No program inside the folder being built is ever run: the installer is elevated and the service's account may write
 there, so uv is given the base interpreter (`uv python find`) and installs with `--prefix` (the entry-point launchers
-in its `Scripts` therefore start the base Python: run a package as `-m`).
+in its `Scripts`, `bin` off Windows, therefore start the base Python: run a package as `-m`).
 
 `envs/<sha256 of the lock's bytes>/` is built with `uv venv` and `uv pip sync --require-hashes --no-build` from a copy
 of the lock taken in the same read the name was computed from: the name is never taken from a manifest, and a lock

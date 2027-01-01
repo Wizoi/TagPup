@@ -8,14 +8,17 @@ ffmpeg leaves the old server running and says why. The CLI's `index`, `thumbs wa
 starts as it did.
 
 The sentence names the platform's fix: winget on Windows, the system's package manager on Linux. A program's file
-(no .exe off Windows) and a lock's name (linux-<variant>.txt) are spelled by tagpup.deploy.
+(no .exe off Windows), a lock's name (linux-<variant>.txt) and an environment's Python (bin/python) are spelled by
+tagpup.deploy, which finds gh and uv in PATH's absolute folders on either platform.
 """
 import hashlib
 import os
+import posixpath
 import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -231,6 +234,22 @@ class ThePlatformsSpelling(unittest.TestCase):
             self.assertEqual("uv", deploy.program_file("uv"))
             self.assertEqual("linux-cpu.txt", deploy.lock_name("cpu"))
 
+    def test_an_environments_python_is_where_the_platforms_venv_puts_it(self):
+        for platform, where in (("nt", ("Scripts", "python.exe")), ("posix", ("bin", "python"))):
+            with self.subTest(platform=platform), mock.patch.object(os, "name", platform):
+                self.assertEqual(os.path.join("envs", "abc", *where), deploy.python_of(os.path.join("envs", "abc")))
+
+    def test_linux_finds_uv_in_an_absolute_folder_of_path_and_no_other(self):
+        """As the Linux host meets it: POSIX paths, which have no drive."""
+        there = {"/opt/tagpup/tools/uv/uv", "uv", "./uv", "bin/uv"}
+        posix = types.SimpleNamespace(name="posix", pathsep=":", environ={},
+                                      path=types.SimpleNamespace(**{**vars(posixpath), "isfile": there.__contains__}))
+        with mock.patch.object(deploy, "os", posix):
+            self.assertEqual("/opt/tagpup/tools/uv/uv",
+                             deploy.program("uv", {"PATH": ".::bin:/opt/tagpup/tools/uv:/usr/bin"}))
+            with self.assertRaisesRegex(FileNotFoundError, "^uv is in no folder of PATH$"):
+                deploy.program("uv", {"PATH": ".::bin:/usr/bin"})
+
     def test_ffmpeg_is_looked_for_under_the_name_an_install_gives_it(self):
         """config spells it beside deploy (config may not import that layer): the two are held equal here."""
         folder = tempfile.mkdtemp(prefix="tagpup-programs-")
@@ -246,8 +265,8 @@ class ThePlatformsSpelling(unittest.TestCase):
     def test_each_platforms_sentences_name_its_own_fix(self):
         broken = config.FFMPEG_BROKEN_LINUX % ("/usr/bin/ffmpeg", "it exited with 1")
         for sentence in (config.FFMPEG_MISSING_LINUX, broken):
-            self.assertIn("package manager", sentence)
-            self.assertIn("apt install", sentence)
+            self.assertIn("pull the image again and recreate the container", sentence)
+            self.assertNotIn("apt ", sentence)
             self.assertNotIn("winget", sentence)
         self.assertIn("winget install Gyan.FFmpeg", config.FFMPEG_MISSING_WINDOWS)
         self.assertIn("winget install Gyan.FFmpeg", config.FFMPEG_BROKEN_WINDOWS)
