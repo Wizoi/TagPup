@@ -9,7 +9,7 @@ bytes in a file beside the collections file, made by the first make: store.secre
 SHA-256: a lookup is by that hash, and the admin who made it may be given its address again (`link_tokens.address`; the plan's
 decision B-1, which can be flipped by giving tokens random again). Revoke and a new link give a new id, so a new
 address; Update link keeps it. A link ends when it expires (EXPIRY_DAYS,
-DEFAULT_DAYS) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
+default_days) or is revoked, by `revoke` or by its collection deleted (tagpup.store.collections.delete, in the same
 transaction); an ended link answers Ended (410), a token no link has NotFound (404).
 
 What the viewer page is told of a live link (`about`): its title, how many pictures it holds, and the name of the
@@ -24,8 +24,8 @@ NotFound, and that item's kept picture is dropped. The picture is made once for 
 collections file's folder, `shared/<link id>/` (the grid's in its `grid/`), so a second view reads no photo file; a link revoked takes its pictures
 with it, and an ended link's go at its next request, or when the admin lists or makes links.
 
-A link someone other than the admin makes ends within 30 days, holds at most 500 photos, and past 100 has a passcode
-(link_tokens.may_give, asked by `make` and `update`). Each link made is told to the owner's phone (alerts'
+A link someone other than the admin makes ends within its home's sharer_days, holds at most SHARER_MOST photos, and past
+SHARER_OPEN has a passcode (link_tokens.may_give, asked by `make` and `update`). Each link made is told to the owner's phone (alerts'
 LINK_MADE_PUBLIC, its photos), after its write.
 
 A link may carry a passcode (`make`), kept as scrypt by the sign-in's own hasher (accounts.hash_password). Its page's
@@ -78,7 +78,7 @@ from tagpup.core import durations, paths
 from tagpup.core import library as core_library
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.files import images, thumbs
-from tagpup.services import accounts, albums, alerts, collections, link_tokens, photos
+from tagpup.services import accounts, albums, alerts, collections, link_tokens, photos, security_settings
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
@@ -86,9 +86,11 @@ from tagpup.store import share_links as store
 #: The bytes of a token, and of a pass (secrets.token_urlsafe): 43 characters of the URL-safe alphabet.
 TOKEN_BYTES = 32
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{43}$")
-#: How long a link lives, in days, as the Share sheet offers it (None: until revoked), and the default.
-EXPIRY_DAYS = (1, 7, 30, None)
-DEFAULT_DAYS = 30
+#: How long a link lives, in days, as the Share sheet offers it (None: until revoked): security_settings' fixed
+#: LINK_LIFETIMES, and none. The one given unless another is chosen is the home's (default_days).
+EXPIRY_DAYS = tuple(lifetime // durations.DAY for lifetime in security_settings.LINK_LIFETIMES) + (None,)
+#: make's `days` when none is chosen: the home's default, read as the link is made (default_days).
+UNCHOSEN = object()
 #: The longest title a link may carry.
 MOST_TITLE = 80
 #: Unknown tokens from one address: 30 in 10 minutes refuse it for 15 minutes.
@@ -197,20 +199,36 @@ def _frozen(library, owner, collection_id):
     return frozen
 
 
-def lifetimes():
+def default_days(data_folder):
+    """The lifetime, in days, a link made now in the home of `data_folder` is given unless another is chosen, read now:
+    its link_default_days (security_settings, which the admin may shorten), and for whoever has a sharer's limits
+    (link_tokens.limits) the lesser of it and their longest (the plan's rule across the two), the longest of
+    EXPIRY_DAYS within both, so it is one the Share sheet offers and `make` takes."""
+    longest = security_settings.value("link_default_days", accounts.file_in(data_folder))
+    limits = link_tokens.limits(data_folder)
+    if limits is not None:
+        longest = min(longest, limits["days"] * durations.DAY)
+    return max(days for days in EXPIRY_DAYS if days is not None and days * durations.DAY <= longest)
+
+
+def lifetimes(data_folder):
     """{days, default}: the lifetimes a link may be given (EXPIRY_DAYS, None: until it is revoked) and the one given
-    unless another is chosen (DEFAULT_DAYS), read when asked, so the Share sheet offers them from the collection's reply
-    (tagpup.web.collections_routes) and no page keeps a copy; a sharer's cap on them is link_tokens.limits'."""
-    return {"days": list(EXPIRY_DAYS), "default": DEFAULT_DAYS}
+    unless another is chosen in the home of `data_folder` (default_days), read when asked, so the Share sheet offers
+    them from the collection's reply (tagpup.web.collections_routes) and no page keeps a copy; a sharer's cap on them is
+    link_tokens.limits'."""
+    return {"days": list(EXPIRY_DAYS), "default": default_days(data_folder)}
 
 
-def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
+def make(library, owner, collection_id, title="", days=UNCHOSEN, passcode=None, show_name=False):
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
     to its viewers only when `show_name` is True (written into the row, whatever the table's default). The token is in
     this answer and link_tokens.address's alone. Conflict(ONE_LIVE) for a collection with a live link, asked in the write
     itself, so two at once on one collection make one link. Refused past the limits of whoever makes it
-    (link_tokens.may_give). The owner's phone is told, after the write (alerts.LINK_MADE_PUBLIC, its photos)."""
+    (link_tokens.may_give). `days` UNCHOSEN: the home's default now (default_days). The owner's phone is told, after
+    the write (alerts.LINK_MADE_PUBLIC, its photos)."""
+    if days is UNCHOSEN:
+        days = default_days(library.folder)
     if days not in EXPIRY_DAYS:
         raise Refused(HOW_LONG)
     title = title.strip() if isinstance(title, str) else ""
@@ -234,7 +252,7 @@ def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=No
         if store.live_of(conn, owner, library.file_key, collection_id, link_tokens.text(now)) is not None:
             raise Conflict(ONE_LIVE)
         # Counted in this write, so two at once never make one more than link_tokens.SHARER_LIVE.
-        link_tokens.may_give(ends, len(frozen), passcode_hash is not None, now,
+        link_tokens.may_give(library.folder, ends, len(frozen), passcode_hash is not None, now,
                              live=store.live_of_maker(conn, owner, link_tokens.text(now)))
         secret = store.secret_in(place, make=True)
         share_id = store.add(conn, lambda made_id: link_tokens.hash_of(link_tokens.token_of(secret, made_id, link_tokens.text(now))), collection_id, owner,
@@ -269,7 +287,8 @@ def update(library, share_id, asker):
     owner, collection_id = row[5], row[1]
     frozen = _frozen(library, owner, collection_id)
     now = _now()
-    link_tokens.may_give(datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen), bool(row[10]), now,
+    link_tokens.may_give(library.folder, datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen),
+                         bool(row[10]), now,
                          link_tokens.NEEDS_A_NEW_LINK)
 
     def refrozen(conn):

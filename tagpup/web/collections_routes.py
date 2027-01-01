@@ -79,8 +79,8 @@ def collection_photos():
                                    cloud=request.args.get("cloud") == "1")
         shares = auth.shares_publicly()
         link = share_links.of_collection(library, owner, reply["id"], reply["ids"]) if shares else None
-        return dict(reply, link=link, link_limits=link_tokens.limits() if shares else None,
-                    link_lifetimes=share_links.lifetimes() if shares else None)
+        return dict(reply, link=link, link_limits=link_tokens.limits(library.folder) if shares else None,
+                    link_lifetimes=share_links.lifetimes(library.folder) if shares else None)
     return _answered(opened)
 
 

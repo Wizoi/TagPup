@@ -281,7 +281,7 @@ def _keep_link(conn, library, album, passcode, now):
     held = store.album_link(conn, collection_id)
     wanted = album["published_at"] is not None and album["visibility"] != FAMILY
     now_id, dropped, changed = link_tokens.keep_album_link(
-        conn, collections.file_of(library), collection_id, album["owner"], held, wanted,
+        library.folder, conn, collections.file_of(library), collection_id, album["owner"], held, wanted,
         passcode if album["visibility"] == "passcode" else None, now)
     if now_id != held:
         store.set_album_link(conn, collection_id, now_id)

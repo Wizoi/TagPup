@@ -21,7 +21,7 @@ from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SE
 from test_the_remote_door import REMOTE  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import accounts, alerts, share_links, usage  # noqa: E402
+from tagpup.services import accounts, alerts, security_settings, share_links, usage  # noqa: E402
 
 SIGNIN = "/library/workbench/#admin/people/signin"
 
@@ -34,7 +34,7 @@ class TheAdminReadsWhichLinkPassedAMark(Collections):
             self.browser = Browser.start()
         except Exception as error:  # noqa: BLE001 -- no Chromium installed: say so, never a pass
             self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
-        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
+        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(security_settings, "MOST_FULL", 1),
                         mock.patch.object(usage._Writer, "_start", return_value="not started"),
                         mock.patch.object(alerts, "tell", return_value=True)):
             patched.start()

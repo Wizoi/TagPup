@@ -9,7 +9,8 @@ as its SHA-256 alone, so its address is given once, by `make` (making one again 
 opens nothing); its passcode, which every link has (the owner's decision of 2026-12-15), made by `make` and given once
 for the admin to copy, never typed (PASSCODE_CHARACTERS of PASSCODE_ALPHABET; the main session's decision of
 2026-12-15), kept as scrypt by the sign-in's own hasher, a link found with none opening nothing; the instant it
-closes, within MOST_DAYS (as link_tokens.may_give lets whoever acts give it: the admin alone makes one); when it was
+closes, within the home's drop_most_days (security_settings, read when asked: the admin may shorten it; as
+link_tokens.may_give lets whoever acts give it: the admin alone makes one); when it was
 opened and closed. The admin makes, lists, closes and reopens it (`make`, `listed`, `close`, `reopen`). A token no link
 has is counted against its address by the public links' own count (share_links.unknown); a link closed -- by the
 owner's Close, or by its gathering's end, which closes it (its candidates are wanted by nothing, so a file sent then
@@ -93,7 +94,7 @@ from typing import NamedTuple
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
 from tagpup.core import durations, paths
 from tagpup.files import containers
-from tagpup.services import accounts, gather_import, link_tokens, share_links
+from tagpup.services import accounts, gather_import, link_tokens, security_settings, share_links
 from tagpup.store import gather, gather_drop
 
 logger = logging.getLogger(__name__)
@@ -123,8 +124,6 @@ PARTIAL_SECONDS = 15 * 60
 #: How long, in seconds, a note another thread or program holds (PermissionError on Windows: read as it is written
 #: over or removed, or written over as it is read) is tried again for, before the request is told to ask again (503).
 NOTE_HELD_SECONDS = 0.5
-#: The longest a link may stay open, in days from now.
-MOST_DAYS = 30
 #: A link's passcode, made for it: its characters, none read as another (no 0, O, o, 1, l or I), and how many. Made, not
 #: typed, since the passcode's lock is the link's own (share_links.LINK_PASSCODE_LIMIT) and a drop link is the one door a
 #: stranger can send through: some 70 bits, read aloud or copied into a message.
@@ -249,29 +248,36 @@ def _instant(text):
     return datetime.datetime.strptime(text, _INSTANT).replace(tzinfo=datetime.timezone.utc)
 
 
-def closes():
-    """Why a drop link's closing date is refused, made from MOST_DAYS when it is refused: a value the admin may change
-    (docs/plans/security-page.md, Q2), so no sentence keeps a copy taken at import."""
+def longest(data_folder):
+    """The longest a drop link of the home of `data_folder` may stay open, from now: its drop_most_days, read now
+    (security_settings; docs/plans/security-page.md, Q2)."""
+    return security_settings.value("drop_most_days", accounts.file_in(data_folder))
+
+
+def closes(data_folder):
+    """Why a drop link's closing date is refused, made from `longest` when it is refused, so no sentence keeps a copy
+    taken at import."""
     return "A drop link closes at an instant to come, within %s, written as 2026-12-31T23:59:59Z." % durations.said(
-        MOST_DAYS * durations.DAY)
+        longest(data_folder))
 
 
-def _closing(closes_at):
-    """`closes_at` as the gather file keeps an instant, when it is one to come within MOST_DAYS; else Refused(closes())."""
+def _closing(data_folder, closes_at):
+    """`closes_at` as the gather file keeps an instant, when it is one to come within `longest`; else
+    Refused(closes())."""
     try:
         instant = _instant(closes_at)
     except (TypeError, ValueError):
-        raise Refused(closes()) from None
+        raise Refused(closes(data_folder)) from None
     now = datetime.datetime.now(datetime.timezone.utc)
-    if not now < instant <= now + datetime.timedelta(days=MOST_DAYS):
-        raise Refused(closes())
+    if not now < instant <= now + longest(data_folder):
+        raise Refused(closes(data_folder))
     return instant.strftime(_INSTANT)
 
 
-def _given(closes):
+def _given(data_folder, closes):
     """Refused past the limits of whoever gives a drop link closing at `closes` (link_tokens.may_give): every drop link
     has a passcode, and shows no photo."""
-    link_tokens.may_give(_instant(closes), 0, True)
+    link_tokens.may_give(data_folder, _instant(closes), 0, True)
 
 
 def _gathering(gathering_id):
@@ -320,8 +326,8 @@ def make(data_folder, gathering_id, closes_at):
     passcode}, the token and the passcode given here alone. The old link's unfinished uploads are removed. NotFound for
     no such gathering; Refused for a closing instant that cannot be, and Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
-    closes = _closing(closes_at)
-    _given(closes)
+    closes = _closing(data_folder, closes_at)
+    _given(data_folder, closes)
     passcode = "".join(secrets.choice(PASSCODE_ALPHABET) for _ in range(PASSCODE_CHARACTERS))
     token = secrets.token_urlsafe(TOKEN_BYTES)
     passcode_hash = accounts.hash_password(passcode)
@@ -378,7 +384,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
     which must be to come: one it would be past at once, `_late`, is refused). {changed: 1}. NotFound for no link; Refused(CLOSED_ALREADY) for no new instant past
     the old one; Refused(FINISHED) for a finished gathering."""
     gathering_id = _gathering(gathering_id)
-    closes = None if closes_at in (None, "") else _closing(closes_at)
+    closes = None if closes_at in (None, "") else _closing(data_folder, closes_at)
 
     def opened(conn):
         link = gather_drop.link_of(conn, gathering_id)
@@ -389,7 +395,7 @@ def reopen(data_folder, gathering_id, closes_at=None):
         until = closes or link[2]
         if _late(until, _now()):
             raise Refused(CLOSED_ALREADY)
-        _given(until)
+        _given(data_folder, until)
         return gather_drop.reopen(conn, gathering_id, until, _now())
     return {"changed": gather.write(_gather_path(data_folder), opened)}
 

@@ -671,7 +671,7 @@ def set_security_value():
     body = request.get_json(silent=True)
     body = body if isinstance(body, dict) else {}
     key = body.get("key") if isinstance(body.get("key"), str) else ""
-    length = security_values.length_of(key, body.get("value"))
+    length = security_values.value_of(key, body.get("value"))
     if length is None:
         return responses.error(400, "That is no value of a security setting that may be changed.")
     data = tagpup_config.data_dir()

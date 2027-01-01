@@ -109,8 +109,8 @@ class OutOfBoundsOrAtAnotherDoor(AHome):
                 with self.subTest(key=key, value=wrong):
                     refused = self.here(key, wrong)
                     self.assertEqual(400, refused.status_code)
-                    self.assertIn("in whole", refused.get_json()["error"])
-        self.assertEqual(4, len([value for value in self.now().values() if value["editable"]]), "the four of SP4a")
+                    self.assertIn("in whole" if editable["among"] is None else " or ", refused.get_json()["error"])
+        self.assertEqual(12, len([value for value in self.now().values() if value["editable"]]), "SP4a's four, SP4b's eight")
         for key, wrong in (("short_session", True), ("short_session", 7200.0), ("short_session", "7200"),
                            ("min_password", 20), ("short_session", 10 ** 30), ("short_session", None)):
             with self.subTest(key=key, value=wrong):
@@ -329,7 +329,7 @@ class AChangeIsToldWhateverWasSentBefore(AHome):
         sender = alerts.Sender(tagpup_config.data_dir, clock=Clock())
         sender.start()
         self.addCleanup(sender.stop)
-        times = alerts.PER_HOUR + 2
+        times = security_settings.PER_HOUR + 2
         told = [self.here("short_session", (2 + turn % 2) * HOUR).get_json()["told"] for turn in range(times)]
         self.assertEqual([True] * times, told)
         said = ntfy.messages(times)

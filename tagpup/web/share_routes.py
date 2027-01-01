@@ -302,7 +302,7 @@ def share_make():
     def made():
         body = _body()
         link = share_links.make(state.require(), actor.login(), body.get("collection"), body.get("title", ""),
-                                body.get("days", share_links.DEFAULT_DAYS), body.get("passcode"),
+                                body.get("days", share_links.UNCHOSEN), body.get("passcode"),
                                 body.get("show_name", False))
         return addressed(link)
     return _answered(made)

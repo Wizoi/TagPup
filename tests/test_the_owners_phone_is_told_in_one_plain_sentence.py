@@ -43,7 +43,7 @@ from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.jobs import resource_watch  # noqa: E402
 from tagpup.ml import gpu  # noqa: E402
 from tagpup.runtime import PHONE_ALERTS, Background, Runtime  # noqa: E402
-from tagpup.services import accounts, alerts, https_json, resource_health  # noqa: E402
+from tagpup.services import accounts, alerts, https_json, resource_health, security_settings  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
@@ -119,16 +119,16 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
         clock = Clock()
         background = Background([(PHONE_ALERTS, self.sender(clock))])
         queued = [alerts.tell(alerts.REQUEST_TO_JOIN) for _ in range(30)]
-        self.ntfy.messages(alerts.PER_HOUR)
+        self.ntfy.messages(security_settings.PER_HOUR)
         self.assertEqual([], background.stop(), "an update's drain stops the sender at once")
         self.assertFalse(alerts.tell(alerts.SIGN_IN_LOCKED), "stopped, it queues nothing")
         background.start()   # the drain taken back (Lifecycle.resume)
         clock.now += 50 * 60
         self.assertTrue(alerts.tell(alerts.SIGN_IN_LOCKED), "the lock has a budget of its own")
-        self.assertEqual([True] * alerts.PER_HOUR + [False] * (30 - alerts.PER_HOUR), queued)
-        said = self.ntfy.messages(alerts.PER_HOUR + 1)
+        self.assertEqual([True] * security_settings.PER_HOUR + [False] * (30 - security_settings.PER_HOUR), queued)
+        said = self.ntfy.messages(security_settings.PER_HOUR + 1)
         joined = alerts.sentence(alerts.REQUEST_TO_JOIN)
-        self.assertEqual([joined] * (alerts.PER_HOUR - 1) + [joined + alerts.PAUSED_HOUR,
+        self.assertEqual([joined] * (security_settings.PER_HOUR - 1) + [joined + alerts.PAUSED_HOUR,
                                                              alerts.sentence(alerts.SIGN_IN_LOCKED)], said)
         self.assertEqual({(SERVER + "/", TOPIC, alerts.TITLE)},
                          {(url, body["topic"], body["title"]) for url, body in self.ntfy.posted},
@@ -141,11 +141,11 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
         clock = Clock()
         self.sender(clock)
         told = []
-        for _hour in range(alerts.PER_DAY // alerts.PER_HOUR + 1):
-            told.extend(alerts.tell(alerts.MANY_VIEWS, 900) for _ in range(alerts.PER_HOUR))
+        for _hour in range(security_settings.PER_DAY // security_settings.PER_HOUR + 1):
+            told.extend(alerts.tell(alerts.MANY_VIEWS, 900) for _ in range(security_settings.PER_HOUR))
             clock.now += alerts.HOUR
-        self.assertEqual(alerts.PER_DAY, told.count(True))
-        said = self.ntfy.messages(alerts.PER_DAY)
+        self.assertEqual(security_settings.PER_DAY, told.count(True))
+        said = self.ntfy.messages(security_settings.PER_DAY)
         self.assertTrue(said[-1].endswith(alerts.PAUSED_DAY), said[-1])
         for kind, n in ((alerts.MANY_VIEWS, "900"), (alerts.MANY_VIEWS, 9.5), (alerts.MANY_VIEWS, "Wren Ashdown"),
                         (alerts.NEW_PASSKEY, 1), ("Wren Ashdown", None)):
@@ -171,10 +171,10 @@ class ADaysSecondMarkIsLouder(Home):
                           "Admin, Sign-in and addresses says who."], said)
         for kind in (alerts.MANY_VIEWS_AGAIN, alerts.MANY_DOWNLOADS_AGAIN):   # a first alert may never have come
             self.assertNotIn("first", " ".join(alerts.KINDS[kind]), kind)
-        for _ in range(alerts.PER_HOUR):
+        for _ in range(security_settings.PER_HOUR):
             alerts.tell(alerts.MANY_DOWNLOADS, 501)
         self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS_AGAIN, 5001), "the louder kind's budget is its own")
-        sent = alerts.PER_HOUR + 2   # the hour's downloads, and the louder kind's two
+        sent = security_settings.PER_HOUR + 2   # the hour's downloads, and the louder kind's two
         said = self.ntfy.messages(sent)   # every one sent before the test ends: none reaches the next test's ntfy
         self.assertEqual(sent, len(said), said)
         self.assertTrue(said[-2].endswith(alerts.PAUSED_HOUR), said[-2])
@@ -188,7 +188,7 @@ class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
         self.assertTrue(alerts.tell(alerts.SIGN_IN_LOCKED))
         self.assertEqual(1, self.ntfy.until_tries(1), "being sent, and held there")
         begun = time.monotonic()
-        told = [alerts.tell(kind) for kind in alerts.KINDS if kind != alerts.SIGN_IN_LOCKED for _ in range(alerts.PER_HOUR)]
+        told = [alerts.tell(kind) for kind in alerts.KINDS if kind != alerts.SIGN_IN_LOCKED for _ in range(security_settings.PER_HOUR)]
         self.assertLess(time.monotonic() - begun, 1.0, "nothing that tells waits for ntfy")
         self.assertEqual(alerts.MOST_QUEUED, told.count(True), "a queue's worth")
         self.assertEqual(len(told) - alerts.MOST_QUEUED, sender.dropped, "the rest dropped and counted")
@@ -428,12 +428,12 @@ class AResourceWarningThatHappensAgainReachesThePhoneAgain(Home):
                          "Needs attention shows the three, undismissed")
 
     def test_a_warning_tell_could_not_queue_is_told_at_a_later_look(self):
-        self.assertEqual([True] * alerts.PER_HOUR, [alerts.tell(alerts.STRUGGLING) for _ in range(alerts.PER_HOUR)])
+        self.assertEqual([True] * security_settings.PER_HOUR, [alerts.tell(alerts.STRUGGLING) for _ in range(security_settings.PER_HOUR)])
         self.stopped(hours_ago=1)
         self.assertEqual(0, resource_health.tell_new(), "the hour's budget spent: nothing queued, none said told")
         self.clock.now += alerts.HOUR
         self.assertEqual(1, resource_health.tell_new(), "asked again once the hour went by")
-        self.assertEqual(alerts.PER_HOUR + 1, len(self.ntfy.messages(alerts.PER_HOUR + 1)))
+        self.assertEqual(security_settings.PER_HOUR + 1, len(self.ntfy.messages(security_settings.PER_HOUR + 1)))
 
     def test_a_disk_low_is_told_once_with_its_free_gb_for_longer_than_the_records_kept_and_a_test_runs_never(self):
         self.began(days_ago=3)
