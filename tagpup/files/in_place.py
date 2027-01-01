@@ -443,6 +443,13 @@ def patch_jpeg(path, new_header, saving):
         return tuple(stale)
 
 
+def _owners_alone(path, flags):
+    """open()'s opener of a rewrite's new file: off Windows made 0600, so a copy of a photo others may not read is never
+    theirs while it is written, checked or left for the scratch rules (field_values._given_the_photos_mode gives it the
+    photo's mode before the move). On Windows the mode changes nothing."""
+    return os.open(path, flags, 0o600)
+
+
 def rewrite(path, scratch, splices_of):
     """Write the new file of the JPEG, PNG or TIFF at `path` beside it, at `scratch` (the module): (its bytes outside
     its picture as the rewrite read them, for the picture check to find them unchanged; the fields left stale; whether a
@@ -474,7 +481,8 @@ def rewrite(path, scratch, splices_of):
                    for start, end, _new in splices):
                 raise ValueError("a rewrite's splice reaches into the picture past the bytes it read, which it copies whole")
             if splices:
-                with open(scratch, "xb") as out:        # FileExistsError: another write's file, never removed here
+                # FileExistsError: another write's file, never removed here
+                with open(scratch, "xb", opener=_owners_alone) as out:
                     try:
                         at = 0
                         for start, end, new in splices:

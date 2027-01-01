@@ -43,6 +43,7 @@ import contextlib
 import ctypes
 import io
 import logging
+import sys
 import time
 import zlib
 
@@ -259,7 +260,12 @@ def _clip_damage(write, stamp, as_written, spent):
 @contextlib.contextmanager
 def _low_priority():
     """This thread at Windows' background priority while it reads (a user's save on another thread goes first); never
-    while it appends to the audit (write_audit.keep), whose lock a save's records wait for at most LOCK_SECONDS."""
+    while it appends to the audit (write_audit.keep), whose lock a save's records wait for at most LOCK_SECONDS. Off
+    Windows the thread reads at its own priority: a thread's priority lowered there is raised again only by a process
+    allowed to (CAP_SYS_NICE), which TagPup's user is not."""
+    if sys.platform != "win32":
+        yield
+        return
     kernel = ctypes.windll.kernel32
     kernel.SetThreadPriority(kernel.GetCurrentThread(), _BACKGROUND_BEGIN)
     try:

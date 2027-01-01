@@ -23,6 +23,7 @@ off Windows it is [].
 Names only, as `MsMpEng.exe`: no path, no command line, no user.
 """
 import ctypes
+import functools
 import logging
 import os
 import re
@@ -30,11 +31,6 @@ import sys
 import threading
 
 from tagpup.core import processes
-
-try:
-    import ctypes.wintypes as wintypes
-except (ImportError, ValueError):   # a platform without the Windows types: every lookup there is []
-    wintypes = None
 
 logger = logging.getLogger(__name__)
 
@@ -120,23 +116,26 @@ _guard = threading.Lock()
 
 
 def available():
-    """Can Restart Manager be asked here (Windows, with the Windows types)?"""
-    return sys.platform == "win32" and wintypes is not None
+    """Can Restart Manager be asked here (Windows)?"""
+    return sys.platform == "win32"
 
 
-if wintypes is not None:
+@functools.cache
+def _process_info():
+    """RM_PROCESS_INFO, the record RmGetList fills: made at the first ask, of the Windows types."""
+    from ctypes import wintypes
+
     class _FILETIME(ctypes.Structure):
         _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
 
-
     class _UNIQUE_PROCESS(ctypes.Structure):
         _fields_ = [("dwProcessId", wintypes.DWORD), ("ProcessStartTime", _FILETIME)]
-
 
     class _PROCESS_INFO(ctypes.Structure):
         _fields_ = [("Process", _UNIQUE_PROCESS), ("strAppName", ctypes.c_wchar * 256),
                     ("strServiceShortName", ctypes.c_wchar * 64), ("ApplicationType", ctypes.c_int),
                     ("AppStatus", ctypes.c_ulong), ("TSSessionId", wintypes.DWORD), ("bRestartable", wintypes.BOOL)]
+    return _PROCESS_INFO
 
 
 #: RM_APP_TYPE: how Restart Manager knows the program.
@@ -154,12 +153,15 @@ def running():
 
 def _ask(path):
     """Restart Manager's list of the programs holding `path`, as holders() gives it; may raise."""
+    from ctypes import wintypes
+
+    info = _process_info()
     manager = ctypes.WinDLL("rstrtmgr", use_last_error=True)
     manager.RmStartSession.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, ctypes.c_wchar_p]
     manager.RmRegisterResources.argtypes = [wintypes.DWORD, wintypes.UINT, ctypes.POINTER(ctypes.c_wchar_p),
                                             wintypes.UINT, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p]
     manager.RmGetList.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.UINT), ctypes.POINTER(wintypes.UINT),
-                                  ctypes.POINTER(_PROCESS_INFO), ctypes.POINTER(wintypes.DWORD)]
+                                  ctypes.POINTER(info), ctypes.POINTER(wintypes.DWORD)]
     manager.RmEndSession.argtypes = [wintypes.DWORD]
     session = wintypes.DWORD(0)
     key = ctypes.create_unicode_buffer(_SESSION_KEY)
@@ -172,7 +174,7 @@ def _ask(path):
         needed, have, reasons = wintypes.UINT(0), wintypes.UINT(0), wintypes.DWORD(0)
         found = []
         for _attempt in range(3):
-            listed = (_PROCESS_INFO * max(have.value, 1))()
+            listed = (info * max(have.value, 1))()
             have = wintypes.UINT(len(listed))
             code = manager.RmGetList(session, ctypes.byref(needed), ctypes.byref(have), listed,
                                      ctypes.byref(reasons))
@@ -241,6 +243,7 @@ def opened(path, sharing, write=False):
     if os.name != "nt":
         return open(path, mode)
     import msvcrt
+    from ctypes import wintypes
 
     create = ctypes.WinDLL("kernel32", use_last_error=True).CreateFileW
     create.restype = wintypes.HANDLE
