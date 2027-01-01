@@ -27,9 +27,12 @@ scopes asked are read-only (SCOPES).
 
 A source asks `access_token` for a token to read with: refreshed when it is about to expire, the refreshed one kept; a
 refresh the service refuses as `invalid_grant` (revoked, expired, the password changed) marks the connection
-needs_sign_in and raises NotUsable with a sentence. Tokens are kept sealed by Windows DPAPI for the current user
-(tagpup.core.dpapi), so the gather file copied elsewhere opens none; a token that cannot be opened here is a
-connection to sign in again. No reply, log line or error carries a token, a code or a secret.
+needs_sign_in and raises NotUsable with a sentence. Tokens are kept sealed (tagpup.core.sealing: the key file off
+Windows, Windows DPAPI for the current user until L8w), each for its connection's id, so the gather file copied
+elsewhere opens none and a token copied to another connection opens nothing there; a token that cannot be opened here
+is a connection to sign in again. With no key to seal with (sealing.refusal), a connection is refused before it
+begins, with the sentence why, and a token is never read or stored plain: a key gone meanwhile is sealing.NoKey, an
+Unavailable, and marks nothing. No reply, log line or error carries a token, a code or a secret.
 """
 import base64
 import datetime
@@ -44,7 +47,7 @@ import time
 import urllib.parse
 from typing import NamedTuple, Optional
 
-from tagpup.core import dpapi
+from tagpup.core import sealing
 from tagpup.core.result import NotFound, Refused, Result, Unavailable
 from tagpup.services import accounts, https_json, oauth_clients
 from tagpup.store import connected_accounts as store
@@ -193,19 +196,24 @@ def _client(data_folder, service):
     return oauth_clients.configured(_clients_folder(data_folder)).get(service)
 
 
-def _sealed(answer, kept_refresh=None):
-    """A token answer sealed for the gather file: its access token, refresh token (the one kept when the answer brings
-    none, as Google's refresh does not) and when the access token expires (epoch seconds)."""
-    held = {"access_token": answer.get("access_token"), "refresh_token": answer.get("refresh_token") or kept_refresh,
+def _held(answer, kept_refresh=None):
+    """What is kept of a token answer: its access token, refresh token (the one kept when the answer brings none, as
+    Google's refresh does not) and when the access token expires (epoch seconds)."""
+    return {"access_token": answer.get("access_token"), "refresh_token": answer.get("refresh_token") or kept_refresh,
             "expires_at": time.time() + float(answer.get("expires_in") or 0)}
-    return dpapi.seal(json.dumps(held).encode("utf-8"))
 
 
-def _opened(sealed):
-    """What _sealed sealed; None when it cannot be opened here (another Windows user or PC) or is not one."""
+def _sealed(held, account_id):
+    """`held` sealed for the gather file's connection `account_id`. sealing.NoKey when there is no key to seal with."""
+    return sealing.seal(json.dumps(held).encode("utf-8"), sealing.CONNECTED_ACCOUNT, str(account_id))
+
+
+def _opened(sealed, account_id):
+    """What _sealed sealed for `account_id`; None when it cannot be opened here (another key, Windows user or PC, or
+    another connection's) or is not one. sealing.NoKey when there is no key to open with."""
     try:
-        held = json.loads(dpapi.unseal(sealed).decode("utf-8"))
-    except (dpapi.Unsealable, ValueError, TypeError):
+        held = json.loads(sealing.unseal(sealed, sealing.CONNECTED_ACCOUNT, str(account_id)).decode("utf-8"))
+    except (sealing.Unsealable, ValueError, TypeError):
         return None
     return held if isinstance(held, dict) else None
 
@@ -221,6 +229,10 @@ def begin(data_folder, owner_person_id, service, redirect_uri_of, for_name=None,
     result = Result(attempted=1)
     if owner_person_id is None:
         result.refuse(NO_ADMIN)
+        return result
+    no_key = sealing.refusal()
+    if no_key:
+        result.refuse(no_key)
         return result
     hint = None
     if account_id is not None:
@@ -318,9 +330,9 @@ def finish(data_folder, asker_person_id, service, state, code=None, error=None):
         return _ended(result, "away", next_path)
     if account is None:
         return _ended(result, "failed", next_path)
-    sealed = _sealed(answer)
+    held = _held(answer)
     said_code, account_id = gather.write(_gather_file(data_folder),
-                                         lambda conn: _keep(conn, ceremony, service, account, sealed))
+                                         lambda conn: _keep(conn, ceremony, service, account, held))
     if account_id is not None:
         result.changed, result.details["account_id"] = 1, account_id
         logger.info("A %s account was connected (%s, connection %d).", LABELS[service], said_code, account_id)
@@ -341,8 +353,9 @@ def _who(service, access_token):
     return found, shown
 
 
-def _keep(conn, ceremony, service, account, sealed):
-    """The connection written in one transaction: (SAID code, the connection's id, or None when nothing was kept)."""
+def _keep(conn, ceremony, service, account, held):
+    """The connection written in one transaction, its token `held` sealed for its id: (SAID code, the connection's id,
+    or None when nothing was kept). A new one is added and then given its sealed token in the same transaction."""
     found, shown = account
     if ceremony["account_id"] is not None:
         row = store.one(conn, ceremony["account_id"], ceremony["owner"])
@@ -350,15 +363,17 @@ def _keep(conn, ceremony, service, account, sealed):
             return "gone", None
         if row["service_account_id"] != found:
             return "different-account", None
-        store.signed_in_again(conn, row["id"], shown, sealed)
+        store.signed_in_again(conn, row["id"], shown, _sealed(held, row["id"]))
         return "signed-in-again", row["id"]
     foldered = service in FOLDERED   # connected again: another folder's, unless one still waits for its folder
     kept = store.found(conn, ceremony["owner"], service, found, unchosen=foldered)
     if kept is not None:
-        store.signed_in_again(conn, kept, shown, sealed)
+        store.signed_in_again(conn, kept, shown, _sealed(held, kept))
         return "already-connected", kept
-    return "connected", store.add(conn, ceremony["owner"], ceremony["for_person_id"], ceremony["for_name"], service,
-                                  found, shown, sealed, _now(), folder=None if foldered else "")
+    added = store.add(conn, ceremony["owner"], ceremony["for_person_id"], ceremony["for_name"], service, found, shown,
+                      None, _now(), folder=None if foldered else "")
+    store.signed_in_again(conn, added, shown, _sealed(held, added))
+    return "connected", added
 
 
 # --- what a page and a source read ---
@@ -497,7 +512,7 @@ def access_token(data_folder, account_id, refused=None):
         service, status, account_name, sealed = kept
         if status == gather.NEEDS_SIGN_IN:
             raise NotUsable(NEEDS_SIGN_IN % (LABELS[service], account_name))
-        held = _opened(sealed)
+        held = _opened(sealed, account_id)
         if held is None or not held.get("access_token"):
             return _needs_sign_in(path, account_id, service, account_name, "its token cannot be opened here")
         if held["access_token"] != refused and float(held.get("expires_at") or 0) - EARLY > time.time():
@@ -517,7 +532,7 @@ def _refreshed(data_folder, path, account_id, service, account_name, held):
         "grant_type": "refresh_token", "refresh_token": held["refresh_token"], "client_id": client["client_id"],
         "client_secret": client["client_secret"]})
     if status == 200 and isinstance(answer.get("access_token"), str):
-        sealed = _sealed(answer, kept_refresh=held["refresh_token"])
+        sealed = _sealed(_held(answer, kept_refresh=held["refresh_token"]), account_id)
         if not gather.write(path, lambda conn: store.used(conn, account_id, _now(), sealed)):
             raise NotFound("connection %s" % account_id)
         return answer["access_token"]
@@ -567,7 +582,9 @@ def remove(data_folder, asker, account_id, away_removes=False):
     another admin's (the same answer; nothing asked of the service); refused with a sentence, nothing changed, when the
     service does not answer the revocation, unless `away_removes` (remove_every): then removed all the same, not
     revoked; details["revoked"] whether it was revoked there, and details["said"], a sentence when it could not be
-    (Microsoft). Unavailable when the gather file cannot be read."""
+    (Microsoft, or a token not opened here). A token that cannot be opened for want of a key (sealing.NoKey) is one
+    not opened: removed and dropped all the same, not revoked, so an admin lowered keeps none. Unavailable when the
+    gather file cannot be read."""
     result = Result(attempted=1)
     path = _gather_file(data_folder)
     row = gather.read(path, lambda cursor: None if store.one(cursor, account_id, asker) is None
@@ -575,7 +592,11 @@ def remove(data_folder, asker, account_id, away_removes=False):
     if row is None or row[1] == gather.REMOVED:
         return result
     service, _status, _name, kept = row
-    held = _opened(kept) if kept is not None else None
+    try:
+        held = _opened(kept, account_id) if kept is not None else None
+    except sealing.NoKey as e:
+        logger.warning("A %s connection (%d) is removed with its token not opened: %s", LABELS[service], account_id, e)
+        held = None
     revoke = ENDPOINTS[service]["revoke"]
     result.details["revoked"] = False
     if revoke is None:
