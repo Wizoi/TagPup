@@ -1,11 +1,12 @@
 # Security page: the admin sees every security value, grouped by what it protects, and changes a few within bounds
 
-Status: planned 2026-12-31 (owner's decision; Integration- and security-swept, the written plan reviewed by both). Built
-after the door-hardening release is installed (owner, 2026-12-31: "Plan now, build after release"). Remains: SP1, SP2,
-SP3a, SP3b, SP4a, SP4b, SP4c.
+Status: planned 2026-12-31 (owner's decision; Integration- and security-swept, the written plan reviewed by both);
+started 2027-01-01, the door-hardening release (20270101-015236-bc9efed12dd3) installed and the owner's go given
+(owner, 2026-12-31: "Plan now, build after release"). Remains: SP1, SP2, SP3a, SP3b, SP4a, SP4b, SP4c.
 
-Live count: none in a library. The values are code constants (about 90, inventoried 2026-12-31 against f547758a3 and
-the door-hardening branch dh-dv5); none is read from a setting or the environment today, 4 are shown (Admin > Settings
+Live count: none in a library. The values are code constants (about 100: inventoried 2026-12-31 against f547758a3 and
+the door-hardening branch dh-dv5, reconciled 2027-01-01 with the trunk at 1b77ff6af, which holds door hardening's H8 and
+DV4: see "Reconciled with the trunk"); none is read from a setting or the environment today, 4 are shown (Admin > Settings
 > This PC), about 12 are typed by hand into page and message text. The instances an editable value meets are the
 accounts file's open sessions and outstanding invites, made by the real writers (sign-in, Invite), and the share and
 drop links (Share, Gather), each carrying its own stored end.
@@ -41,23 +42,25 @@ what they protect, every value shown, a short list editable within bounds that o
 
 Sign-in protection (lockouts, passwords, Sign in with Google); Sessions and confirming it's you; Ways in (invites,
 phone links, passkeys); Join requests; Public links; Guest uploads; Flood protection (threads, bodies, decodes,
-connections, the refused-requests log); Alerts (what tells the phone, and its budget); The public address (its watch).
+connections, the refused-requests log); Alerts (what tells the phone: a day's first and louder marks, what counts as a
+download, its budget and the louder alerts' priority); The public address (its watch). A sharer's limits (a link's end,
+its photos, the photos past which it has a passcode, the live links one person gives) are in Public links.
 A `Limit` (failures, window, lock) is one value shown as one sentence, never three rows.
 
 ## The mechanisms
 
 | Mechanism | The ONE place it lives | Its owner | New or existing |
 |---|---|---|---|
-| A duration in words | `tagpup/core/durations.py` (new; imports nothing of services), used by the catalogue and by every service sentence; pages: `web/common/durations.js` (new). A sentence is made by one of them, never both | Integration | new |
+| A duration in words | `tagpup/core/durations.py` (new; imports nothing of services), used by the catalogue and by every service sentence; pages: `web/common/durations.js` (new), which takes in `duration` of web/activity/format.js and `howLong` of web/common/batch-strip.js or says why each stays. A sentence is made by one of them, never both. A number of bytes is said by `web/common/sizes.js` (#6562's fix), never a copy | Integration | new |
 | Every security value's key, group, label, unit and default | `tagpup/services/security_values.py` (the catalogue): each default a reference to the constant where it lives, never a number typed again. Nothing in services imports it but home_status. The values held in `tagpup/web/` (app.py THREADS, MOST_BODY, CONNECTIONS...; share_routes, oidc, responses, accounts_routes) come in a `Here`-like tuple built by activity_routes from those modules, app.py's through `current_app` as `_lifecycle()` is reached (services may not import web, tests/test_layers.py) | Integration | new |
-| An editable value's current value, default and bounds | `tagpup/services/security_settings.py`, a leaf (imports only core): `file_in(data_folder)`, the place of the home this process serves set once at server start where alerts and accounts get theirs (`value()` with none set raises, never defaults), `value(name)`, `bounds(name)`, a private whole-file write; the editable constants deleted from their old modules (SP4a, SP4b) | Integration | new |
+| An editable value's current value, default and bounds | `tagpup/services/security_settings.py`, a leaf (imports only core): `file_in(data_folder)`, the place of the home this process serves set once at server start where alerts and accounts get theirs (`value()` with none set raises, never defaults), `value(name)`, `bounds(name)`, a private whole-file write; the editable constants deleted from their old modules (SP4a, SP4b). A test that needs a value below its bounds (the usage tests patch MOST_FULL to 1) patches its default in the leaf, the one seam, never a bypass of the bounds in the product | Integration | new |
 | The one write | `accounts.change_security_value(name, value, by)` (accounts imports alerts already, so the leaf cannot): bounds and cross-value rules asked through the leaf, the file written, then an account event (name, old, new, who) of what was written, then the phone told; the route calls only it | Integration | new |
 | Reading at use time | every reader calls `security_settings.value(name)` when it acts; the file re-read when its mtime or size changed (the ceilings pattern, `resources.ceilings_read`) | Integration | new |
 | A lowered cap reaching what is open | at use, never by an UPDATE: `accounts.session` takes a session's end as the least of its stored end, last seen + its lifetime and opened + the cap, each by today's values (`_expiry`, `_text`); an invite of the INVITE purpose is good until the lesser of its stored end and created + today's INVITE_LIFETIME. A PHONE_LINK row is never shortened or lengthened by this | Integration | new |
 | The admin's read | `GET /api/activity/security` in `tagpup/web/activity_routes.py`, ADMIN in `auth.NEEDS` (the public door's capped session refused), `Cache-Control: no-store`; the reply says `may_edit` | Integration | new |
 | The admin's write | `POST /api/activity/security/set` in activity_routes, gated as the public address's switch is (owner's answer Q3): ADMIN in `auth.NEEDS` (the public door's capped session refused), kept out of SIGNED_IN_MAY; at this PC its own browser's alone and at the private address the admin's (`_may_switch`, one gate for both routes, not a copy), who confirms first when not confirmed in the last 10 minutes (`accounts.unconfirmed`, 409 `confirm`); no THIS_PC_ONLY entry | Integration | new |
 | The page | `web/workbench/admin-security.js` (+ `admin-security.css`), a fourth card in `PAGES` of `web/workbench/admin.js` with a `security` part in `home_status.overview`; rows from `settingRow` (settings-rows.js), as settings-here.js | Integration | new |
-| Values a page states | the reply it already fetches: the invite and phone-link replies carry `expires_at` (accounts_routes.py:97, account_routes.py:113); the share sheet's choices and preselected default from the share reply (SP3a); a page or reply reached unsigned states no number (help.html, privacy.html, add-phone.html reworded) | Integration | existing replies |
+| Values a page states | the reply it already fetches: the invite and phone-link replies carry `expires_at` (accounts_routes.py:97, account_routes.py:113); the share sheet's choices and preselected default from the collection's reply it reads already (`/api/collections/photos`, collections_routes.py:81, beside `link_limits`, which is `link_tokens.limits()` and None for the admin), given to the admin too (SP3a); a page or reply reached unsigned states no number (help.html, privacy.html, add-phone.html reworded) | Integration | existing replies |
 
 The reply: `{"groups": [{"id", "title", "values": [{"key", "label", "value", "default", "unit": "seconds"|"days"|
 "count"|"bytes"|"limit", "set_in": "code"|"security file", "editable": null|{"min", "max", "step"}}]}], "file",
@@ -78,7 +81,8 @@ topic; the security file's full path at a remote door.
   is above 0. A test per editable value that its max + 1 and min - 1 are refused.
 - **Cross-value rules, asked in the one write and at each read**: SHORT_SESSION <= LONG_SESSION <= MOST_SESSION; a
   public link's default is finite and among EXPIRY_DAYS; a sharer's default link lifetime is the lesser of that default
-  and SHARER_DAYS.
+  and SHARER_DAYS; if the owner makes MOST_LOUD editable (Q5), MOST_FULL and MOST_VIEWS each below MOST_LOUD (the louder
+  mark stays the second).
 - **A lowered cap reaches what is open, a raised one what is used**: by the check at use above, a hand edit as surely
   as the page; the first request past a lowered end is 401; a raised length reaches a session at its next touch. Share
   links and drop links keep the end they were made with, and the page says so. A test that an outstanding phone link's
@@ -91,8 +95,10 @@ topic; the security file's full path at a remote door.
   stored in a session or invite row. The security file has a `version` key of its own.
 - **Read at use, not import, for the editable values only**: the module-level sentences and copies that freeze an
   editable value become functions (accounts.py SIGN_IN sentences stating a session length or invite lifetime;
-  share_links `make(days=DEFAULT_DAYS)` and share_routes.py:293; drop.py CLOSES and its kin; link_tokens SHARER_DAYS
-  sentence); the cookie max-age (auth.py:726) reads `value()`. Sentences of fixed values (RECENT_SIGN_IN's "10
+  share_links `make(days=DEFAULT_DAYS)` and share_routes.py:305; drop.py CLOSES and its kin; link_tokens ENDS_WITHIN, the
+  SHARER_DAYS sentence, and `limits()`'s `days`, which the Share sheet reads; usage's `_marks()` already reads MOST_FULL,
+  MOST_VIEWS and MOST_LOUD when it acts, alerts' budget PER_HOUR and PER_DAY); the cookie max-age (auth.py:726) reads
+  `value()`. Sentences of fixed values (RECENT_SIGN_IN's "10
   minutes", HOW_LONG of the fixed EXPIRY_DAYS) are made from their constant once, at import, never typed; TAKEN_LIMIT and
   PASSCODE_LIMIT stay aliases.
 - **One process a door**: every door is one server process; a second exists only in a hand-over or a sandbox, each
@@ -104,7 +110,23 @@ topic; the security file's full path at a remote door.
 
 Fixed, shown only (security sweep, 2026-12-31): RECENT_SIGN_IN, PHONE_LINK_LIFETIME (it mints an admin passkey), the
 EXPIRY_DAYS set, SHARER_MOST and SHARER_OPEN, CEREMONY_LIFETIME, SEEN_EVERY, EVENTS_KEPT (the evidence), PASS_SECONDS,
-every `Limit`, MIN_PASSWORD, COST, DOOR_SIDE, PICTURE_SECONDS, KNOWN_KEPT, and every flood and decode value.
+every `Limit`, MIN_PASSWORD, COST, DOOR_SIDE, PICTURE_SECONDS, KNOWN_KEPT, and every flood and decode value. Added by
+the reconciling (2027-01-01), each by the rule that put its sibling here: SHARER_LIVE (as SHARER_MOST), FULL_SIDE and
+FULL_SHARE (what counts as a download: they decide what MOST_FULL counts, not who may take it), ZIP_WAITS_SECONDS (a
+decode's wait), RETELL_SECONDS (an alert's retelling), and alerts.HIGH, the louder alerts' priority (4; the main
+session, 2026-12-31: 5 breaks through do-not-disturb); MOST_LOUD too unless the owner answers Q5 yes.
+
+## Reconciled with the trunk (2027-01-01, at 1b77ff6af)
+
+Door hardening's merges after the plan (dh-dv5, H8, DV4) moved no value the plan names and changed none; line numbers
+moved (share_routes.py:293 is now :305). New since: link_tokens SHARER_DAYS, SHARER_MOST, SHARER_OPEN and SHARER_LIVE
+(with `limits()`, the Share sheet's `link_limits`, and a drop link's make and reopen asking `may_give`); photos
+FULL_SIDE and FULL_SHARE; usage MOST_LOUD, RETELL_SECONDS and a mark per person and per link (`accounts.mark_event`, an
+account event of free-text kind MARK_PASSED, the sibling of the change event SP4a adds); alerts' louder kinds
+MANY_VIEWS_AGAIN and MANY_DOWNLOADS_AGAIN at HIGH; share_links ZIP_WAITS_SECONDS. New tests that patch an editable
+value, which SP4b moves to the leaf's seam: tests/test_a_script_that_takes_every_original_is_told_once.py and
+tests/test_the_admin_reads_which_link_passed_a_mark_in_a_browser.py (usage.MOST_FULL, MOST_VIEWS, MOST_LOUD).
+`google_picker.MOST_SESSION` and `journal.MOST_DAYS` are other modules' values of the same names: not this plan's.
 
 ## Owner's questions (asked through the main session, 2026-12-31)
 
@@ -125,11 +147,15 @@ the public-address switch is (the write's row above), and SP4a's scenario tests 
 not.
 - **Q4, a lowered cap**: ends open sessions and shortens outstanding invites at their next use (share and drop links
   keep their own end). Recommended: yes.
+- **Q5, the louder mark (asked 2027-01-01; new since Q2)**: MOST_LOUD, the day's second, louder alert of one person or
+  link (5,000, at priority 4), joins the editable alert thresholds, 1,000 to 5,000 [5,000], kept above MOST_FULL and
+  MOST_VIEWS; or it stays shown only. Recommended: editable (it is an alert threshold, as the owner's answer to Q2 lists
+  them, and lowering it only tells the phone sooner).
 
 Decision for SP1, SP2, SP3a, SP3b: owner, 2026-12-31: "Show, some editable" (every value shown, grouped, read from its
 one owner) and "Plan now, build after release".
 Decision for SP4a, SP4b, SP4c: owner, 2026-12-31: "Show, some editable" (a short list changeable within bounds, stored
-server-wide beside the accounts file); the list, bounds, file and door as the owner answers Q1 to Q4 above.
+server-wide beside the accounts file); the list, bounds, file and door as the owner answers Q1 to Q5 above.
 
 Steady-state writer: none in a library. A value changes only through `accounts.change_security_value`; every reader
 asks `security_settings.value()` when it acts. One-offs: none.
@@ -148,11 +174,11 @@ integration-contracts.md, tests/owners.py (every unit). SP2 and SP3a may run sid
   the private door reads every group, the public door's capped admin is refused; a renamed constant fails the catalogue's
   test.
 - **SP2, the page** (after SP1): `admin-security.js` + css as the fourth card, the overview's `security` part, groups as
-  sections, each value with its default and where it is set, read-only; `sign_in_events_days` and `looked_at_days` move
+  sections, each value with its default and where it is set, read-only, bytes said by `web/common/sizes.js`; `sign_in_events_days` and `looked_at_days` move
   out of `home_status._fixed` and settings-here.js FIXED to it, the Settings card's count follows; a browser test.
-- **SP3a, server sentences from the value** (after SP1; needs dh-dv5 merged): every server sentence that states a
-  security value made from its constant through `core.durations`; the share reply carries the lifetimes a link may take
-  and its default, for the sheet; the tests that retype a number assert the sentence made from the value.
+- **SP3a, server sentences from the value** (after SP1; dh-dv5 is merged): every server sentence that states a
+  security value made from its constant through `core.durations`; the collection's reply (collections_routes.py) carries
+  the lifetimes a link may take and its default beside `link_limits`, for the sheet; the tests that retype a number assert the sentence made from the value.
 - **SP3b, page text from the value** (after SP3a): account.html, account.js, passkeys.js, confirm.js, users.js and
   signin.js show the server's sentence or the `expires_at` of the reply they fetch; share-sheet.js's choices and
   preselection from the share reply; help.html, privacy.html and add-phone.html reworded to state no number;
@@ -164,8 +190,9 @@ integration-contracts.md, tests/owners.py (every unit). SP2 and SP3a may run sid
   request, at the private address asked to confirm then taken, a hand-edited file ignored entry by entry, a lowered cap ends an open session at its next request, a phone
   link unchanged.
 - **SP4b, the links and the alarms** (after SP4a): the link default, SHARER_DAYS, the drop's longest, MOST_FULL,
-  MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable, constants deleted, readers switched, the cross-value
-  rules for links; a scenario: each read at use, the sheet's default follows the value, a lowered budget does not
+  MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable (MOST_LOUD too as Q5 is answered), constants deleted,
+  readers switched, the cross-value rules for links (and the marks'), the tests that patch them moved to the leaf's
+  seam; a scenario: each read at use, the sheet's default follows the value, a lowered budget does not
   silence the change alert.
 - **SP4c, the edit controls** (after SP4b and SP2): on the page each editable value a field with its bounds and its
   default, Back to default, the ignored entries said, the server's refusal shown, "the phone was not told" said;
