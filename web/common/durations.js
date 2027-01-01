@@ -23,10 +23,17 @@ export const SECONDS_A_DAY = 86400;
 /** The units a length is said in, the largest first: [seconds in one, its name for one, for more]. */
 const UNITS = [[SECONDS_A_DAY, 'day', 'days'], [3600, 'hour', 'hours'], [60, 'minute', 'minutes'], [1, 'second', 'seconds']];
 
-/** `seconds` (a whole number, none below 0) in words, in the largest unit that divides it exactly: "7 days". */
-export function lengthSaid(seconds) {
+/** The largest unit that divides `seconds` (a whole number, none below 0) exactly: `size` its seconds, `one` and
+ *  `more` its names; a field counts a length in it (Admin > Security, admin-security.js). */
+export function unitOf(seconds) {
     if (!Number.isInteger(seconds) || seconds < 0) throw new RangeError(`not a whole number of seconds: ${seconds}`);
     const [size, one, more] = UNITS.find(([unit]) => seconds % unit === 0);
+    return { size, one, more };
+}
+
+/** `seconds` (a whole number, none below 0) in words, in the largest unit that divides it exactly: "7 days". */
+export function lengthSaid(seconds) {
+    const { size, one, more } = unitOf(seconds);
     const count = seconds / size;
     return `${count} ${count === 1 ? one : more}`;
 }

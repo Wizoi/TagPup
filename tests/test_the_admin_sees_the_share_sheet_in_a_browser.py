@@ -77,7 +77,10 @@ class TheAdminSeesTheShareSheetInABrowser(InABrowser):
                 lasts.evaluate("select => select.options[select.selectedIndex].text"))
 
     def test_a_new_links_sheet_offers_the_lifetimes_the_server_takes_its_default_chosen_at_each_width(self):
-        self.enterContext(mock.patch.object(share_links, "DEFAULT_DAYS", 7))   # not the 30 a page once typed
+        # The admin at this PC sets the default to 7 through the one write (not the 30 a page once typed).
+        set_to = self.local.post("/api/activity/security/set", base_url=LOCAL,
+                                 json={"key": "link_default_days", "value": 7}).get_json()
+        self.assertEqual(1, set_to.get("changed"), set_to)
         said = [durations.said(days * durations.DAY) if days else "Never" for days in share_links.EXPIRY_DAYS]
         page = self.here("/library/#collections", DESKTOP)
         page.locator("#collections-page .recent-card button", has_text="Share").first.click()
