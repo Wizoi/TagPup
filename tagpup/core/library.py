@@ -146,6 +146,15 @@ def in_home(data_folder, key):
     return None
 
 
+def libraries_in(data_folder, test_mode):
+    """Every library of the data folder `data_folder` in its mode, as a picker offers them (picker_names): the test
+    libraries in test mode, else the rest; a name with no file (the picker's FIRST_LIBRARY of a folder holding none) is
+    none. The one lister of a home's libraries (tagpup.runtime.home_libraries, tagpup.services.photos.keeping_of)."""
+    files = os.listdir(data_folder) if os.path.isdir(data_folder) else []   # unbounded: the home's own folder
+    found = (for_mode(name + ".db", test_mode) for name in picker_names(files, test_mode))
+    return [Library(os.path.join(data_folder, file_name)) for file_name in found if file_name in files]
+
+
 def is_test_library(db_path):
     """Is the library at `db_path` (or of that file name) a test library?"""
     return os.path.basename(db_path).startswith(TEST_PREFIX)

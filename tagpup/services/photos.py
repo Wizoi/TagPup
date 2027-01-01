@@ -9,6 +9,7 @@ import threading
 import time
 import zipfile
 import re
+import sqlite3
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
 from tagpup.core import library as core_library
@@ -1477,9 +1478,14 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
             result = file_only.delete(photo_path, for_good, fresh)
             result.details.update({file_only.FILE_ONLY: result.changed, file_only.WITH_ROWS: 0})
             return result
+        try:
+            keeping = keeping_of(library)
+        except Refused as why:
+            result.refuse(str(why))
+            return result
         change_id, rows = plan_deletes(library, [(_photo_id_at(library, photo_path), photo_path, for_good, None)])
         try:
-            delete_planned(library, rows, result, fresh, keeping_of(library))
+            delete_planned(library, rows, result, fresh, keeping)
         except Exception:
             end_deletes(library, change_id)
             raise
@@ -1492,38 +1498,41 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
 def keeping_of(library):
     """What a delete of `library`'s photo is kept by off Windows (recycle_bin.Keeping): its root folders and its settings
     deleted.keep_days and deleted.cap_percent, and the root folders of the home's other libraries (kept_roots), read
-    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted); None on Windows, whose deletes go to the
-    Recycle Bin (recycle_bin.KEPT). A library beside it that cannot be read fails the delete, never taken as rooted
-    nowhere: its nested root's kept folder would be kept in and expired by this library's days."""
+    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted), each before it plans or moves anything;
+    None on Windows, whose deletes go to the Recycle Bin (recycle_bin.KEPT). A library beside it that cannot be read is
+    Refused(NEIGHBOUR_NOT_READ) naming its file (kept_roots), never taken as rooted nowhere: its nested root's kept
+    folder would be kept in and expired by this library's days."""
     if not recycle_bin.KEPT:
         return None
     held = library_settings.read(library)
-    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent,
-                               kept_roots(_beside(library)))
+    others = [other for other in core_library.libraries_in(library.folder, core_library.is_test_library(library.path))
+              if other != library]
+    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent, kept_roots(others))
+
+
+#: Why nothing is deleted or removed from the TagPup bin while a library file of the home cannot be read (kept_roots):
+#: the file's name and SQLite's words, no path.
+NEIGHBOUR_NOT_READ = ("TagPup could not read the library file %s in the data folder (%s), so it does not know that "
+                      "library's root folders, where a deleted photo may be kept: nothing is deleted or removed from "
+                      "TagPup's bin until that file is repaired or moved out of the data folder.")
 
 
 def kept_roots(libraries):
     """The root folders of `libraries`, each library's read from its settings (settings.read, which writes nothing): the
     one reader of the roots the TagPup bin keeps deletes at, a delete's other libraries (keeping_of) and the storage
     view's (tagpup.services.storage). A library whose roots this machine does not place (paths.UnmappedRoot: brought
-    here before the Roots dialog placed them) has no folder here to keep a delete in, so none."""
+    here before the Roots dialog placed them) has no folder here to keep a delete in, so none. One whose file is no
+    database, or holds no settings (a file copied or half copied in, a library made and not yet stamped: the picker
+    offers every .db), is a library whose roots are not known: Refused(NEIGHBOUR_NOT_READ) naming it."""
     roots = []
     for library in libraries:
         try:
             roots += library_settings.read(library).roots
         except paths.UnmappedRoot:
             continue
+        except sqlite3.DatabaseError as why:
+            raise Refused(NEIGHBOUR_NOT_READ % (os.path.basename(library.path), why)) from None
     return tuple(roots)
-
-
-def _beside(library):
-    """The home's other libraries: each library file of `library`'s data folder in its mode (test libraries beside a test
-    library), as the picker offers them (core.library.picker_names)."""
-    test_mode = core_library.is_test_library(library.path)
-    files = os.listdir(library.folder)   # unbounded: the home's data folder, not a photo's
-    found = (core_library.Library(os.path.join(library.folder, core_library.for_mode(name + ".db", test_mode)))
-             for name in core_library.picker_names(files, test_mode))
-    return [other for other in found if other != library]
 
 
 def expire_deleted(library):
@@ -1532,12 +1541,17 @@ def expire_deleted(library):
     `changed` the files removed; details `days`, `bytes`, `left` (entries a removal left: another filesystem), `away`
     (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of), and
     nothing, said in `unplaced`, for a library whose roots this machine does not place yet (paths.UnmappedRoot): a
-    known state, no delete can have been kept here, never a failed run retried each hour."""
+    known state, no delete can have been kept here, never a failed run retried each hour. A library of the home that
+    cannot be read (kept_roots) refuses the run with its sentence, nothing removed."""
     try:
         keeping = keeping_of(library)
     except paths.UnmappedRoot:
         result = Result(attempted=0)
         result.details.update(unplaced=True)
+        return result
+    except Refused as why:
+        result = Result(attempted=0)
+        result.refuse(str(why))
         return result
     if keeping is None:
         return Result(attempted=0)
@@ -1658,9 +1672,10 @@ def delete_in_chunks(library, deletes, told):
     Asked to stop by the owner (Cancel): the photos not reached are taken out of the change, nothing deleted, each told
     STOPPED_NOT_DELETED. By an update (Batch.for_an_update; a Cancel in the same chunk is the owner's): they are left `planned`, the change released with how many in its
     summary (LEFT_FOR_THE_NEXT_START), each told DELETED_WHEN_TAGPUP_STARTS, and the next start deletes them (settle_delete).
-    The caller holds the lock."""
+    The caller holds the lock. What keeps its deletes (keeping_of) is asked first: Refused there, nothing is planned."""
+    keeping = keeping_of(library)
     change_id, rows = plan_deletes(library, deletes)
-    batch, left, keeping = batches.current(), 0, keeping_of(library)
+    batch, left = batches.current(), 0
     try:
         for n, row in enumerate(rows):
             turn = n and (n % batches.CHUNK == 0 or images.is_clip(rows[n - 1].path) or images.is_clip(row.path))
@@ -1752,7 +1767,13 @@ def settle_delete(library, change):
     change, a count, no path); on a share that does not answer, left for the next settle. Each resumed is looked at once
     (_resume): deleted (delete_planned) only while it is the file its plan looked at; anything else is taken out, nothing
     deleted, its rows and faces kept -- it was never begun, so a file gone (removed, its folder renamed, its drive not
-    connected) is not the Delete's doing --, with a warning. True when the change is finished."""
+    connected) is not the Delete's doing --, with a warning. True when the change is finished. While a library of the
+    home cannot be read (keeping_of: Refused), the change is left as it is for the next settle, with a warning."""
+    try:
+        keeping = keeping_of(library)
+    except Refused as why:
+        logger.warning("%s: change %d (%s) is left for the next settle: %s", library.path, change.id, change.operation, why)
+        return False
     left = change.summary.get(LEFT_FOR_THE_NEXT_START, 0)
     if left and batches.closing():
         return False
@@ -1768,7 +1789,6 @@ def settle_delete(library, change):
         file_journal.withdraw(library.path, [row.id for row in planned])
         planned = []
     result, finished, kept = Result(attempted=len(rows)), True, {NOT_FOUND: 0, NO_ANSWER: 0}
-    keeping = keeping_of(library)
     with file_changes.exclusively():
         for row in rows:
             if row.state == "writing":

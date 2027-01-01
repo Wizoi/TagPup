@@ -16,7 +16,11 @@ row's folder is judged (store.folders.holds), so no entry makes a row there. (Th
 TagPup made in one: tests/test_doctor.py.) The inner root a dataset of its own (a mount point of the outer's), the two
 libraries keeping deletes for different days: the outer library's daily job expires its own top's kept folder alone, by
 its own days, and its delete of a photo under the inner mount asks "delete for good?", as a rename across the mount is
-refused (EXDEV).
+refused (EXDEV). A file beside the two libraries that is no library the owner can read (damaged, or empty: the
+picker offers every .db) leaves where a delete is kept unknown: a Delete, single or of a selection, is refused with a
+sentence naming it, nothing planned or moved, the daily job says it and removes nothing, a settle leaves its change for
+the next one, and the storage view's row says it, the other rows standing. Before, each raised SQLite's error, the bulk
+Delete after its plan, leaving its change planned.
 
 Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
 the inner root's bin for its row of it moved there, and listed four folders to review; the Folders tab listed them.
@@ -37,15 +41,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
+from tagpup.core import library as core_library  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound, Refused  # noqa: E402
 from tagpup.files import field_values, images, names, recycle_bin, shares  # noqa: E402
-from tagpup.services import gather_import, gatherings, libraries  # noqa: E402
+from tagpup.services import file_changes, gather_import, gatherings, libraries, storage  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import thumbnails  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import sync as sync_service  # noqa: E402
+from tagpup.store import file_journal  # noqa: E402
 from tagpup.store import photos as store_photos  # noqa: E402
 
 APPLIANCE = ("@eaDir", "#recycle", ".zfs")
@@ -240,6 +246,49 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
             keeping = photo_actions.keeping_of(vl.library)
             found, away = recycle_bin.deleted_folders(keeping.roots, keeping.others)
             self.assertEqual(([paths.key(kept)], []), ([paths.key(each.folder) for each in found], away))
+
+    def test_a_library_file_beside_them_that_cannot_be_read_refuses_each_delete_with_its_name_and_plans_nothing(self):
+        photo = os.path.join(self.root, "2026 Harbour", "IMG_0002.jpg")
+        photo_id = self.held[self.outer.path][1]
+        client = self.app.test_client()
+        data = self.outer.library.folder
+        for name, content in (("damaged.db", b"not a library " * 64), ("empty.db", b"")):
+            with self.subTest(name):
+                stray = os.path.join(data, name)
+                with open(stray, "wb") as out:
+                    out.write(content)
+                said = "could not read the library file %s in the data folder" % name
+                single = photo_actions.delete(self.outer.library, photo, field_values.opened())
+                self.assertFalse(single.ok)
+                self.assertIn(said, single.message())
+                asked = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
+                                    base_url=LOCAL)
+                self.assertEqual(200, asked.status_code, asked.get_json())
+                bulk = client.post("/outer/api/library/bulk-edit", base_url=LOCAL, json={
+                    "op": "delete", "selection": {"ids": [photo_id]}, "params": {"token": asked.get_json()["token"]}})
+                self.assertEqual(400, bulk.status_code, bulk.get_json())
+                self.assertIn(said, bulk.get_data(as_text=True))
+                self.assertTrue(os.path.isfile(photo), "nothing moved")
+                self.assertEqual([], file_journal.unfinished(self.outer.path), "nothing planned")
+                daily = photo_actions.expire_deleted(self.inner.library)
+                self.assertFalse(daily.ok)
+                self.assertIn(said, daily.message())
+                home = storage.Home(data, tuple(core_library.libraries_in(data, False)), os.path.join(data, "logs"))
+                with mock.patch.object(storage, "AGAIN_SECONDS", 0):   # each file's own walk, not the last answer
+                    rows = {row["key"]: row for row in storage.look(home, again=True)["folders"]}
+                self.assertIn(said, rows["deleted"]["error"])
+                self.assertIn("backups", rows, "the other rows stand")
+                # A Delete a stop left: its settle leaves it as it is while the file cannot be read, then settles it.
+                with file_changes.exclusively():
+                    change_id, _rows = photo_actions.plan_deletes(self.outer.library, [(photo_id, photo, False, None)])
+                change = file_journal.unfinished(self.outer.path)[0]
+                self.assertFalse(photo_actions.settle_delete(self.outer.library, change))
+                self.assertEqual(["planned"], [row.state for row in file_journal.files_of(self.outer.path, change_id)])
+                os.remove(stray)
+                self.assertTrue(photo_actions.settle_delete(self.outer.library, change))
+                self.assertEqual([], file_journal.unfinished(self.outer.path))
+        done = photo_actions.delete(self.outer.library, photo, field_values.opened())
+        self.assertTrue(done.ok, done.message())
 
     def test_a_root_at_or_under_a_kept_folder_is_refused(self):
         for root in (self.kept[0], os.path.join(self.kept[0], "2027-01-01")):

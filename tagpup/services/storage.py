@@ -144,11 +144,15 @@ def _shown(answer, under_way=False):
 
 
 def _rows(home, folder, disks):
-    """The rows of `folder`: one, or for a folder `per_disk` one for each disk its paths are on."""
+    """The rows of `folder`: one, or for a folder `per_disk` one for each disk its paths are on; one whose paths could not
+    be asked (result.Refused: a library of the home that cannot be read, photos.kept_roots) is one row saying why."""
     if not folder.per_disk:
         return [_row(home, folder, disks)]
-    return [_row(home, folder._replace(where=lambda _home, at=where: at, per_disk=False), disks)
-            for where in folder.where(home)]
+    try:
+        groups = folder.where(home)
+    except result.Refused as why:
+        return [{**_row(home, folder._replace(where=lambda _home: [], per_disk=False), disks), "error": str(why)}]
+    return [_row(home, folder._replace(where=lambda _home, at=where: at, per_disk=False), disks) for where in groups]
 
 
 def _row(home, folder, disks):

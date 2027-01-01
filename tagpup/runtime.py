@@ -49,7 +49,6 @@ from tagpup import deploy, logs
 from tagpup.core import gpu_turns
 from tagpup.core import library as libraries
 from tagpup.core.idle import IdleCaches
-from tagpup.core.library import Library
 from tagpup.core.per_library import PerLibrary
 from tagpup.deploy import updater
 from tagpup.files import field_values, images, recycle_bin
@@ -167,12 +166,8 @@ def runs_recurring_jobs():
 
 def home_libraries(test_mode=False):
     """Every library in the home's data folder that is there: the test libraries in test
-    mode, else the rest (tagpup.core.library.picker_names)."""
-    folder = tagpup_config.data_dir()
-    files = os.listdir(folder) if os.path.isdir(folder) else []
-    found = [Library(tagpup_config.library_path(libraries.for_mode(name + ".db", test_mode)))
-             for name in libraries.picker_names(files, test_mode)]
-    return [library for library in found if os.path.exists(library.path)]
+    mode, else the rest (tagpup.core.library.libraries_in)."""
+    return libraries.libraries_in(tagpup_config.data_dir(), test_mode)
 
 
 def retire_run_logs():
