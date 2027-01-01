@@ -203,13 +203,14 @@ class _Taken:
     """The distinct things each person or link was sent this UTC day, by kind, in memory, and the marks each has passed
     (`marks`), each told once that day: a kind's set holds at most its last mark plus one, and every set is let go at a
     new day. One answer's things are all added before it asks (a ZIP tells what it held, not its mark plus one). An alert
-    that was not queued (`untold`) is asked again at the first answer RETELL_SECONDS or more after it."""
+    that was not queued (`untold`) is asked again at the first answer RETELL_SECONDS or more after it. Who passed a mark
+    is recorded once, as the mark is first reached (`_recorded`, apart from `_passed`, which `untold` puts back)."""
 
     TELLS = {FULL: (alerts.MANY_DOWNLOADS, alerts.MANY_DOWNLOADS_AGAIN), VIEW: (alerts.MANY_VIEWS, alerts.MANY_VIEWS_AGAIN)}
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._day, self._things, self._passed, self._asked = None, {}, {}, {}
+        self._day, self._things, self._passed, self._asked, self._recorded = None, {}, {}, {}, {}
 
     @staticmethod
     def marks(kind):
@@ -218,15 +219,16 @@ class _Taken:
         return (MOST_FULL if kind == FULL else MOST_VIEWS, MOST_LOUD)
 
     def add(self, who, kind, things):
-        """[(key, passed, reached, alert kind, n)] to ask now: each kind the answer's `things` take `who` past a mark not
-        yet told today, the highest reached, with `n` the distinct things it counts (a ZIP's past the set's bound
-        counted, not kept); an answer past both marks at once asks the louder alone. Nothing for a key asked and not
-        queued less than RETELL_SECONDS ago."""
+        """[(key, passed, reached, alert kind, n, ask, record)]: each kind the answer's `things` take `who` past a mark
+        not yet told today (`ask`), or not yet recorded today (`record`: once, whatever the telling), the highest
+        reached, with `n` the distinct things it counts (a ZIP's past the set's bound counted, not kept); an answer past
+        both marks at once names the louder alone. Not asked for a key asked and not queued less than RETELL_SECONDS
+        ago."""
         now = _now()
         tell = []
         with self._lock:
             if now.date() != self._day:
-                self._day, self._things, self._passed, self._asked = now.date(), {}, {}, {}
+                self._day, self._things, self._passed, self._asked, self._recorded = now.date(), {}, {}, {}, {}
             for each in (VIEW, FULL) if kind == FULL else (VIEW,):
                 key, marks = (who, each), self.marks(each)
                 passed = self._passed.get(key, 0)
@@ -241,9 +243,14 @@ class _Taken:
                     else:
                         past += 1
                 reached = next((i for i, mark in enumerate(marks) if len(held) <= mark), len(marks))   # in order
-                if reached > passed and now >= self._asked.get(key, now):
+                ask = reached > passed and now >= self._asked.get(key, now)
+                record = reached > self._recorded.get(key, 0)
+                if ask:
                     self._passed[key] = reached
-                    tell.append((key, passed, reached, self.TELLS[each][reached - 1], len(held) + past))
+                if record:
+                    self._recorded[key] = reached
+                if ask or record:
+                    tell.append((key, passed, reached, self.TELLS[each][reached - 1], len(held) + past, ask, record))
         return tell
 
     def untold(self, key, passed, reached):
@@ -259,9 +266,9 @@ _taken = _Taken()
 
 
 def _who_passed(home, who, alert, n):
-    """The accounts event of the home `home` naming who set off `alert` of `n` (accounts.mark_event): the person, or the
-    public link and its maker (a share row is never deleted: a counted link's hash always names one). Logged when the
-    file cannot be written, never raised into the answer."""
+    """The accounts event of the home `home` naming who passed the mark of `alert` at `n` (accounts.mark_event): the
+    person, or the public link and its maker (a share row is never deleted: a counted link's hash always names one),
+    whether or not the phone was told. Logged when the file cannot be written, never raised into the answer."""
     try:
         if who[0] == PERSON:
             accounts_service.mark_event(accounts_service.file_in(home), alert, n, who[1])
@@ -285,20 +292,23 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the
     kind's budget spent) is asked again at the first answer RETELL_SECONDS after. A ZIP's `holds` (its photos, each a
     thing) are each taken whole toward the alert, as the answer begins, told once with the count after the last, never added to the day's photos: a ZIP adds
-    its bytes alone, which its end tells in a call of its own. Each alert queued is an accounts event naming who set it
-    off (_who_passed). Answers at once and refuses nothing. The alerts told (queued), [(alert kind, n)]."""
+    its bytes alone, which its end tells in a call of its own. Each mark passed is an accounts event naming who passed it
+    (_who_passed), written once a day as it is first reached, the alert queued or not (the owner's record, even when the
+    phone was not told; a restart may write it again). Answers at once and refuses nothing. The alerts told (queued),
+    [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
     told = []
     things = [thing] if taken else holds
     if things:
         mine = library is not None and who[0] == PERSON
         asked = _taken.add(who, kind if taken else FULL, [(library.file_key,) + each if mine else each for each in things])
-        for key, passed, reached, alert, n in asked:
-            if alerts.tell(alert, n):
+        for key, passed, reached, alert, n, ask, record in asked:
+            if ask and alerts.tell(alert, n):
                 told.append((alert, n))
-                _who_passed(home, who, alert, n)
-            else:
+            elif ask:
                 _taken.untold(key, passed, reached)
+            if record:
+                _who_passed(home, who, alert, n)
     _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(
         kind if taken and start == 0 else None, sent)
     return told

@@ -498,6 +498,21 @@ class AnAlertNotQueuedIsAskedAgain(Collections):
     def take(self, n, kind=usage.FULL):
         return usage.served(self.link, kind, ("photo", n), home=config.data_dir())
 
+    def events(self):
+        said = self.warden.get("/library/api/accounts/events", base_url=REMOTE,
+                               query_string={"kind": accounts.MARK_PASSED}).get_json()["events"]
+        return [event["detail"] for event in said]
+
+    def test_a_mark_passed_while_the_budget_is_spent_is_recorded_all_the_same(self):
+        """Other links spent the kind's budget this hour: the link passes the mark and takes nothing more. The phone is
+        never told; the admin still reads which link it was, once."""
+        with mock.patch.object(alerts, "tell", return_value=False):
+            self.take(1)
+            self.assertEqual([], self.take(2), "not queued: not told")
+            self.assertEqual([], self.take(2), "the same photo again")
+        self.assertEqual(["%s, 2, through link %d, made by person %d" % (alerts.MANY_DOWNLOADS, self.link_id, self.admin)],
+                         self.events(), "the owner's record, though the phone was not told")
+
     def test_the_first_picture_a_while_later_asks_again_until_it_is_queued(self):
         with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
             self.take(1)
@@ -508,10 +523,8 @@ class AnAlertNotQueuedIsAskedAgain(Collections):
             self.assertEqual([alerts.MANY_DOWNLOADS], [kind for kind, _ in self.take(4)])
             self.take(5)
         self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
-        said = self.warden.get("/library/api/accounts/events", base_url=REMOTE,
-                               query_string={"kind": accounts.MARK_PASSED}).get_json()["events"]
-        self.assertEqual(["%s, 4, through link %d, made by person %d" % (alerts.MANY_DOWNLOADS, self.link_id, self.admin)],
-                         [event["detail"] for event in said], "the alert queued, one event naming the link")
+        self.assertEqual(["%s, 2, through link %d, made by person %d" % (alerts.MANY_DOWNLOADS, self.link_id, self.admin)],
+                         self.events(), "one event naming the link, as the mark was first reached")
 
     def test_a_budget_spent_all_day_keeps_the_day_bounded(self):
         """alerts.tell answers False all day: each minute's first thumbnail asks once (the first mark, then the louder),
