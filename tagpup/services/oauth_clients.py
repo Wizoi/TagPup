@@ -13,8 +13,10 @@ Each secret is kept sealed where a value is sealed by the key file (tagpup.core.
 Windows from L8w, until then kept as it always was), for its service (sealing.PROVIDER_SECRET), so the home copied
 elsewhere opens none and one copied to the other service does not open. A file of plain secrets (version 1, every
 file before) is read once and written again sealed (`configured`, or the next save or remove). A sealed secret that
-does not open (the key lost and made again) is a client whose secret is not set: `shown` says so and the admin pastes
-it again. With no key, the file is not read and nothing is written: sealing.NoKey, an Unavailable saying why.
+does not open (the key lost and made again, or a wrong key mounted) is a client whose secret is not set: `shown` says
+so and the admin pastes it again. Until then every write keeps it as it was read, so a save or remove of the other
+client loses nothing and the right key put back opens it again. With no key, the file is not read and nothing is
+written: sealing.NoKey, an Unavailable saying why.
 """
 import base64
 import json
@@ -64,8 +66,9 @@ def file_of(folder):
 
 
 def _read(folder):
-    """({name: {"client_id", "client_secret"}} of each client set, its secret "" when it does not open here; whether
-    one is kept plain where secrets are sealed). ({}, False) when the file is not there yet."""
+    """({name: {"client_id", "client_secret"}} of each client set, its secret "" when it does not open here, and then
+    "sealed_secret" as the file keeps it; whether one is kept plain where secrets are sealed). ({}, False) when the
+    file is not there yet."""
     path = file_of(folder)
     try:
         with open(path, encoding="utf-8") as handle:   # unbounded: the home's own settings file, not a photo
@@ -88,6 +91,8 @@ def _read(folder):
         else:
             continue
         providers[name] = {"client_id": entry["client_id"], "client_secret": secret}
+        if "sealed_secret" in entry and not secret:
+            providers[name]["sealed_secret"] = entry["sealed_secret"]   # kept as it is until the admin pastes it again
     return providers, plain
 
 
@@ -100,15 +105,15 @@ def _opened(kept, name):
 
 
 def _kept(name, entry):
-    """An entry as the file keeps it: its secret sealed where secrets are (sealing.NoKey when there is no key), none
-    kept for a secret that did not open."""
+    """An entry as the file keeps it: a sealed secret that did not open as it was read, else its secret sealed where
+    secrets are (sealing.NoKey when there is no key)."""
+    if "sealed_secret" in entry:
+        return {"client_id": entry["client_id"], "sealed_secret": entry["sealed_secret"]}
     if not sealing.BY_KEY_FILE:
         return entry
-    kept = {"client_id": entry["client_id"]}
-    if entry["client_secret"]:
-        kept["sealed_secret"] = base64.b64encode(sealing.seal(entry["client_secret"].encode("utf-8"),
-                                                              sealing.PROVIDER_SECRET, name)).decode("ascii")
-    return kept
+    return {"client_id": entry["client_id"],
+            "sealed_secret": base64.b64encode(sealing.seal(entry["client_secret"].encode("utf-8"),
+                                                           sealing.PROVIDER_SECRET, name)).decode("ascii")}
 
 
 def _write(folder, providers):

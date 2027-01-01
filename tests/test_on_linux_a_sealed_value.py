@@ -7,7 +7,8 @@ A sign-in providers file carried over from an older TagPup, its secrets plain, i
 A key that is not there, or one TagPup must not trust (a link or a folder, not 32 bytes, readable by others, writable
 by TagPup or TagPup running as root, a file lying on its folder's device rather than a secret mounted on its own),
 refuses a connection before it begins, with the sentence that names the fix; a token kept is then neither opened nor
-marked, and nothing plain is stored.
+marked, and nothing plain is stored. The key lost and made again, each client shows its id and no secret set until the admin
+pastes it again, and a save of one keeps the other as it was, so the first key put back opens it again.
 
 Linux only (GitHub's ubuntu job): the key's modes are POSIX's; on Windows sealing is DPAPI's until L8w. A test
 cannot mount a file on its own, so every test but the one of that refusal takes the key's mount as given
@@ -160,6 +161,27 @@ class TheProvidersFile(OnALinuxServer):
         self.assertEqual({"google": {"client_id": CLIENTS["google"][0], "secret_set": True},
                           "microsoft": {"client_id": CLIENTS["microsoft"][0], "secret_set": False}},
                          oauth_clients.shown(self.folder))
+
+    def test_the_key_made_again_a_save_of_one_client_keeps_the_other(self):
+        sealed = self.providers_file()
+        backup = os.path.join(self.secrets, "tagpup-key.backup")
+        shutil.copy2(self.key, backup)
+        self.given_a_key()   # the key lost and made again
+        self.assertEqual({name: {"client_id": client_id, "secret_set": False} for name, (client_id, _) in CLIENTS.items()},
+                         oauth_clients.shown(self.folder))
+        self.assertEqual(1, oauth_clients.save(self.folder, "google", CLIENTS["google"][0], "GOCSPX-pasted-again-4567",
+                                               asker=None, accounts_file=self.accounts).changed)
+        self.assertEqual({"google": {"client_id": CLIENTS["google"][0], "secret_set": True},
+                          "microsoft": {"client_id": CLIENTS["microsoft"][0], "secret_set": False}},
+                         oauth_clients.shown(self.folder))
+        self.assertEqual(sealed["providers"]["microsoft"], self.providers_file()["providers"]["microsoft"])
+        # Removed, Google's client takes nothing of Microsoft's with it either.
+        self.assertEqual(1, oauth_clients.remove(self.folder, "google", asker=None, accounts_file=self.accounts).changed)
+        self.assertEqual({"microsoft": sealed["providers"]["microsoft"]}, self.providers_file()["providers"])
+        # The first key put back (its backup, or a wrong key unmounted): Microsoft's secret opens again.
+        os.remove(self.key)
+        os.replace(backup, self.key)
+        self.assertEqual({"microsoft": self.EXPECTED["microsoft"]}, oauth_clients.configured(self.folder))
 
     def test_with_no_key_a_plain_file_is_neither_read_nor_written(self):
         plain = {"version": 1, "providers": self.EXPECTED}
