@@ -82,7 +82,7 @@ removes that whole class of attack, and leaves one install path where there were
    grants the service's account read on each photo root, or Modify on the roots TagPup writes to, one root at a time.
 5. **The service starts and installs itself.** The bootstrap host, `<tools>\host\start.py`, first asks Windows about
    its own token, in-process and before it starts any child. It runs only as the service SID the XML names (an
-   allow-list, `tagpup.deploy.host.refusal`); every other account is refused before anything under `<app>` is opened.
+   allow-list, `tagpup.deploy.account.refusal`); every other account is refused before anything under `<app>` is opened.
    It then reads `machine.json` and refuses one that names a repository other than the XML's. Only then does it
    install the drop as the service's account, by the same path that every later update takes
    (`tagpup.deploy.install`). That path verifies the release again (hash and attestation, with no GitHub token needed),

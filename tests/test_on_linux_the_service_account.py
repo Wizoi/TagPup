@@ -28,6 +28,9 @@ from tagpup.deploy import account, host  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.deploy import release  # noqa: E402
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+import install_app  # noqa: E402
+
 #: TagPup's uid and gid as the compose file gives them (the NAS apps' 568:568), and the photos group the owner makes.
 TAGPUP, PHOTOS = 568, 1100
 #: The version the tools folder's host is.
@@ -66,6 +69,15 @@ class TheServiceAccountOnLinux(unittest.TestCase):
         self.assertIsNone(account.posix_refusal(started()))
         self.assertEqual((os.path.join(self.here, OWN), ""), self.bootstrap(started()))
         self.assertIsNone(installs.refusal(started()))
+
+    def test_install_apps_early_ask_judges_the_folders_it_installs_into(self):
+        """`install_app.py --release`, started as the compose file gives it, is not refused before install()."""
+        def read(folders=()):
+            return started(owners=tuple((folder, TAGPUP) for folder in folders))
+        with mock.patch.object(account, "posix_facts", read), redirect_stdout(io.StringIO()) as out:
+            install_app.main(["--release", "latest", "--to", self.app, "--home", self.home.root])
+        self.assertIn("Nothing was installed", out.getvalue(), "no machine.json here")
+        self.assertNotIn("was started as", out.getvalue())
 
     def test_a_compose_file_edited_to_root_with_a_capability_added_is_refused_naming_each_fix(self):
         edited = started(uids=(0, 0, 0), gids=(0, 0, 0), groups=(0,), cap_eff=0x400, cap_bnd=0x400)
@@ -113,7 +125,9 @@ class TheServiceAccountOnLinux(unittest.TestCase):
                  "its capabilities (CapEff and CapBnd of /proc/self/status) could not be read"),
                 ("prctl not answering", started(no_new_privs=None), "PR_GET_NO_NEW_PRIVS) could not be read"),
                 ("a folder not there", started(owners=(("/app", None), ("/data", TAGPUP))),
-                 "the owner of /app could not be read")):
+                 "the owner of /app could not be read"),
+                ("no folder judged", started(owners=()),
+                 "the owners of the installed folder and the home could not be read")):
             with self.subTest(case):
                 self.assertIn(said, account.posix_refusal(facts))
         with mock.patch.object(account, "PROC_STATUS", os.path.join(self.home.root, "no-proc", "status")):

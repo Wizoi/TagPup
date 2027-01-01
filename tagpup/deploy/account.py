@@ -10,8 +10,8 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   once, never root (owner, Q13: "A"): an effective uid not 0; the real, effective and saved uids one; no uid, gid or
   group 0; no new privileges to gain (PR_GET_NO_NEW_PRIVS 1); no capability, effective or in the bounding set (CapEff
   and CapBnd 0), and a seccomp filter (Seccomp 2), both read from /proc/self/status; the installed folder and the home
-  owned by its effective uid. A fact that cannot be read (/proc not mounted, a folder not there) refuses, never
-  allows; each reason names the compose file's line that fixes it.
+  owned by its effective uid. A fact that cannot be read (/proc not mounted, a folder not there, no folder judged)
+  refuses, never allows; each reason names the compose file's line that fixes it.
 """
 import ctypes
 import os
@@ -179,6 +179,8 @@ def posix_refusal(facts):
         elif owner != effective and effective != 0:   # root's fix is its `user:`, never a chown to root
             reasons.append("%s is owned by uid %d, not TagPup's: its volume is given to TagPup's uid (chown %d)"
                            % (folder, owner, effective))
+    if not facts.owners:   # a caller that judged no folder has not looked
+        reasons.append(_unread("the owners of the installed folder and the home"))
     if not reasons:
         return None
     return ("TagPup was started as uid %d, gid %d (groups %s), and runs only as its own user with no privilege to "
