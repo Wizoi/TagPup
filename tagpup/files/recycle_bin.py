@@ -138,6 +138,7 @@ NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPu
 
 _used_lock = threading.Lock()
 _used = {}   # {paths.key of a kept folder: its bytes, summed once a process (deleted_bytes) and counted on since}
+_arriving = {}   # {paths.key of a kept folder being summed: [[bytes kept in it meanwhile], one a sum under way]}
 
 
 def _plain_folder(st):
@@ -256,14 +257,25 @@ def deleted_folders(roots, others=()):
 
 def _summed(folder, device):
     """The bytes of the files under `folder`, by listings (shares.listing), each entry's own lstat: no link followed, no
-    other filesystem walked into. Raises OSError for a listing that failed or did not answer."""
+    other filesystem walked into. A folder or file below `folder` gone mid-walk (an expiry removing a day past its days
+    meanwhile) holds nothing; `folder` itself not there raises FileNotFoundError, and a listing that failed or did not
+    answer OSError."""
     total, pending = 0, [folder]
     while pending:
-        listed = shares.listing(pending.pop())
+        below = pending.pop()
+        try:
+            listed = shares.listing(below)
+        except FileNotFoundError:
+            if below == folder:
+                raise
+            continue
         if listed is shares.UNANSWERED:
             raise OSError("its disk did not answer")
         for entry in listed:
-            st = _lstat(entry)
+            try:
+                st = _lstat(entry)
+            except FileNotFoundError:
+                continue
             if _plain_folder(st):
                 if st.st_dev == device:
                     pending.append(entry.path)
@@ -274,17 +286,29 @@ def _summed(folder, device):
 
 def deleted_bytes(folder, device):
     """The bytes the kept folder `folder` holds: summed once a process (_summed) and counted on by what this process
-    keeps and expires since. Only the server deletes a photo, so the count can only be high, which only asks sooner."""
+    keeps and expires since. Only the server deletes a photo, so the count can only be high, which only asks sooner: a
+    sum taken while a delete keeps a file there (the bulk Delete's question beside a Delete in another tab) adds that
+    file's bytes after it (_arriving), whether the walk saw it or not, and one an expiry empties meanwhile is never
+    taken down by it."""
     key = paths.key(folder)
+    arrived = [0]
     with _used_lock:
         if key in _used:
             return _used[key]
+        _arriving.setdefault(key, []).append(arrived)
+    total = None
     try:
         total = _summed(folder, device)
     except FileNotFoundError:
         total = 0
-    with _used_lock:
-        return _used.setdefault(key, total)
+    finally:
+        with _used_lock:      # one hold: a file kept between the sum's end and its store is in one or the other
+            _arriving[key].remove(arrived)
+            if not _arriving[key]:
+                del _arriving[key]
+            if total is not None:
+                total = _used.setdefault(key, total + arrived[0])
+    return total
 
 
 def _counted(folder, change):
@@ -292,6 +316,8 @@ def _counted(folder, change):
     with _used_lock:
         if key in _used:
             _used[key] = max(0, _used[key] + change)
+        for arrived in _arriving.get(key, ()):
+            arrived[0] += max(change, 0)
 
 
 def forget_deleted():

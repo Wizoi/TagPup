@@ -427,6 +427,41 @@ class APhotoDeleted(unittest.TestCase):
                         callers.add(function.name)
         self.assertEqual({"_unlink"}, callers)
 
+    def test_the_bins_sum_taken_while_a_day_is_expired_counts_what_is_left(self):
+        # The bulk Delete's question sums a kept folder outside the lock of changes, so the daily job, or a Delete in
+        # another tab, may remove a day mid-walk. Fails on the old code: the day gone was taken for the kept folder
+        # gone, and 0 bytes remembered for the life of the process, the cap never asked at.
+        os.makedirs(self.kept)
+        gone = self.day_folder(self.day(40), 40)
+        left = self.day_folder(self.day(2), 2, ("IMG_0002.jpg", "IMG_0003.jpg"))
+        sizes = sum(os.path.getsize(os.path.join(left, "2026 Harbour", name)) for name in ("IMG_0002.jpg", "IMG_0003.jpg"))
+        real = shares.listing
+
+        def expired_meanwhile(folder):
+            listed = real(folder)
+            if paths.key(folder) == paths.key(self.kept) and os.path.isdir(gone):
+                shutil.rmtree(gone)
+            return listed
+        with mock.patch.object(shares, "listing", expired_meanwhile):
+            self.assertEqual(sizes, recycle_bin.deleted_bytes(self.kept, os.stat(self.root).st_dev))
+        self.assertEqual(sizes, recycle_bin.deleted_bytes(self.kept, os.stat(self.root).st_dev), "remembered so")
+
+    def test_a_photo_kept_while_the_bin_is_summed_is_counted_after_the_sum(self):
+        # A Delete in another tab keeps a photo while the question's sum walks: the sum may have passed its folder.
+        # Fails on the old code: the Delete's count found nothing summed yet, and the sum stored was the one before it.
+        os.makedirs(self.kept)
+        self.day_folder(self.day(2), 2)
+        real = recycle_bin._summed
+
+        def kept_meanwhile(folder, device):
+            total = real(folder, device)
+            recycle_bin._counted(folder, 1000)
+            return total
+        device = os.stat(self.root).st_dev
+        with mock.patch.object(recycle_bin, "_summed", kept_meanwhile):
+            summed = recycle_bin.deleted_bytes(self.kept, device)
+        self.assertEqual(real(self.kept, device) + 1000, summed)
+
     def test_a_root_that_does_not_answer_is_skipped_and_counted_never_emptied(self):
         os.makedirs(self.kept)
         old = self.day_folder(self.day(40), 40)
