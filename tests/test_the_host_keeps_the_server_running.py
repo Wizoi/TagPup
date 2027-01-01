@@ -69,7 +69,7 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
-from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.deploy import account, environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.store import schema  # noqa: E402
 import not_elevated  # noqa: E402
@@ -552,7 +552,8 @@ class TheHost(unittest.TestCase):
         self.assertIn("extra", hosts.Host(self.installed, self.home.root, self.port).state()["host_not_taken"])
 
     def test_the_host_runs_only_as_the_services_own_account_or_unelevated_in_a_rehearsal(self):
-        """I84: the allow-list over tokens (user SID, Administrators enabled, the tools folder marked -NoService)."""
+        """I84: the allow-list over tokens (user SID, Administrators enabled, the tools folder marked -NoService),
+        account.refusal's Windows arm."""
         for case, user, administrator, marked, allowed in (
                 ("the service's own account", SERVICE, False, False, True),
                 ("the service's own account, a rehearsal's tools folder", SERVICE, False, True, True),
@@ -568,12 +569,12 @@ class TheHost(unittest.TestCase):
                 ("an administrator not elevated (a filtered token)", OWNER, False, False, False),
                 ("an administrator not elevated, a rehearsal's tools folder", OWNER, False, True, True)):
             with self.subTest(case):
-                why = hosts.refusal(user, administrator, SERVICE, marked)
+                why = account.refusal(user, administrator, SERVICE, marked)
                 self.assertEqual(allowed, why is None, why)
                 if why is not None:
                     self.assertIn("runs only as the service's own account (%s)" % SERVICE, why)
-        self.assertIsNotNone(hosts.refusal(SERVICE, False, None, False), "an XML naming no account allows none")
-        self.assertIn("LocalSystem", hosts.refusal("S-1-5-18", True, "S-1-5-18", False), "nor one naming SYSTEM")
+        self.assertIsNotNone(account.refusal(SERVICE, False, None, False), "an XML naming no account allows none")
+        self.assertIn("LocalSystem", account.refusal("S-1-5-18", True, "S-1-5-18", False), "nor one naming SYSTEM")
 
         here = os.path.join(self.tools, hosts.HOST)
         with redirect_stdout(io.StringIO()) as out:
@@ -650,12 +651,12 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
             handle.write(V2)
         code, said = self.run_start(
-            lambda copied: mock.patch.object(copied, "token_facts", return_value=(SERVICE, False)))
+            lambda copied: mock.patch.object(copied.account, "token_facts", return_value=(SERVICE, False)))
         self.assertEqual((7, "the host of %s\n" % newer), (code, said))
 
     def test_the_tokens_facts_are_what_whoami_says(self):
         """I84: the user SID and whether Administrators is enabled, asked in-process, against Windows' whoami."""
-        user, administrator = hosts.token_facts()
+        user, administrator = account.token_facts()
         whoami = os.path.join(os.environ["SYSTEMROOT"], "System32", "whoami.exe")
         said = processes.run([whoami, "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
         self.assertEqual(said.stdout.strip().rsplit(",", 1)[-1].strip('"'), user)

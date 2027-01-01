@@ -46,7 +46,7 @@ sys.path.insert(0, ROOT)
 from tagpup import config, deploy, launcher  # noqa: E402
 from tagpup.core import byte_lock, processes, serving  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
-from tagpup.deploy import environments, host, release  # noqa: E402
+from tagpup.deploy import account, environments, host, release  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.store import schema  # noqa: E402
 import not_elevated  # noqa: E402
@@ -286,7 +286,7 @@ class AServerInstalledFromARelease(unittest.TestCase):
             return real_open(path, *args, **kwargs)
         for who, facts, said in (("an administrator, elevated", (OWNER[0], True), "runs as %s, elevated" % OWNER[0]),
                                  ("LocalSystem", ("S-1-5-18", False), "runs as the system account (LocalSystem)")):
-            with self.subTest(who), mock.patch.object(host, "token_facts", return_value=facts), \
+            with self.subTest(who), mock.patch.object(account, "token_facts", return_value=facts), \
                     mock.patch("builtins.open", watched):
                 code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", self.home.root,
                                           "--local-build", "--apply")
