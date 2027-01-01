@@ -37,7 +37,8 @@ What the server sent (docs/plans/door-hardening.md, DV4): `served` is told of ea
 link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin
 at the private door, never this PC; the admin's session capped at the public door is counted). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
 and any view (a FULL is a view too); past MOST_FULL whole or MOST_VIEWS of any view it tells the owner's phone
-(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, and refuses nothing. None of it is written
+(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, past MOST_LOUD again, louder
+(MANY_DOWNLOADS_AGAIN, MANY_VIEWS_AGAIN), and refuses nothing. None of it is written
 as a look: seen and opened in the usage file are the page's alone (web/common/usage.js: half on screen for a second,
 shown large), never what the server sent (a grid fetches a row ahead it never shows, a browser's cache sends nothing,
 and a fold of its own counted one look twice whenever it fell before the page's report). Each process counts its own
@@ -132,6 +133,9 @@ PERSON, LINK = "person", "link"
 MOST_FULL = 500
 #: Past this many distinct things of any view in a day, the same (owner, 2026-12-30: "Yes, count and alert").
 MOST_VIEWS = 3000
+#: Past this many, of either, the phone is told again, louder, once that day (owner, 2026-12-31: "a second, louder
+#: mark at 5,000"): above both marks before it.
+MOST_LOUD = 5000
 #: An alert alerts.tell did not queue is asked again no sooner than this, in seconds, at the next answer past it.
 RETELL_SECONDS = 60
 #: How often what was served is folded into the usage file, in seconds: memory between, never a write a read.
@@ -201,7 +205,7 @@ class _Taken:
     new day. One answer's things are all added before it asks (a ZIP tells what it held, not its mark plus one). An alert
     that was not queued (`untold`) is asked again at the first answer RETELL_SECONDS or more after it."""
 
-    TELLS = {FULL: (alerts.MANY_DOWNLOADS,), VIEW: (alerts.MANY_VIEWS,)}
+    TELLS = {FULL: (alerts.MANY_DOWNLOADS, alerts.MANY_DOWNLOADS_AGAIN), VIEW: (alerts.MANY_VIEWS, alerts.MANY_VIEWS_AGAIN)}
 
     def __init__(self):
         self._lock = threading.Lock()
@@ -209,13 +213,15 @@ class _Taken:
 
     @staticmethod
     def marks(kind):
-        """The counts past which `kind` is told, in order, each with its alert kind (TELLS)."""
-        return (MOST_FULL if kind == FULL else MOST_VIEWS,)
+        """The counts past which `kind` is told, in order, each with its alert kind (TELLS): a mark is passed only
+        once those before it are."""
+        return (MOST_FULL if kind == FULL else MOST_VIEWS, MOST_LOUD)
 
     def add(self, who, kind, things):
         """[(key, passed, reached, alert kind, n)] to ask now: each kind the answer's `things` take `who` past a mark not
         yet told today, the highest reached, with `n` the distinct things it counts (a ZIP's past the set's bound
-        counted, not kept). None for a key asked and not queued less than RETELL_SECONDS ago."""
+        counted, not kept); an answer past both marks at once asks the louder alone. Nothing for a key asked and not
+        queued less than RETELL_SECONDS ago."""
         now = _now()
         tell = []
         with self._lock:
@@ -234,7 +240,7 @@ class _Taken:
                         held.add(thing)
                     else:
                         past += 1
-                reached = sum(1 for mark in marks if len(held) > mark)
+                reached = next((i for i, mark in enumerate(marks) if len(held) <= mark), len(marks))   # in order
                 if reached > passed and now >= self._asked.get(key, now):
                     self._passed[key] = reached
                     tell.append((key, passed, reached, self.TELLS[each][reached - 1], len(held) + past))
@@ -272,7 +278,7 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
     the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
-    past MOST_FULL or MOST_VIEWS distinct things, once a day, at most once an answer (outside the counter's lock): a set
+    past MOST_FULL or MOST_VIEWS distinct things, and past MOST_LOUD, each once a day, at most once an answer (outside the counter's lock): a set
     by thing, so a clip's parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
     opened, recording on or off. A person's thing is their library's (its file key): ids start again in
     each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the

@@ -11,7 +11,8 @@ docs/plans/door-hardening.md, DH4), the one place every kind of alert and its se
   to join) leaves another (a sign-in locked) its own. The last one a budget allows says that kind is paused
   (PAUSED_HOUR, PAUSED_DAY). Budgets are this process's: two servers at once (a hand-over, a server run from the
   repository beside the installed one) each send their own.
-- **Sending**: the sender's one thread posts each sentence as ntfy's JSON (`topic`, `message`, `title`) to the server's
+- **Sending**: the sender's one thread posts each sentence as ntfy's JSON (`topic`, `message`, `title`, and
+  `priority` HIGH for a kind in LOUD: a day's second mark) to the server's
   root through tagpup.services.https_json (https only, no redirect followed), within TIMEOUT, at most TRIES times. A
   failure is logged by its exception's class or its status alone: the server and the topic are the owner's values and
   are never logged. The settings are read at each send, so a change counts at once; with none set, nothing is sent.
@@ -47,6 +48,9 @@ NEW_PASSKEY = "new passkey"
 LINK_MADE_PUBLIC = "link made public"
 MANY_VIEWS = "a day of many views"
 MANY_DOWNLOADS = "a day of many downloads"
+#: The second, louder mark of a day of one person or link (tagpup.services.usage.MOST_LOUD; owner, 2026-12-31).
+MANY_VIEWS_AGAIN = "a day of many views, again"
+MANY_DOWNLOADS_AGAIN = "a day of many downloads, again"
 MANY_CHANGES = "a day of many changes"
 ADDRESS_CLOSED = "public address closed"
 ADDRESS_OPENED = "public address opened"
@@ -67,10 +71,17 @@ KINDS = {
     DISK_LOW: ("A disk TagPup uses is running low.", "A disk TagPup uses is running low: %d GB free."),
     NEW_PASSKEY: ("A new passkey was added to an account.", None),
     LINK_MADE_PUBLIC: ("A link was made public.", "A link was made public; photos it shows: %d."),
-    MANY_VIEWS: ("Somebody looked at far more photos and faces today than they normally do.",
-                 "Somebody looked at %d photos and faces today, far more than they normally do."),
-    MANY_DOWNLOADS: ("Somebody downloaded far more full-size photos today than they normally do.",
-                     "Somebody downloaded %d full-size photos today, far more than they normally do."),
+    MANY_VIEWS: ("Somebody looked at far more photos and faces today than they normally do. Admin, Sign-in and addresses says who.",
+                 "Somebody looked at %d photos and faces today, far more than they normally do. Admin, Sign-in and addresses says who."),
+    MANY_DOWNLOADS: ("Somebody downloaded far more full-size photos today than they normally do. Admin, Sign-in and addresses says who.",
+                     "Somebody downloaded %d full-size photos today, far more than they normally do. Admin, Sign-in and addresses says who."),
+    MANY_VIEWS_AGAIN: ("Somebody has now looked at far more photos and faces today, well past their first alert."
+                       " Admin, Sign-in and addresses says who.",
+                       "Somebody has now looked at %d photos and faces today, well past their first alert. Admin, Sign-in and addresses says who."),
+    MANY_DOWNLOADS_AGAIN: ("Somebody has now downloaded far more full-size photos today, well past their first alert."
+                           " Admin, Sign-in and addresses says who.",
+                           "Somebody has now downloaded %d full-size photos today, well past their first alert."
+                           " Admin, Sign-in and addresses says who."),
     MANY_CHANGES: ("A contributor made far more changes today than they normally do.",
                    "A contributor made %d changes today, far more than they normally do."),
     ADDRESS_CLOSED: ("The public address was closed: the private address and this PC still reach TagPup.", None),
@@ -83,6 +94,11 @@ TEST_SENTENCE = "TagPup's phone alerts reach this phone."
 
 #: The title every alert carries on the phone.
 TITLE = "TagPup"
+
+#: ntfy's priority of the kinds sent louder than its default (3): 4, "high" (the main session, 2026-12-31: 5, "max",
+#: breaks through do-not-disturb, too loud for a daily count). Every other kind is sent at the default.
+HIGH = 4
+LOUD = frozenset({MANY_VIEWS_AGAIN, MANY_DOWNLOADS_AGAIN})
 
 #: The most of one kind sent in an hour and in a day; the last one allowed carries what it says of the pause.
 PER_HOUR, PER_DAY = 5, 20
@@ -239,16 +255,19 @@ SAY_EVERY = 60.0
 THREAD = "PhoneAlertsThread"
 
 
-def _deliver(settings, text):
-    """Post `text` to the ntfy server of `settings`, at most TRIES times: None when it took it (a 2xx), else the last
+def _deliver(settings, text, priority=None):
+    """Post `text` to the ntfy server of `settings`, at `priority` (HIGH; None: ntfy's default), at most TRIES times:
+    None when it took it (a 2xx), else the last
     failure as it may be logged -- the exception's class, or the status it answered, never the address. Whatever a
     send raises is a failure like another: the sender's thread goes on to the next alert (_server refuses the addresses
     known to raise past https_json's Unavailable; this holds for any it does not know)."""
     failure = None
+    body = {"topic": settings["topic"], "title": TITLE, "message": text}
+    if priority is not None:
+        body["priority"] = priority
     for _try in range(TRIES):
         try:
-            status, _answer = https_json.ask(settings["server"] + "/", body={
-                "topic": settings["topic"], "title": TITLE, "message": text}, timeout=TIMEOUT)
+            status, _answer = https_json.ask(settings["server"] + "/", body=body, timeout=TIMEOUT)
         except Exception as e:   # Unavailable or Refused, or what http.client raises for an address it cannot spell
             failure = type(e).__name__
             continue
@@ -314,7 +333,7 @@ class Sender:
         return False
 
     def put(self, kind, text):
-        """Queue `text`, of `kind`, within its budget: whether it was queued."""
+        """Queue `text`, of `kind`, within its budget, HIGH for a kind in LOUD: whether it was queued."""
         with self._ready:
             if len(self._queue) >= MOST_QUEUED:
                 self.dropped += 1
@@ -323,7 +342,7 @@ class Sender:
             paused = self._spend(kind)
             if paused is None:
                 return False
-            self._queue.append(text + paused)
+            self._queue.append((text + paused, HIGH if kind in LOUD else None))
             self._ready.notify_all()
         return True
 
@@ -352,10 +371,10 @@ class Sender:
                     self._ready.wait()
                 if stop.is_set():
                     return
-                text = self._queue.popleft()
-            self._send(text)
+                text, priority = self._queue.popleft()
+            self._send(text, priority)
 
-    def _send(self, text):
+    def _send(self, text, priority=None):
         try:
             with _file_lock:
                 settings = _read(file_in(self._data()))
@@ -364,7 +383,7 @@ class Sender:
             return
         if settings is None:
             return
-        failure = _deliver(settings, text)
+        failure = _deliver(settings, text, priority)
         if failure is not None:
             self._say("send", "A phone alert was not sent: the ntfy server did not take it (%s).",
                       "status %d" % failure if isinstance(failure, int) else failure)

@@ -121,6 +121,16 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], asked)
         self.assertEqual([(self.viewer, "%s, %d" % (alerts.MANY_DOWNLOADS, MOST + 1))], self.events())
 
+    def test_a_second_louder_mark_is_told_once_and_named(self):
+        """The script goes on past the second mark: the phone is told again, louder, once; each alert is an event."""
+        client, _ = self.signed_in()
+        with mock.patch.object(usage, "MOST_LOUD", MOST + 1):
+            self.take_every_original(client)
+            self.take_every_original(client)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1), (alerts.MANY_DOWNLOADS_AGAIN, MOST + 2)], self.told)
+        self.assertEqual([(self.viewer, "%s, %d" % (alerts.MANY_DOWNLOADS_AGAIN, MOST + 2)),
+                          (self.viewer, "%s, %d" % (alerts.MANY_DOWNLOADS, MOST + 1))], self.events())
+
     def test_a_new_day_tells_again(self):
         client, _ = self.signed_in()
         self.take_every_original(client)
@@ -358,6 +368,11 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
             self.zip_of_the_album()
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
 
+    def test_a_zip_past_both_marks_is_told_the_louder_alone(self):
+        with mock.patch.object(usage, "MOST_FULL", 1), mock.patch.object(usage, "MOST_LOUD", 2):
+            self.zip_of_the_album()
+        self.assertEqual([(alerts.MANY_DOWNLOADS_AGAIN, 3)], self.told, "one alert, the louder, of all it held")
+
     def test_the_albums_photos_opened_after_its_zip_are_the_same_photos(self):
         with mock.patch.object(usage, "MOST_FULL", 3):
             self.zip_of_the_album()
@@ -423,8 +438,8 @@ class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
             self.addCleanup(patched.stop)
         self.link = (usage.LINK, "a link's hash")
 
-    def take(self, n):
-        return usage.served(self.link, usage.FULL, ("photo", n), home=self.home)
+    def take(self, n, kind=usage.FULL):
+        return usage.served(self.link, kind, ("photo", n), home=self.home)
 
     def test_the_first_picture_a_while_later_asks_again_until_it_is_queued(self):
         with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
@@ -438,15 +453,17 @@ class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
         self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
 
     def test_a_budget_spent_all_day_keeps_the_day_bounded(self):
-        """alerts.tell answers False all day: each minute's first picture asks once, and the link's set stops at its
-        last mark plus one however many pictures follow."""
-        with mock.patch.object(alerts, "tell", return_value=False) as tell:
+        """alerts.tell answers False all day: each minute's first thumbnail asks once (the first mark, then the louder),
+        and the link's set stops at its last mark plus one however many thumbnails follow."""
+        with mock.patch.object(usage, "MOST_VIEWS", 1), mock.patch.object(usage, "MOST_LOUD", 3), \
+                mock.patch.object(alerts, "tell", return_value=False) as tell:
             for n in range(40):
-                self.take(n)
+                self.take(n, usage.VIEW)
                 if n % 10 == 9:
                     self.now += datetime.timedelta(seconds=usage.RETELL_SECONDS)
-        self.assertEqual(4, tell.call_count, "the first past the mark, then once after each wait")
-        self.assertEqual(usage._Taken.marks(usage.FULL)[-1] + 1, len(usage._taken._things[(self.link, usage.FULL)]))
+            self.assertEqual([alerts.MANY_VIEWS] + [alerts.MANY_VIEWS_AGAIN] * 3,
+                             [kind for (kind, _n), _ in tell.call_args_list], "once past a mark, then once a wait")
+            self.assertEqual(3 + 1, len(usage._taken._things[(self.link, usage.VIEW)]))
 
 
 if __name__ == "__main__":

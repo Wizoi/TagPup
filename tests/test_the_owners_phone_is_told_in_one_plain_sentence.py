@@ -2,7 +2,8 @@
 
 Thirty requests to join arrive in an hour, then a sign-in is locked: the phone hears of the requests a few times, the
 last saying that kind is paused, and still hears of the lock, which has a budget of its own; a day of one kind is
-paused at its day's budget. The ntfy server stops answering: nothing that tells waits for it, a full queue drops and
+paused at its day's budget. A day's second mark of many downloads or views is sent louder (ntfy's "high"), the first
+at ntfy's default. The ntfy server stops answering: nothing that tells waits for it, a full queue drops and
 counts, and a send that raises ends no alert after it. The ntfy server and topic are set at this PC only, by the CLI
 asking the running server of its home, the one writer -- from a checkout install, with nothing set but the home --
 and appear in no answer and no log line. A job stopped at its ceiling,
@@ -150,7 +151,27 @@ class AFloodOfOneKindLeavesEveryOtherKindItsOwn(Home):
                         (alerts.NEW_PASSKEY, 1), ("Wren Ashdown", None)):
             self.assertRaises(ValueError, alerts.tell, kind, n)   # at most one integer, and never a name
         # A face's crop is a view as a photo's smaller copy is (tagpup.web.bytes_served): the sentence says both.
-        self.assertEqual("Somebody looked at 900 photos and faces today, far more than they normally do.", said[0])
+        self.assertEqual("Somebody looked at 900 photos and faces today, far more than they normally do. Admin, "
+                         "Sign-in and addresses says who.", said[0])
+
+
+class ADaysSecondMarkIsLouder(Home):
+    def test_the_second_mark_is_sent_high_and_the_first_at_the_default_each_with_a_budget_of_its_own(self):
+        self.set_here()
+        clock = Clock()
+        self.sender(clock)
+        self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS, 501))
+        self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS_AGAIN, 5001))
+        said = self.ntfy.messages(2)
+        self.assertEqual([None, 4], [body.get("priority") for _url, body in self.ntfy.posted],
+                         "ntfy's high (4); its max (5) breaks through do-not-disturb")
+        self.assertEqual(["Somebody downloaded 501 full-size photos today, far more than they normally do. Admin, "
+                          "Sign-in and addresses says who.",
+                          "Somebody has now downloaded 5001 full-size photos today, well past their first alert. "
+                          "Admin, Sign-in and addresses says who."], said)
+        for _ in range(alerts.PER_HOUR):
+            alerts.tell(alerts.MANY_DOWNLOADS, 501)
+        self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS_AGAIN, 5001), "the louder kind's budget is its own")
 
 
 class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
