@@ -223,6 +223,24 @@ class TheWatcherOnInotify(unittest.TestCase):
         self.heard_in(watcher, os.path.join(moved, "Heats"))
         self.assertEqual([], self.synced)
 
+    def test_a_folder_moved_in_under_the_name_of_one_moved_out_is_watched_and_the_one_moved_out_is_not(self):
+        regatta = os.path.join(self.root, "Regatta")
+        os.makedirs(os.path.join(regatta, "Heats"))
+        staging = os.path.join(self.home.root, "Staging", "Regatta")
+        incoming = os.path.join(self.home.root, "Incoming", "Regatta")
+        os.makedirs(os.path.dirname(staging))
+        os.makedirs(os.path.join(incoming, "Finals"))
+        watcher = self.make()
+        self.watching(watcher)
+        os.rename(regatta, staging)      # out of the watch: watchdog keeps its watches under the name it had
+        os.rename(incoming, regatta)     # another folder, the same name, from outside the watch
+        self.heard_in(watcher, regatta)
+        self.heard_in(watcher, os.path.join(regatta, "Finals"))
+        a_photo(os.path.join(staging, "stray 1.jpg"))
+        a_photo(os.path.join(staging, "Heats", "stray 2.jpg"))
+        self.written_after(watcher)
+        self.assertEqual([], [photo for told in self.told for photo in told if "stray" in photo])
+
     def test_a_photo_the_bin_lets_go_of_and_its_day_folder_are_no_sync(self):
         kept = os.path.join(self.root, paths.DELETED_FOLDER, "2026-12-01")
         os.makedirs(kept)

@@ -321,8 +321,10 @@ def _inotify_observer():
             self.read_lately.add(action for event in events for bits, action in actions if event.mask & bits)
             if self.is_recursive:
                 for event in events:
-                    # A folder moved within the watch keeps its watches: watchdog moved them to its new name.
-                    if event.is_directory and event.is_moved_to and event.src_path not in self._wd_for_path:
+                    # A folder moved within the watch keeps its watches: watchdog moved them to its new name, and
+                    # remembers the old one as the move's pair. With no pair it came from outside, whatever its name
+                    # holds: watchdog keeps the watches of a folder moved out under the name it had.
+                    if event.is_directory and event.is_moved_to and self.source_for_move(event) is None:
                         self._moved_in(event.src_path)
             if _overflowed.seen:
                 self._told(Overflow(os.fsdecode(self._path), self.read_lately.said(), rewatch=True))
@@ -331,10 +333,16 @@ def _inotify_observer():
         def _moved_in(self, path):
             """Watch the folder `path`, moved in from outside the watch, and the folders under it, before the emitter
             walks it for the files it holds (generate_sub_created_events): a file made in it meanwhile is in that walk. A
-            refusal by a limit is told (_add_watch); a folder moved on again is its new parent's to notify."""
+            refusal by a limit is told (_add_watch); a folder moved on again is its new parent's to notify. The watches
+            a folder moved out left under this name are let go first: they follow that folder wherever it went, and
+            would notify of it under this name (the kernel's IN_IGNORED for each clears watchdog's books of it)."""
             with self._lock:
                 if self._closed:
                     return
+                under = path + os.sep.encode()
+                for name, wd in list(self._wd_for_path.items()):
+                    if name == path or name.startswith(under):
+                        inotify_c.inotify_rm_watch(self._inotify_fd, wd)      # refused: already gone with its folder
                 try:
                     self._add_dir_watch(path, self._event_mask, recursive=True)
                 except OSError:
