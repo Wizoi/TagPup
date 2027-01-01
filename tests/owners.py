@@ -1714,7 +1714,7 @@ _SIZES = {
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
         "test_on_linux_a_move_never_lands_on_a_file test_on_linux_a_photo_rewritten_keeps_its_mode "
-        "test_on_linux_every_module_imports test_on_linux_the_service_account "
+        "test_on_linux_every_module_imports "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "
@@ -1763,7 +1763,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_on_linux_a_sealed_value "
+        "test_on_linux_a_sealed_value test_on_linux_the_service_account "
         "test_on_linux_a_process_tree_ends "
         "test_a_visitor_is_told_no_length_or_limit "
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
