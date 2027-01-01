@@ -50,7 +50,7 @@ also adds to the home's one total of the UTC day it is counted on, people and li
 the usage file's writer: a FULL once and a VIEW once each answer (not the distinct sets above, which stop at their
 MOST and start again with the process), for an answer from the file's first byte (a clip's later parts add their bytes
 alone), and the answer's bytes; a ZIP adds its bytes alone, when it ends. Kept with recording off, and left by a clear.
-The writer folds the counter into the file with what was served (every SERVED_SECONDS, and at a stop), each day's
+The writer folds the counter into the file (every SERVED_SECONDS, and at a stop), each day's
 delta added to its row in the write's own transaction and taken off the counter only once written, so two servers at
 once (an update's hand-over) each add their own, and a write that fails keeps its delta for the next. The fold deletes
 the days older than DETAIL_DAYS. The admin reads today and the last SENT_DAYS days (looked's `sent`), up to

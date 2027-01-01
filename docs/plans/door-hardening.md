@@ -196,9 +196,15 @@ Three units' fix rounds were committed on a detached head in their worktrees, so
 DN6's (27ad76e72, #6574-#6578) and DV8's (f4dd01af1..22a4b6115, #6569-#6573, two `wrong`) were merged by the closing
 run as 58f9849a6 and af2d9f0fb, after the release (their picked tests and the whole node suite green on af2d9f0fb).
 DV4's (d8a1882c9: 16 rows, 8 `wrong`: an original sent for a `size` counted a view, a look counted twice in Usage, one
-photo id of two libraries counted once, an alert not queued lost for the day; its ZIP rows DV8 has since built) is not
-on the trunk and conflicts with DV8 in 11 files: it is to be landed again on the trunk as DV4's, then the suite and a
-release.
+photo id of two libraries counted once, an alert not queued lost for the day) was not on the trunk and conflicted with
+DV8 in 11 files: it is landed again as branch dv4-reland (255b2abb6..90524d938). DV8 built a ZIP's bytes in the day's
+total only; dv4-reland builds a ZIP's photos reaching the alert, each taken whole as its answer begins (fa6be3cff). Its
+review fix round (B-17..B-28 of its branch file): a copy is a download at 2,560 px or 80% of the photo's long side
+(8b0adf431), the admin's session capped at the public door counted (215f8d8a3), a link counts the photo it sent
+(a5b50c277), one answer tells its alert once with all it held and a re-ask waits a minute (3b0cd7737), who passed a
+mark an accounts event (392ab9ebf), a second, louder mark at 5,000 (e3f05c1cd), a link's picture asked by the same
+full-size rule (2afe645d9) and the events list naming a link's mark by its link and maker (1a0090811). Then the suite
+and a release.
 
 ## How it fails, across the units
 
