@@ -28,6 +28,7 @@ from tagpup.files import images, shares, thumbs  # noqa: E402
 from tagpup.services import thumbnails  # noqa: E402
 from tagpup.services import faces as face_actions  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
 
@@ -288,8 +289,10 @@ class TakingOne(Cache):
     def test_deleting_a_photo_takes_its_thumbnail(self):
         self.serve()
         self.assertEqual(1, len(entries_of(self.library)))
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", return_value=True):
-            result = photo_actions.delete(self.library, self.path, field_values.opened())
+        # The library rooted at its Pictures folder, as the owner sets it: the delete is kept in TagPup's bin.
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: self.vl.pictures})
+        self.assertTrue(rooted.ok, rooted.message())
+        result = photo_actions.delete(self.library, self.path, field_values.opened())
         self.assertTrue(result.ok, result.message())
         self.assertEqual([], entries_of(self.library))
 
