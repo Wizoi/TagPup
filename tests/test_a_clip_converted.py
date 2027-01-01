@@ -609,6 +609,31 @@ class CutShort(AnOldClipInTheLibrary):
         self.settled()
         self.assert_converted(source, photo_id, TITLE)
 
+    def killed_in_a_move(self, source, between=clip_convert.SUFFIX):
+        """Killed off Windows between a link and its unlink (names.BY_LINK): the unlink of a name ending `between`, the
+        temp's by default, as names.move puts the copy at its name."""
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if str(path).endswith(between):
+                raise Crash("killed between the link and the unlink")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(names, "BY_LINK", True), mock.patch.object(os, "unlink", unlink):
+            with self.assertRaises(Crash):
+                self.convert(source)
+
+    def test_killed_off_windows_between_putting_its_copy_at_its_name_and_taking_its_temp_away_it_is_finished_by_the_settle(self):
+        for name in ("slipway.wmv", "dock.mp4"):
+            with self.subTest(name):
+                source, photo_id = self.clip(name)
+                self.killed_in_a_move(source)
+                temp = clip_convert.temp_of(clip_convert.target_of(source))
+                self.assertEqual([os.path.basename(temp)], self.leftovers(), "the copy under its temp and its name")
+                self.settled()
+                self.assertEqual(["done"], self.converted_states(photo_id), "the conversion done, never let go")
+                self.assert_converted(source, photo_id, TITLE)
+
 
 class Refused(AnOldClipInTheLibrary):
 

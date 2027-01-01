@@ -70,7 +70,8 @@ disk'):
 nowhere, the temp is removed by the scratch rule (file_changes.removed_scratch: never one written in the last minutes)
 and the file taken out of the change (or a conflict, when the original changed); in the temp, the conversion is let go
 (temp removed, file taken out) unless a same-name original is gone already (then it is renamed into place); at the new
-name, the rest of step 4 is done. A carry that fails, or an original that could not be deleted, leaves the file
+name, the rest of step 4 is done; under both (off Windows, a kill between names.move's link and its unlink: one file),
+the move is finished first (names.finish_move) and the copy is at the new name. A carry that fails, or an original that could not be deleted, leaves the file
 `writing` and the original where it was, for the next settle. Never undone (journal.UNDO_CHECKS): the original is
 deleted.
 
@@ -505,6 +506,10 @@ def _onward(library, fields, row, forward, result, problem=None):
     renamed = row.new_path is not None
     temp = clip_convert.temp_of(target)
     made = row.after.get("made")
+    if not forward:
+        # Off Windows a kill between names.move's link and its unlink left the copy under its temp and its name, one
+        # file: the move finished first, so the copy is found in place and carried onward, never let go.
+        names.finish_move(temp, target)
     in_temp = _is_copy(temp, made)
     in_target = not in_temp and _is_copy(target, made)
     if not in_temp and not in_target:
