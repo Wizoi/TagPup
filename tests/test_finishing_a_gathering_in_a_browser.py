@@ -32,6 +32,12 @@ from tagpup.services import gather_import, gatherings  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 
 FINISHED = "Finished: nothing more is saved into it."
+#: The boxes of an element, its parent and the gathering's head, as the page has them drawn in one task (null: not
+#: laid out): every read of the view draws step 4 again, and an element one call found may be gone by the next.
+BOXES = """found => [found, found.parentElement, document.querySelector('#gather-head')].map(one => {
+    const box = one && one.getClientRects().length ? one.getBoundingClientRect() : null;
+    return box && { x: box.x, y: box.y, width: box.width, height: box.height };
+})"""
 
 
 class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
@@ -83,22 +89,21 @@ class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
                 for step in ("name", "select", "approve", "finish")].index("true")
 
     def within(self, page, selector, viewport):
-        """The element `selector`, laid out inside the gathering's head and the window: its box."""
-        page.locator(selector).wait_for(state="visible")   # a read of the view draws the step again
-        box = page.locator(selector).bounding_box()
+        """The element `selector`, laid out inside the gathering's head and the window: its box and its parent's."""
+        page.locator(selector).wait_for(state="visible")
+        box, parent, head = page.eval_on_selector(selector, BOXES)
         self.assertIsNotNone(box, selector + " is laid out")
-        head = page.locator("#gather-head").bounding_box()
         self.assertTrue(head["x"] <= box["x"] and box["x"] + box["width"] <= min(head["x"] + head["width"], viewport["width"]),
                         (selector, box, head))
-        return box
+        return box, parent
 
     def strip_laid_out(self, page, viewport, rows):
         """The four steps in reading order on `rows` lines inside the head, none broken inside itself (the line between
         steps above its button, the strip wider than the head, as the phone showed it before)."""
         steps = ("name", "select", "approve", "finish")
-        boxes = [self.within(page, "#btn-gather-step-%s" % step, viewport) for step in steps]
-        for step, box in zip(steps, boxes):
-            item = page.locator("#btn-gather-step-%s" % step).locator("xpath=..").bounding_box()
+        boxes, items = zip(*(self.within(page, "#btn-gather-step-%s" % step, viewport) for step in steps))
+        boxes = list(boxes)
+        for step, box, item in zip(steps, boxes, items):
             self.assertLess(item["height"] - box["height"], 2, "step %s on one line: %s, its button %s" % (step, item, box))
         self.assertEqual(rows, len({round(box["y"]) for box in boxes}), "the steps on %d line(s): %s" % (rows, boxes))
         self.assertEqual(boxes, sorted(boxes, key=lambda box: (round(box["y"]), box["x"])), "in reading order")
@@ -186,11 +191,13 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertIn("1 kept, not saved yet.", said)
         problem = page.locator("#gather-finish .gather-problem")
         self.assertIn("Its share stopped answering", problem.inner_text())
-        colour, danger, size = problem.evaluate(
-            "e => { const p = document.createElement('span'); p.style.color = 'var(--danger)'; document.body.append(p);"
-            " const danger = getComputedStyle(p).color; p.remove(); return [getComputedStyle(e).color, danger, getComputedStyle(e).fontSize]; }")
-        self.assertEqual((danger, page.locator("#gather-finish .gather-card-text").first.evaluate("e => getComputedStyle(e).fontSize")),
-                         (colour, size), "why it stopped said as a problem, in the step's own size")
+        colour, danger, size, own = page.evaluate(   # one drawing: a read of the view draws the step again
+            "() => { const e = document.querySelector('#gather-finish .gather-problem');"
+            " const p = document.createElement('span'); p.style.color = 'var(--danger)'; document.body.append(p);"
+            " const danger = getComputedStyle(p).color; p.remove();"
+            " const text = document.querySelector('#gather-finish .gather-card-text');"
+            " return [getComputedStyle(e).color, danger, getComputedStyle(e).fontSize, getComputedStyle(text).fontSize]; }")
+        self.assertEqual((danger, own), (colour, size), "why it stopped said as a problem, in the step's own size")
         self.assertNotIn(FINISHED, said)
         self.assertEqual(3, self.current(page), "still at step 4")
         self.assertEqual(["gathering"], parse_qs(urlsplit(page.url).query).get("view"), "a Save cut short stays on the gathering")
