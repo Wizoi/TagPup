@@ -67,10 +67,12 @@ ZIP_LINE = r'^\$%sZip = "https://github\.com/[^"]+\.zip"$'
 SHA_LINE = r"^\$%sSha256 = '[0-9a-f]{64}'$"
 with open(os.path.join(ROOT, "scripts", "Install-TagPup.ps1"), encoding="utf-8") as _handle:
     _INSTALLER = _handle.read()
-GH_VERSION, FFMPEG_VERSION = (re.search(r"^\$%sVersion = '([0-9.]+)'$" % name, _INSTALLER, re.M).group(1)
+#: gh's version is a release's number, ffmpeg's the version BtbN's build says (`n9.1-70-g8012bd6348`).
+GH_VERSION, FFMPEG_VERSION = (re.search(r"^\$%sVersion = '([0-9A-Za-z.-]+)'$" % name, _INSTALLER, re.M).group(1)
                               for name in ("Gh", "Ffmpeg"))
-#: The entries of ffmpeg's zip the installer takes (gyan.dev's layout).
-FFMPEG_ENTRIES = {name: "ffmpeg-%s-full_build/bin/%s" % (FFMPEG_VERSION, name) for name in ("ffmpeg.exe", "ffprobe.exe")}
+#: The entries of ffmpeg's zip the installer takes, as its $FfmpegFiles names them: {name in <Tools>' folder: entry}.
+FFMPEG_ENTRIES = dict(re.findall(r"'(ffmpeg\.exe|ffprobe\.exe)' = '([^']+)'",
+                                 re.search(r"^\$FfmpegFiles = @\{[^}]*\}", _INSTALLER, re.M).group(0)))
 OLDER = "20200101-000000-0123456789ab"
 
 #: uv as the installer runs it: its version, and the Python it installs. One zip serves every test, so where it logs

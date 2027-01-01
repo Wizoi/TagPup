@@ -95,20 +95,30 @@ jobs:
           python -m venv .venv
           uv pip sync --python .venv/Scripts/python.exe --require-hashes --index-strategy unsafe-best-match locks/cpu.txt
 
-      # One named ffmpeg build, refused unless its SHA-256 is this one (as tests.yml takes ExifTool): this job writes the
-      # zip, so nothing runs in it that is not pinned. No installer runs; the build's bin/ goes on the PATH.
-      - name: ffmpeg ${{ env.FFMPEG_VERSION }}, which the zip's --check asks for
+      # The one ffmpeg build locks/ffmpeg.json pins (BtbN's win64-gpl), from the release of this repository that mirrors
+      # it, refused unless its SHA-256 is this one: this job writes the zip, so nothing runs in it that is not pinned in
+      # the step's own text (tests/test_a_release_is_built_from_a_commit.py), and the pin is the file's
+      # (tests/test_github_tests_what_a_server_installs.py holds the two equal). No installer runs; the build's bin/
+      # goes on the PATH, for the zip's --check.
+      - name: ffmpeg, the build locks/ffmpeg.json pins, which the zip's --check asks for
         env:
-          FFMPEG_VERSION: "9.1"
-          FFMPEG_SHA256: b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd
+          REPO: ${{ github.repository }}
+          FFMPEG_SHA256: ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c
         run: |
-          zip="$RUNNER_TEMP/ffmpeg.zip"
-          curl -sSfL -o "$zip" "https://github.com/GyanD/codexffmpeg/releases/download/${FFMPEG_VERSION}/ffmpeg-${FFMPEG_VERSION}-essentials_build.zip"
+          read -r mirror asset sha256 entry <<< "$(python -c "import json; p = json.load(open('locks/ffmpeg.json')); b = p['win64-gpl']; print(p['mirror'], b['asset'], b['sha256'], b['ffmpeg'])")"
+          zip="$RUNNER_TEMP/$asset"
+          curl -sSfL -o "$zip" "https://github.com/$REPO/releases/download/$mirror/$asset"
           echo "$FFMPEG_SHA256  $zip" | sha256sum -c -
           python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
-          bin="$RUNNER_TEMP/ffmpeg-${FFMPEG_VERSION}-essentials_build/bin"
+          bin="$RUNNER_TEMP/$(dirname "$entry")"
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/ffmpeg.exe" -version | head -1
+
+      # The build on the PATH is asked what TagPup asks of it (encoders, cuda, the demuxers, the whitelist's refusal),
+      # the check every developer's PC skips, its ffmpeg being another: a renewed pin lacking something releases nothing.
+      - name: The pinned build does what TagPup asks of it
+        run: |
+          .venv/Scripts/python.exe -c "import unittest; from tests.test_on_linux_the_pinned_ffmpeg import asked_of_the_pin; t = unittest.TestCase(); asked_of_the_pin(t); t.doCleanups()"
 
       - name: Build and check the release
         id: build

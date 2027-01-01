@@ -7,8 +7,15 @@ and nothing only
 tests/, tools/ or scripts/ import is; what those three import is named on one of the two lists, not left to arrive as
 another package's dependency (tools/lock_packages.py makes the locks). A developer's setup.ps1 installs them the same
 way: its dry run is held to GitHub's commands. A release carries every lock in locks/: each is one of these, and the
-Linux locks hold the Windows locks' versions and no package only Windows needs."""
+Linux locks hold the Windows locks' versions and no package only Windows needs.
+
+I95: every reader of ffmpeg -- the server's installer, its tests' harness, tests.yml and release.yml -- takes the one
+build locks/ffmpeg.json pins (a BtbN month-end autobuild, from the release that mirrors it), none another, and the pin
+is renewed by its date; on Windows the pinned build does what TagPup asks of ffmpeg (its Linux half:
+tests/test_on_linux_the_pinned_ffmpeg.py)."""
 import ast
+import calendar
+import datetime
 import importlib.metadata
 import os
 import re
@@ -17,6 +24,7 @@ import sys
 import tempfile
 import unittest
 
+import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
@@ -26,7 +34,9 @@ sys.path.insert(0, ROOT)
 import lock_packages  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tests"))
+import server_installer  # noqa: E402
 from server_installer import OWN_MODULES  # noqa: E402
+from test_on_linux_the_pinned_ffmpeg import asked_of_the_pin, the_pin  # noqa: E402
 
 RUNTIME, TEST = "requirements.txt", "requirements-test.txt"
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)(?:\[[^\]]*\])?==(\S+)")
@@ -36,6 +46,11 @@ OWN = ("", "scripts", "tools", "tests")
 #: run by hand in a Python of its own, never by a test run or a server: what it imports is on neither list
 #: (its own docstring; DECISIONS 2026-10-18, no second runtime in the project)
 BY_HAND = os.path.join("scripts", "make_scrfd_torchscript.py")
+
+#: What reads ffmpeg's pin: the server's installer, its tests' harness and GitHub's two workflows.
+INSTALLER, WORKFLOWS = "scripts/Install-TagPup.ps1", (".github/workflows/tests.yml", ".github/workflows/release.yml")
+#: Another ffmpeg than the pin: gyan.dev's builds (the installer's and release.yml's before it), Chocolatey's.
+OTHER_FFMPEG = re.compile(r"(?i)gyan|choco install ffmpeg|essentials_build")
 
 def read(relative):
     with open(os.path.join(ROOT, relative), encoding="utf-8") as handle:
@@ -211,6 +226,84 @@ class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
         self.assertEqual({n: (v, sorted(h)) for n, (v, h, _) in cpu.items()},
                          {n: (test[n][0], sorted(test[n][1])) for n in cpu if n in test})
         self.assertEqual([], sorted(set(cpu) - set(test)))
+
+    def test_every_reader_of_ffmpeg_takes_the_one_month_end_build_the_pin_names(self):
+        pin = the_pin()
+        stamp = re.fullmatch(r"autobuild-(\d{4})-(\d{2})-(\d{2})-\d{2}-\d{2}", pin["tag"])
+        year, month, day = (int(part) for part in stamp.groups())
+        self.assertEqual(calendar.monthrange(year, month)[1], day, "a month-end autobuild, which BtbN keeps")
+        self.assertEqual("ffmpeg-" + pin["tag"], pin["mirror"])
+        for build, program in (("win64-gpl", "ffmpeg.exe"), ("linux64-gpl", "ffmpeg")):
+            archive = pin[build]
+            stem = re.fullmatch(r"(ffmpeg-%s-%s-[0-9.]+)\.(zip|tar\.xz)" % (re.escape(pin["version"]), build),
+                                archive["asset"]).group(1)
+            self.assertRegex(archive["sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual({"ffmpeg": "%s/bin/%s" % (stem, program),
+                              "ffprobe": "%s/bin/%s" % (stem, program.replace("ffmpeg", "ffprobe"))},
+                             {name: archive[name] for name in ("ffmpeg", "ffprobe")}, build)
+
+        windows, script = pin["win64-gpl"], read(INSTALLER)
+        literal = {name: re.search(r"^\$Ffmpeg%s = (.+)$" % name, script, re.M).group(1)
+                   for name in ("Version", "Mirror", "Zip", "Sha256")}
+        self.assertEqual({"Version": "'%s'" % pin["version"], "Mirror": "'%s'" % pin["mirror"],
+                          "Zip": '"https://github.com/$Repo/releases/download/$FfmpegMirror/%s"' % windows["asset"],
+                          "Sha256": "'%s'" % windows["sha256"]}, literal, "the installer's literals are the pin's")
+        entries = {"ffmpeg.exe": windows["ffmpeg"], "ffprobe.exe": windows["ffprobe"]}
+        self.assertEqual(entries, server_installer.FFMPEG_ENTRIES, "the installer's $FfmpegFiles, as its harness reads them")
+        self.assertEqual(pin["version"], server_installer.FFMPEG_VERSION)
+
+        for workflow in WORKFLOWS:
+            steps = [step for job in yaml.safe_load(read(workflow))["jobs"].values() for step in job["steps"]
+                     if "ffmpeg" in step.get("name", "")]
+            self.assertEqual(1, len(steps), workflow)
+            run, env = steps[0]["run"], steps[0].get("env", {})
+            self.assertIn("json.load(open('locks/ffmpeg.json'))", run, workflow)
+            self.assertIn("p['win64-gpl']", run, workflow)
+            self.assertIn('"https://github.com/$REPO/releases/download/$mirror/$asset"', run, "%s: the mirror" % workflow)
+            self.assertRegex(run, r'echo "\$(sha256|FFMPEG_SHA256)  \$zip" \| sha256sum -c -', workflow)
+            self.assertEqual("${{ github.repository }}", env.get("REPO"), workflow)
+            self.assertNotRegex(run, r"[0-9a-f]{64}|\b\d+\.\d+(\.\d+)?\b", "%s: no version nor SHA-256 but the file's" % workflow)
+            # release.yml writes the zip: its one download is pinned in the step's own text too
+            # (tests/test_a_release_is_built_from_a_commit.py), and that pin is the file's.
+            literals = {name: value for name, value in env.items() if name.endswith("_SHA256")}
+            self.assertEqual({"FFMPEG_SHA256": windows["sha256"]} if workflow.endswith("release.yml") else {}, literals,
+                             workflow)
+
+    def test_a_release_is_refused_a_pinned_build_that_was_not_asked_what_tagpup_asks(self):
+        """A pin renewed with a build lacking something, every local run skipping the check: release.yml runs the
+        command below on the build it has just put on the PATH, and anything but the pin doing all of it ends the step."""
+        steps = yaml.safe_load(read(WORKFLOWS[1]))["jobs"]["build"]["steps"]
+        asking = [i for i, step in enumerate(steps) if "asked_of_the_pin" in step.get("run", "")]
+        put = [i for i, step in enumerate(steps) if "ffmpeg" in step.get("name", "") and "GITHUB_PATH" in step.get("run", "")]
+        zipped = [i for i, step in enumerate(steps) if "build_release.py" in step.get("run", "")]
+        self.assertEqual([1, 1, 1], [len(asking), len(put), len(zipped)])
+        self.assertTrue(put[0] < asking[0] < zipped[0], "after the build is on the PATH, before the zip is written")
+        command = re.fullmatch(r'\.venv/Scripts/python\.exe -c "([^"]+)"', steps[asking[0]]["run"].strip()).group(1)
+        no_ffmpeg = dict(os.environ, PATH="", GITHUB_ACTIONS="true")
+        done = processes.run([sys.executable, "-c", command], cwd=ROOT, env=no_ffmpeg, capture_output=True, text=True,
+                             timeout=120)
+        self.assertNotEqual(0, done.returncode, done.stdout)
+        self.assertIn("not the pinned build", done.stderr)
+
+    def test_a_renewal_mirrors_the_pin_as_a_prerelease(self):
+        """A mirror release made with no --prerelease is the repository's latest: a server on the latest channel then
+        finds no version, and an install stops. The renewal's own words carry the flag."""
+        about = the_pin()["about"]
+        self.assertRegex(about, r"gh release create <mirror> [^`]*--prerelease[^`]*`")
+
+    def test_no_reader_of_ffmpeg_takes_another_build(self):
+        for relative in (INSTALLER, "tests/server_installer.py") + WORKFLOWS:
+            self.assertEqual([], OTHER_FFMPEG.findall(read(relative)), relative)
+
+    def test_the_ffmpeg_pin_is_renewed_by_its_date(self):
+        """Past its renew_by date the pin is taken again: a newer month-end autobuild's assets, each SHA-256 from its
+        checksums.sha256 and GitHub's digest, mirrored as a prerelease (locks/ffmpeg.json's about)."""
+        renew_by = datetime.date.fromisoformat(the_pin()["renew_by"])
+        self.assertLessEqual(datetime.date.today(), renew_by, "locks/ffmpeg.json is past its renew_by date")
+
+    @unittest.skipUnless(sys.platform == "win32", "the Windows server's ffmpeg: tests/test_on_linux_the_pinned_ffmpeg.py on Linux")
+    def test_the_pinned_windows_build_does_what_tagpup_asks_of_ffmpeg(self):
+        asked_of_the_pin(self)
 
 
 @unittest.skipUnless(shutil.which("powershell"), "setup.ps1 needs Windows PowerShell")

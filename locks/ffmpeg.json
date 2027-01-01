@@ -1,0 +1,19 @@
+{
+  "about": "The one ffmpeg build every server and GitHub run takes: a BtbN month-end autobuild (never latest, never a daily), its gpl builds (NVENC, libx264). Each archive is fetched from the TagPup release `mirror` of the repository it runs from and refused unless its SHA-256 is the one here, from BtbN's checksums.sha256 and GitHub's digest of the asset. scripts/Install-TagPup.ps1 keeps these as literals (it runs before any release is unpacked); tests/test_github_tests_what_a_server_installs.py holds every reader to this file and fails past renew_by. The desktop app takes the ffmpeg on PATH or winget's. To renew: mirror a newer month-end build's two archives with `gh release create <mirror> <win64 archive> <linux64 archive> --prerelease`, never without that flag (GitHub marks a plain release the repository's latest, and a server on the latest channel then finds no version).",
+  "tag": "autobuild-2026-12-31-12-43",
+  "version": "n9.1-70-g8012bd6348",
+  "mirror": "ffmpeg-autobuild-2026-12-31-12-43",
+  "renew_by": "2027-12-31",
+  "win64-gpl": {
+    "asset": "ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1.zip",
+    "sha256": "ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c",
+    "ffmpeg": "ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1/bin/ffmpeg.exe",
+    "ffprobe": "ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1/bin/ffprobe.exe"
+  },
+  "linux64-gpl": {
+    "asset": "ffmpeg-n9.1-70-g8012bd6348-linux64-gpl-9.1.tar.xz",
+    "sha256": "ccf33a202987e869a76ae369baf12e5d98d4f585086f460f8980ce51e51e9943",
+    "ffmpeg": "ffmpeg-n9.1-70-g8012bd6348-linux64-gpl-9.1/bin/ffmpeg",
+    "ffprobe": "ffmpeg-n9.1-70-g8012bd6348-linux64-gpl-9.1/bin/ffprobe"
+  }
+}

@@ -115,18 +115,23 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $UvVersion = '0.11.24'
 $UvZip = "https://github.com/astral-sh/uv/releases/download/$UvVersion/uv-x86_64-pc-windows-msvc.zip"
 $UvSha256 = 'af9573a2e36f7020b18ec5fdde20117aae74bbad3f4acb3dc3fc03319f1aa083'
-# gh and ffmpeg alike, each by its publisher's SHA-256, checked 2026-12-29: gh's in its release's checksums.txt and
-# GitHub's digest of the asset; ffmpeg's (gyan.dev's full build, which carries NVENC) GitHub's digest of the asset
-# and winget's manifest of Gyan.FFmpeg 9.0.2. The files taken from each zip: their name in <Tools>' folder -> the entry.
+# gh and ffmpeg alike, each by its publisher's SHA-256: gh's, checked 2026-12-29, in its release's checksums.txt and
+# GitHub's digest of the asset; ffmpeg's the one build locks/ffmpeg.json pins (BtbN's win64-gpl month-end autobuild,
+# which carries NVENC), checked 2027-01-01 in its release's checksums.sha256 and GitHub's digest of the asset, and
+# downloaded from the release $FfmpegMirror of -Repo that mirrors it (a BtbN autobuild is not kept for ever). These are
+# the file's values as literals, since nothing of a release runs before it is verified
+# (tests/test_github_tests_what_a_server_installs.py holds them equal). The files taken from each zip: their name in
+# <Tools>' folder -> the entry.
 $GhVersion = '2.102.0'
 $GhZip = "https://github.com/cli/cli/releases/download/v$GhVersion/gh_${GhVersion}_windows_amd64.zip"
 $GhSha256 = 'ae64e556ecc240b200f7eba60d550e4bb60d78e860e69dd88c449405b86067f4'
 $GhFiles = @{ 'gh.exe' = 'bin/gh.exe' }
-$FfmpegVersion = '9.0.2'
-$FfmpegZip = "https://github.com/GyanD/codexffmpeg/releases/download/$FfmpegVersion/ffmpeg-$FfmpegVersion-full_build.zip"
-$FfmpegSha256 = '759d0a9831c436a0eb331ad36f236c06cb04aaa0005da46571f0e9d3d9206f6b'
-$FfmpegFiles = @{ 'ffmpeg.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffmpeg.exe";
-                  'ffprobe.exe' = "ffmpeg-$FfmpegVersion-full_build/bin/ffprobe.exe" }
+$FfmpegVersion = 'n9.1-70-g8012bd6348'
+$FfmpegMirror = 'ffmpeg-autobuild-2026-12-31-12-43'
+$FfmpegZip = "https://github.com/$Repo/releases/download/$FfmpegMirror/ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1.zip"
+$FfmpegSha256 = 'ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c'
+$FfmpegFiles = @{ 'ffmpeg.exe' = 'ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1/bin/ffmpeg.exe';
+                  'ffprobe.exe' = 'ffmpeg-n9.1-70-g8012bd6348-win64-gpl-9.1/bin/ffprobe.exe' }
 # tagpup.deploy.environments.PYTHON.
 $PythonVersion = '3.11.9'
 # What tagpup.deploy.release spells, here because nothing of the release runs before it is verified
