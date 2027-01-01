@@ -37,10 +37,16 @@ TAGPUP, PHOTOS = 568, 1100
 OWN = "20270101-101000-aaaaaaaaaaaa"
 
 
+def volume(path, owner=TAGPUP):
+    """A folder judged as a named volume of the compose file gives it: `owner`'s, 0755, on the server's own disk."""
+    return account.Folder(path, owner, 0o755 if owner is not None else None, "ext4" if owner is not None else None)
+
+
 def started(**changed):
     """The facts of TagPup started as the compose file gives it, its folders `app` and `home`, changed as `changed`."""
     facts = account.PosixFacts(uids=(TAGPUP,) * 3, gids=(TAGPUP,) * 3, groups=(TAGPUP, PHOTOS), no_new_privs=1,
-                               cap_eff=0, cap_bnd=0, seccomp=2, owners=(("/app", TAGPUP), ("/data", TAGPUP)))
+                               cap_eff=0, cap_bnd=0, seccomp=2, owners=(volume("/app"), volume("/data")),
+                               interfaces=("lo", "eth0"))
     return facts._replace(**changed)
 
 
@@ -73,7 +79,7 @@ class TheServiceAccountOnLinux(unittest.TestCase):
     def test_install_apps_early_ask_judges_the_folders_it_installs_into(self):
         """`install_app.py --release`, started as the compose file gives it, is not refused before install()."""
         def read(folders=()):
-            return started(owners=tuple((folder, TAGPUP) for folder in folders))
+            return started(owners=tuple(volume(folder) for folder in folders))
         with mock.patch.object(account, "posix_facts", read), redirect_stdout(io.StringIO()) as out:
             install_app.main(["--release", "latest", "--to", self.app, "--home", self.home.root])
         self.assertIn("Nothing was installed", out.getvalue(), "no machine.json here")
@@ -104,9 +110,9 @@ class TheServiceAccountOnLinux(unittest.TestCase):
                 ("the bounding set kept", started(cap_bnd=0x1ffffffffff), "(CapEff 0, CapBnd 1ffffffffff)"),
                 ("no seccomp filter", started(seccomp=0), "no seccomp filter holds it (Seccomp 0)"),
                 ("a strict seccomp mode", started(seccomp=1), "(Seccomp 1)"),
-                ("an app volume another's", started(owners=(("/app", 1000), ("/data", TAGPUP))),
+                ("an app volume another's", started(owners=(volume("/app", 1000), volume("/data"))),
                  "/app is owned by uid 1000, not TagPup's: its volume is given to TagPup's uid (chown 568)"),
-                ("a home volume root's", started(owners=(("/app", TAGPUP), ("/data", 0))), "/data is owned by uid 0")):
+                ("a home volume root's", started(owners=(volume("/app"), volume("/data", 0))), "/data is owned by uid 0")):
             with self.subTest(case):
                 why = account.posix_refusal(facts)
                 self.assertIsNotNone(why)
@@ -124,7 +130,7 @@ class TheServiceAccountOnLinux(unittest.TestCase):
                 ("/proc not mounted", started(cap_eff=None, cap_bnd=None, seccomp=None),
                  "its capabilities (CapEff and CapBnd of /proc/self/status) could not be read"),
                 ("prctl not answering", started(no_new_privs=None), "PR_GET_NO_NEW_PRIVS) could not be read"),
-                ("a folder not there", started(owners=(("/app", None), ("/data", TAGPUP))),
+                ("a folder not there", started(owners=(volume("/app", None), volume("/data"))),
                  "the owner of /app could not be read"),
                 ("no folder judged", started(owners=()),
                  "the owners of the installed folder and the home could not be read")):
@@ -155,7 +161,8 @@ class TheServiceAccountOnLinux(unittest.TestCase):
             self.assertEqual(int(line("NoNewPrivs")), facts.no_new_privs)
         self.assertEqual((int(line("CapEff"), 16), int(line("CapBnd"), 16), int(line("Seccomp"))),
                          (facts.cap_eff, facts.cap_bnd, facts.seccomp))
-        self.assertEqual(((self.app, os.geteuid()), (self.home.root, os.geteuid())), facts.owners)
+        self.assertEqual(((self.app, os.geteuid()), (self.home.root, os.geteuid())),
+                         tuple((folder.path, folder.owner) for folder in facts.owners))
         if account.posix_refusal(facts) is None:
             self.skipTest("this process runs as TagPup would: the refusal of a runner is not seen here")
         code, said = self.bootstrap()   # judged on its own read, the arguments naming no fact
