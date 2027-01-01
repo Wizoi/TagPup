@@ -30,7 +30,7 @@ import test_a_stranger_opens_a_public_link as links  # noqa: E402 -- its fixture
 from test_the_remote_door import PASSWORD, REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
-from tagpup.services import accounts, share_links  # noqa: E402
+from tagpup.services import accounts, security_settings, share_links  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 
@@ -186,7 +186,7 @@ class AVisitorNotSignedIn(links.PublicLinks):
             unknown = "Q" * 43
             self.met(door, client.post("/api/welcome", base_url=REMOTE, headers=SIGNED,
                                        json={"token": unknown, "password": PASSWORD}))
-            with mock.patch.object(accounts, "INVITE_LIFETIME", -datetime.timedelta(seconds=1)):
+            with mock.patch.object(security_settings, "INVITE_LIFETIME", -datetime.timedelta(seconds=1)):
                 made = accounts.add_person(self.accounts, "kestrel-" + door.split()[1], "Kestrel Ambrose")
                 ended = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
             gone = self.met(door, client.post("/api/welcome", base_url=REMOTE, headers=SIGNED,
