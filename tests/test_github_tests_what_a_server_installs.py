@@ -6,7 +6,8 @@ holding every one of locks/cpu.txt's pins and hashes. Every third-party module t
 and nothing only
 tests/, tools/ or scripts/ import is; what those three import is named on one of the two lists, not left to arrive as
 another package's dependency (tools/lock_packages.py makes the locks). A developer's setup.ps1 installs them the same
-way: its dry run is held to GitHub's commands."""
+way: its dry run is held to GitHub's commands. A release carries every lock in locks/: each is one of these, and the
+Linux locks hold the Windows locks' versions and no package only Windows needs."""
 import ast
 import importlib.metadata
 import os
@@ -133,8 +134,13 @@ def distributions(modules):
 
 
 class EachLockIsWhatItsListSays(unittest.TestCase):
+    def test_every_lock_a_release_carries_is_one_the_tool_makes_and_every_one_it_makes_is_there(self):
+        """scripts/build_release.py lists every file in locks/, so one the tool no longer makes would ship stale."""
+        self.assertEqual(sorted(lock_packages.LOCKS),
+                         sorted("locks/" + n for n in os.listdir(os.path.join(ROOT, "locks")) if n.endswith(".txt")))
+
     def test_every_name_of_a_list_is_pinned_in_its_locks_within_the_lists_bounds(self):
-        for lock, (source, _, _) in lock_packages.LOCKS.items():
+        for lock, (source, _, _, _) in lock_packages.LOCKS.items():
             pins, _ = read_lock(lock)
             for name, requirement in listed(source).items():
                 self.assertIn(name, pins, "%s is on %s but not in %s: run tools/lock_packages.py" % (name, source, lock))
@@ -142,14 +148,14 @@ class EachLockIsWhatItsListSays(unittest.TestCase):
                                 "%s pins %s %s, outside %s's %s" % (lock, name, pins[name][0], source, requirement))
 
     def test_nothing_is_in_a_lock_its_list_does_not_reach(self):
-        for lock, (source, _, _) in lock_packages.LOCKS.items():
+        for lock, (source, _, _, _) in lock_packages.LOCKS.items():
             pins, _ = read_lock(lock)
             sources = [source] + ([RUNTIME] if source == TEST else [])
             self.assertEqual([], sorted(set(pins) - brought_by(pins, sources)),
                              "in %s, brought in by nothing on %s: run tools/lock_packages.py" % (lock, source))
 
     def test_every_pin_carries_its_hashes_and_the_lock_names_its_torch_index(self):
-        for lock, (_, index, _) in lock_packages.LOCKS.items():
+        for lock, (_, index, _, _) in lock_packages.LOCKS.items():
             pins, indexes = read_lock(lock)
             self.assertEqual([], [name for name, (_, hashes, _) in pins.items() if not hashes], lock)
             self.assertEqual(["https://pypi.org/simple", index], indexes, lock)
@@ -184,6 +190,27 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
             steps = re.findall(r"uses: astral-sh/setup-uv@\w+\n\s+with:\n(?:\s+[\w-]+: .*\n)*?\s+version: \"([^\"]+)\"",
                                read(workflow))
             self.assertEqual([pinned], steps, "%s's setup-uv is the installer's uv" % workflow)
+
+
+class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
+    def test_the_linux_locks_hold_the_windows_locks_versions(self):
+        for linux, windows in (("locks/linux-cpu.txt", "locks/cpu.txt"), ("locks/linux-test.txt", "locks/test.txt")):
+            here, _ = read_lock(linux)
+            there, _ = read_lock(windows)
+            self.assertEqual({n: there[n][0] for n in here if n in there},
+                             {n: here[n][0] for n in here if n in there}, linux)
+
+    def test_the_linux_locks_hold_no_package_only_windows_needs(self):
+        for lock in ("locks/linux-cpu.txt", "locks/linux-test.txt"):
+            pins, _ = read_lock(lock)
+            self.assertEqual([], sorted({"pywin32", "colorama"} & set(pins)), lock)
+
+    def test_the_linux_test_lock_holds_every_pin_and_hash_of_the_linux_cpu_lock(self):
+        cpu, _ = read_lock("locks/linux-cpu.txt")
+        test, _ = read_lock("locks/linux-test.txt")
+        self.assertEqual({n: (v, sorted(h)) for n, (v, h, _) in cpu.items()},
+                         {n: (test[n][0], sorted(test[n][1])) for n in cpu if n in test})
+        self.assertEqual([], sorted(set(cpu) - set(test)))
 
 
 @unittest.skipUnless(shutil.which("powershell"), "setup.ps1 needs Windows PowerShell")
