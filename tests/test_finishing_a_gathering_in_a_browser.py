@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_gathering_saved_and_finished_at_its_step_4 import AGatheringAtItsStep4  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL  # noqa: E402
-from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser  # noqa: E402
+from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, Browser, until  # noqa: E402
 
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
 from tagpup.services import gather_import, gatherings  # noqa: E402
@@ -84,6 +84,7 @@ class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
 
     def within(self, page, selector, viewport):
         """The element `selector`, laid out inside the gathering's head and the window: its box."""
+        page.locator(selector).wait_for(state="visible")   # a read of the view draws the step again
         box = page.locator(selector).bounding_box()
         self.assertIsNotNone(box, selector + " is laid out")
         head = page.locator("#gather-head").bounding_box()
@@ -136,12 +137,12 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertFalse(page.locator("#gather-finish").is_visible())
         page.locator("#btn-gather-step-finish").click()
         button.click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
-        page.wait_for_timeout(300)
+        # the status said while it is the last one: the folder's index, queued by the Save, says its own once it ends
+        page.locator("#status-text", has_text="Saved 2 to “Harbour Day”. " + FINISHED).wait_for(timeout=SETTLED_MS)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertFalse(self.shown()["open"])
-        self.assertIn("Saved 2 to “Harbour Day”. " + FINISHED, page.locator("#status-text").inner_text())
         # Finish goes to the folder just added (owner, 2026-12-19): its library view, not the gathering
+        page.wait_for_url(lambda url: parse_qs(urlsplit(url).query).get("view") == ["folder"])
         query = parse_qs(urlsplit(page.url).query)
         self.assertEqual(["folder"], query.get("view"), page.url)
         self.assertEqual([self.folder], query.get("value"), page.url)
@@ -231,10 +232,10 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
 
     def test_a_guests_photo_being_taken_in_is_said_and_the_next_press_finishes(self):
         page = self.refused_while_taken_in(DESKTOP)
-        # the index the Save queued ends and reads the view again too: let go after it, so only the step's own read tells
+        # the index the Save queued ends and reads the view again too: let go once that read is answered (its grid's
+        # cards, the last it asks after the index's end is heard), so only the step's own read tells
         page.locator("#status-text", has_text="Folder indexed.").wait_for(timeout=SETTLED_MS)
-        page.wait_for_load_state("networkidle")
-        page.wait_for_timeout(500)
+        until(page, self.view_read_since_indexed, "the view read again once its index ended")
         self.taken.set()
         page.locator("#gather-finish", has_text="2 undecided will be let go.").wait_for(timeout=SETTLED_MS)
         self.assertEqual({"imported": 2, "pending": 2}, self.counts(), "the guest's photo in the review")
@@ -245,6 +246,10 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertFalse(self.shown()["open"])
         self.assertEqual(2, len(self.finishes_sent()))
         self.assertEqual([], self.errors, "nothing thrown")
+
+    def view_read_since_indexed(self):
+        heard = [at for at, (_method, path) in enumerate(self.asked) if path.endswith("/api/folder/index-status")]
+        return bool(heard) and ("GET", "/harbour/api/library/cards") in self.asked[heard[-1]:]
 
     def test_on_the_phone_a_guests_photo_being_taken_in_is_said_within_the_window(self):
         page = self.refused_while_taken_in(PHONE, phone=True)
