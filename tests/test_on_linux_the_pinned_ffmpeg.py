@@ -6,7 +6,7 @@ file protocol it names, and refuses a clip of a reader it leaves out.
 
 `asked_of_the_pin` is the check; this file runs it on GitHub's Linux job, where the job puts the linux64-gpl pin on
 the PATH (on Windows every test here skips), and tests/test_github_tests_what_a_server_installs.py on Windows, where
-tests.yml puts the win64-gpl pin there. On a developer's PC, whose ffmpeg is PATH's or winget's, it skips; on GitHub a
+tests.yml puts the win64-gpl pin there; release.yml asks it of that pin before it writes a release. On a developer's PC, whose ffmpeg is PATH's or winget's, it skips; on GitHub a
 PATH without the pin fails.
 """
 import json

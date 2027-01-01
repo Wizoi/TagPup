@@ -269,13 +269,35 @@ class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
             self.assertEqual({"FFMPEG_SHA256": windows["sha256"]} if workflow.endswith("release.yml") else {}, literals,
                              workflow)
 
+    def test_a_release_is_refused_a_pinned_build_that_was_not_asked_what_tagpup_asks(self):
+        """A pin renewed with a build lacking something, every local run skipping the check: release.yml runs the
+        command below on the build it has just put on the PATH, and anything but the pin doing all of it ends the step."""
+        steps = yaml.safe_load(read(WORKFLOWS[1]))["jobs"]["build"]["steps"]
+        asking = [i for i, step in enumerate(steps) if "asked_of_the_pin" in step.get("run", "")]
+        put = [i for i, step in enumerate(steps) if "ffmpeg" in step.get("name", "") and "GITHUB_PATH" in step.get("run", "")]
+        zipped = [i for i, step in enumerate(steps) if "build_release.py" in step.get("run", "")]
+        self.assertEqual([1, 1, 1], [len(asking), len(put), len(zipped)])
+        self.assertTrue(put[0] < asking[0] < zipped[0], "after the build is on the PATH, before the zip is written")
+        command = re.fullmatch(r'\.venv/Scripts/python\.exe -c "([^"]+)"', steps[asking[0]]["run"].strip()).group(1)
+        no_ffmpeg = dict(os.environ, PATH="", GITHUB_ACTIONS="true")
+        done = processes.run([sys.executable, "-c", command], cwd=ROOT, env=no_ffmpeg, capture_output=True, text=True,
+                             timeout=120)
+        self.assertNotEqual(0, done.returncode, done.stdout)
+        self.assertIn("not the pinned build", done.stderr)
+
+    def test_a_renewal_mirrors_the_pin_as_a_prerelease(self):
+        """A mirror release made with no --prerelease is the repository's latest: a server on the latest channel then
+        finds no version, and an install stops. The renewal's own words carry the flag."""
+        about = the_pin()["about"]
+        self.assertRegex(about, r"gh release create <mirror> [^`]*--prerelease[^`]*`")
+
     def test_no_reader_of_ffmpeg_takes_another_build(self):
         for relative in (INSTALLER, "tests/server_installer.py") + WORKFLOWS:
             self.assertEqual([], OTHER_FFMPEG.findall(read(relative)), relative)
 
     def test_the_ffmpeg_pin_is_renewed_by_its_date(self):
         """Past its renew_by date the pin is taken again: a newer month-end autobuild's assets, each SHA-256 from its
-        checksums.sha256 and GitHub's digest, mirrored as a release (locks/ffmpeg.json's about)."""
+        checksums.sha256 and GitHub's digest, mirrored as a prerelease (locks/ffmpeg.json's about)."""
         renew_by = datetime.date.fromisoformat(the_pin()["renew_by"])
         self.assertLessEqual(datetime.date.today(), renew_by, "locks/ffmpeg.json is past its renew_by date")
 
