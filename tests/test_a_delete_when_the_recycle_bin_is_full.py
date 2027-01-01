@@ -25,7 +25,7 @@ import web_client  # noqa: E402
 from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import recycle_bin  # noqa: E402
+from tagpup.files import recycle_bin, shares  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 
 
@@ -160,6 +160,23 @@ class BinFull(unittest.TestCase):
             done = self.start({"token": again["token"]}, self.harbour).get_json()
         self.assertEqual((2, 0, 0), (done["changed"], done["for_good"], done["error_count"]), done)
         self.assertEqual(sorted(os.path.basename(each) for each in files), self.kept_names())
+
+    def test_the_bulk_question_of_a_root_whose_disk_does_not_answer_leaves_it_out_in_its_time(self):
+        # A library rooted on a share that stopped answering: the question asks the root's disk bounded (shares.bounded,
+        # the listing's wait), never for the system's own timeout, and leaves out a folder whose disk did not answer: it
+        # tells of no file deleted for good it cannot weigh (the delete of each asks again).
+        real, looked = shares.bounded, []
+
+        def away_at_the_root(location, call, seconds, *args, **kwargs):
+            if paths.key(location) == paths.key(self.vl.pictures):
+                looked.append(seconds)
+                return "away", None
+            return real(location, call, seconds, *args, **kwargs)
+
+        with self.disk(0.5), mock.patch.object(shares, "bounded", side_effect=away_at_the_root):
+            asked = self.check(self.harbour)
+        self.assertEqual([shares.LISTING_WAIT], looked, "the root's disk asked once, bounded")
+        self.assertEqual((0, 0), (asked["for_good"]["count"], asked["bin_full"]))
 
 
 if __name__ == "__main__":

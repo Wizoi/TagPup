@@ -420,12 +420,27 @@ def expire(keeping, now=None):
 Place = collections.namedtuple("Place", "folder cap used")
 
 
+def _place(top, keeping):
+    """The Place of a delete kept at the top `top`, or None when its disk cannot be asked or does not answer: its cap and
+    filesystem asked bounded (shares.bounded), its sum by bounded listings (_summed)."""
+    state, disk = shares.bounded(top, lambda: (_cap(top, keeping), _device(top)), shares.LISTING_WAIT)
+    if state != "ok":
+        return None
+    kept_folder = os.path.join(top, paths.DELETED_FOLDER)
+    try:
+        return Place(kept_folder, disk[0], deleted_bytes(kept_folder, disk[1]))
+    except OSError:
+        return None
+
+
 def deleted_places(keeping, folders):
     """{paths.key of each of `folders` (native): the Place a delete of a file in it is kept at, or None when it is under
     none of `keeping`'s roots (asked, UNDER_NO_ROOT_WHY)} by the rule _delete_kept keeps one by (_root_of, _top_of,
     _cap, deleted_bytes), for a question that weighs many files before they go (tagpup.services.selection). Each root's
-    tops are asked once, each top's disk once. A folder whose disk cannot be asked is left out: the delete of each of
-    its files asks again. Nothing is expired here: what the delete expires first only makes room, which only asks less."""
+    tops are asked once, each top's disk once and bounded (_place): a share that stops answering is said in the
+    question's time, never waited on for the system's. A folder whose disk cannot be asked or does not answer is left
+    out: the delete of each of its files asks again (one whose share is away refused untouched, delete_planned). Nothing
+    is expired here: what the delete expires first only makes room, which only asks less."""
     found, tops, places = {}, {}, {}
     for folder in folders:
         root = _root_of(folder, keeping)
@@ -436,12 +451,12 @@ def deleted_places(keeping, folders):
             if paths.key(root) not in tops:
                 tops[paths.key(root)] = _tops(root, keeping.others)
             top = _top_of(folder, tops[paths.key(root)])
-            if paths.key(top) not in places:
-                kept_folder = os.path.join(top, paths.DELETED_FOLDER)
-                places[paths.key(top)] = Place(kept_folder, _cap(top, keeping), deleted_bytes(kept_folder, _device(top)))
         except OSError:
             continue
-        found[paths.key(folder)] = places[paths.key(top)]
+        if paths.key(top) not in places:
+            places[paths.key(top)] = _place(top, keeping)
+        if places[paths.key(top)] is not None:
+            found[paths.key(folder)] = places[paths.key(top)]
     return found
 
 
