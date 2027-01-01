@@ -20,7 +20,9 @@
   value below its bounds patches the default here, the one seam. An alert budget's least is above 0: fewer alerts
   loosen nothing, and none would silence the phone.
 
-Imports only tagpup.core: tagpup.services.alerts and accounts import it (docs/plans/security-page.md).
+Imports only tagpup.core; every reader imports it: tagpup.services.accounts (the sessions and invites),
+link_tokens, share_links and sources.drop (the links), usage, days_changes and alerts (the alarms), and
+security_values (the catalogue) (docs/plans/security-page.md).
 """
 import datetime
 import json
