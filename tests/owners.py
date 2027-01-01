@@ -212,7 +212,12 @@ SCENARIOS = {
             "remembered, and no row under one named by no line of the mount table now, showing nothing of its own (the "
             "folder it is mounted on) or not answering is removed: the sync names it, is not in step and is tried again "
             "in an hour, as a share is; a dry run remembers nothing, and a mounts file that cannot be read removes "
-            "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever."),
+            "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever. "
+            "A root's very first whole sync, with the 2025 dataset not mounted, removes no row, records the mounts it "
+            "sees (none, for a root with no mount), says so and is tried again in an hour; the next removes what is "
+            "really gone, one undoable change; a sync whose record is not written holds again; a library added later at "
+            "a root of its own is first in its turn, one at a recorded root is not; on Windows no root waits and the "
+            "mounts file is never written."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
