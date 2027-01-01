@@ -234,6 +234,8 @@ class TheWatcherOnInotify(unittest.TestCase):
         self.watching(watcher)
         os.rename(regatta, staging)      # out of the watch: watchdog keeps its watches under the name it had
         os.rename(incoming, regatta)     # another folder, the same name, from outside the watch
+        # Their sync first: it follows the reader, so a photo made below cannot be written before its folder is watched.
+        wait_until(lambda: self.synced and self.idle(watcher), what="the folders moved, synced")
         self.heard_in(watcher, regatta)
         self.heard_in(watcher, os.path.join(regatta, "Finals"))
         a_photo(os.path.join(staging, "stray 1.jpg"))
