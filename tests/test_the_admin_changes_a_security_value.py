@@ -8,7 +8,7 @@ entry, a file turned unreadable keeps the values last read and tells the phone o
 session at its next request and shortens an outstanding invite, one nobody uses again is no longer listed or counted
 as signed in, what a lowered length ended stays ended when it is raised again, an invite a hand edit shortened is not
 taken by a passkey ceremony begun before, a phone link keeps its end, a change while another request holds the file
-open waits it out, and a change after the alerts' budget is spent still tells the phone. Each test in a home of its
+open waits it out, a file held for long is waited on once, and a change after the alerts' budget is spent still tells the phone. Each test in a home of its
 own, through Flask's test client. Fictional names only.
 """
 import datetime
@@ -298,6 +298,26 @@ class AnotherRequestHoldsTheFileOpen(AHome):
             held = security_settings.read(self.accounts)
         self.assertEqual((HOUR, None, []), (held.values["short_session"].total_seconds(), held.trouble, told),
                          "read again, the value written, no trouble told")
+
+
+    def test_a_file_held_for_long_is_waited_on_once_then_looked_at_without_waiting_until_it_is_let_go(self):
+        self.write_file({"short_session": 2 * HOUR, "version": security_settings.VERSION})
+        entries, opened = security_settings._entries, []
+
+        def held(file):   # another program holds it without read sharing, or its permissions deny a read
+            opened.append(file)
+            raise PermissionError(13, "The process cannot access the file")
+        with mock.patch.object(security_settings, "HELD_WAIT", 0.05), \
+                mock.patch.object(security_settings, "_entries", held):
+            security_settings.read(self.accounts)
+            waited = len(opened)
+            again = security_settings.read(self.accounts)
+        self.assertGreater(waited, 1, "a reader waits the first time")
+        self.assertEqual(waited + 1, len(opened), "then each read looks once and does not wait")
+        self.assertIn("cannot be read", again.trouble)
+        self.assertIs(entries, security_settings._entries)
+        let_go = security_settings.read(self.accounts)   # the same stamp: read now that it is let go
+        self.assertEqual((2 * HOUR, None), (let_go.values["short_session"].total_seconds(), let_go.trouble))
 
 
 class AChangeIsToldWhateverWasSentBefore(AHome):

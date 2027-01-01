@@ -14,7 +14,7 @@
   (`when_unreadable`, set by tagpup.services.alerts), the trouble said (`read`) until it reads well again. Never
   Unavailable to a reader: a session check that refused would lock the owner out. Windows refuses a rename over the
   file while a reader holds it open, and a reader's open while the rename is under way: each waits the other out
-  (`_while_held`), so neither is a refused change nor trouble told.
+  (`_while_held`), so neither is a refused change nor trouble told; a file held for longer is waited on once.
 - **Only tightening** (the owner's answer Q2): each value's most is its default, read when asked, so a test that needs a
   value below its bounds patches the default here, the one seam.
 
@@ -102,7 +102,8 @@ _lock = threading.Lock()
 _write_lock = threading.Lock()
 #: The last good read of each file, by its stamp: {file: (stamp, entries)}; a stamp None for a file not there.
 _kept = {}
-#: Each file that cannot be read now: {file: (its stamp, or None to look again at the next read; why)}.
+#: Each file that cannot be read now: {file: (its stamp, or None where it has none; why; whether it is read again
+#: only once the stamp changes: true of content that is no object, false of a file that could not be opened)}.
 _trouble = {}
 #: What tells the phone the file cannot be read (when_unreadable): None where nothing is set to.
 _tell = [None]
@@ -194,12 +195,12 @@ def _while_held(action):
             time.sleep(0.01)
 
 
-def _troubled(file, stamp, why):
+def _troubled(file, stamp, why, until_changed=False):
     """The entries last read well of `file`, now that it cannot be read (`why`); told once as it turns so."""
     with _lock:
         kept = _kept.get(file)
         turned = file not in _trouble
-        _trouble[file] = (stamp, TROUBLE % why)
+        _trouble[file] = (stamp, TROUBLE % why, until_changed)
         tell = _tell[0]
     if turned:
         logger.warning(TROUBLE, why)
@@ -209,7 +210,9 @@ def _troubled(file, stamp, why):
 
 
 def _now(file):
-    """The entries of `file` in force: read again when its stamp changed, else as last read."""
+    """The entries of `file` in force: read again when its stamp changed, else as last read. A file that could not be
+    opened is looked at again by every read, and waited on (`_while_held`) only by the first: held for long, it does
+    not hold up every request."""
     try:
         status = os.stat(file)   # unbounded: the home's own settings file, not a photo
     except FileNotFoundError:
@@ -222,14 +225,19 @@ def _now(file):
         kept, trouble = _kept.get(file), _trouble.get(file)
     if trouble is None and kept is not None and kept[0] == stamp:
         return kept[1]
-    if trouble is not None and stamp is not None and trouble[0] == stamp:
+    seen = trouble is not None and stamp is not None and trouble[0] == stamp
+    if seen and trouble[2]:
         return kept[1] if kept else {}
     try:
-        entries = {} if stamp is None else _while_held(lambda: _entries(file))
+        if stamp is None:
+            entries = {}
+        else:
+            entries = _entries(file) if seen else _while_held(lambda: _entries(file))
     except ValueError as e:
-        return _troubled(file, stamp, "is not one (%s)" % (e if str(e) == "is not an object" else type(e).__name__))
+        why = e if str(e) == "is not an object" else type(e).__name__
+        return _troubled(file, stamp, "is not one (%s)" % why, until_changed=True)
     except OSError as e:
-        return _troubled(file, None, "cannot be read (%s)" % type(e).__name__)
+        return _troubled(file, stamp, "cannot be read (%s)" % type(e).__name__)
     with _lock:
         _kept[file] = (stamp, entries)
         was = _trouble.pop(file, None)
