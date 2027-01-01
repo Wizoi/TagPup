@@ -274,7 +274,8 @@ def update(library, share_id, asker):
     the link left as it was, for a
     collection that holds no photo to share now, Refused(NO_IDENTITY) for one whose photos have no document id yet: a
     photo of none is left out (_held), so `count` can be smaller than the collection; refused, the link left as it was,
-    past the limits of whoever asks (link_tokens.may_give: its end, the photos it would hold, its passcode). One that
+    past the limits of whoever asks (link_tokens.may_give: its end, the photos it would hold, its passcode; an end past
+    a longest shortened since it was made refused in link_tokens.outlasts' words, the link keeping its end). One that
     gained a photo is told to the owner's phone as `make` tells it. Two at once
     are one after the other: the second changes nothing."""
     if not link_tokens.an_id(share_id):
@@ -289,7 +290,7 @@ def update(library, share_id, asker):
     now = _now()
     link_tokens.may_give(library.folder, datetime.datetime.fromisoformat(row[2]) if row[2] else None, len(frozen),
                          bool(row[10]), now,
-                         link_tokens.NEEDS_A_NEW_LINK)
+                         link_tokens.NEEDS_A_NEW_LINK, too_long=link_tokens.outlasts)
 
     def refrozen(conn):
         if link_tokens.ended(store.by_id(conn, share_id), now):   # revoked, or its collection deleted, while the photos were read

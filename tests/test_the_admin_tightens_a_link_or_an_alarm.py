@@ -3,7 +3,7 @@ docs/plans/security-page.md, SP4b).
 
 At this PC the admin lowers the longest link a sharer makes to 10 days: Wren's Share sheet is then offered 10 days at
 most and 7 as its default (the longest lifetime within both), her next 30-day link is refused in the words of 10 days,
-and the link she made before keeps its end. The public link's default lowered to 1 day is what a link made with no
+and the link she made before keeps its end, and Update link on it is refused in words that say to make a new one. The public link's default lowered to 1 day is what a link made with no
 lifetime chosen is given, at the admin's sheet and hers; 3 days, no lifetime offered, is refused, naming those that
 are. A drop link past a lowered longest is refused in its words, and the gathering's link made before keeps its date.
 The day's mark of full-size photos lowered to 50 tells the phone at the 51st; a contributor's day past a lowered 50
@@ -94,6 +94,12 @@ class ALoweredLinkLength(AHome):
         self.assertEqual((before["expires_at"], 30), (self.listed(before["id"])["expires_at"],
                                                       ends_in_days(before["expires_at"])),
                          "the link made before keeps its end")
+        updated = self.wren.post("/library/api/shares/update", base_url=REMOTE, headers=SIGNED, json={"id": before["id"]})
+        self.assertEqual((400, "A link you make ends within 10 days: this one ends later, so revoke it and make a new one"),
+                         (updated.status_code, updated.get_json().get("error")),
+                         "not given more photos for longer than a link made now may last, and the way on said")
+        self.assertEqual(link_tokens.outlasts(data_dir()), updated.get_json()["error"])
+        self.assertEqual(before["expires_at"], self.listed(before["id"])["expires_at"], "and still its own end")
 
     def test_a_lowered_default_is_what_a_link_with_no_lifetime_chosen_is_given_and_one_not_offered_is_refused(self):
         status, said = self.tightened("link_default_days", 3)

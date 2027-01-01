@@ -106,12 +106,21 @@ def ends_within(data_folder):
     return "A link you make ends within %s" % durations.said(sharer_days(data_folder))
 
 
-def may_give(data_folder, ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None):
+def outlasts(data_folder):
+    """Why Update link is refused on a sharer's link made before the admin shortened sharer_days, whose end lies past
+    the longest now: it keeps its end (docs/plans/security-page.md, Q4) and is not given more photos for longer than a
+    link made now may last; the way on said, as NEEDS_A_NEW_LINK says it of the passcode."""
+    return ends_within(data_folder) + ": this one ends later, so revoke it and make a new one"
+
+
+def may_give(data_folder, ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None,
+             too_long=ends_within):
     """Refused unless whoever acts now may give a public link, in the home of `data_folder`, that ends at `ends` (an
     aware datetime; None: until it is revoked), holds `count` photos and has a passcode or none (`passcode`), given at
     `at` (now when None): the admin, or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends
     within sharer_days of `at`, read now (ends_within), holds at most SHARER_MOST photos (AT_MOST) and, past
-    SHARER_OPEN, has a passcode (`unprotected`).
+    SHARER_OPEN, has a passcode (`unprotected`); a link past sharer_days is refused in `too_long(data_folder)`'s
+    words (update's: outlasts).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
     give None. `live`, given only for a link being added, is the live links its maker gives already (store.live_of_maker):
     SHARER_LIVE or more is refused (too_many), read in the write that adds it."""
@@ -120,7 +129,7 @@ def may_give(data_folder, ends, count, passcode, at=None, unprotected=NEEDS_A_PA
     if live is not None and len(live) >= SHARER_LIVE:
         raise Refused(too_many(live))
     if ends is None or ends > (at or now()) + sharer_days(data_folder):
-        raise Refused(ends_within(data_folder))
+        raise Refused(too_long(data_folder))
     if count > SHARER_MOST:
         raise Refused(AT_MOST)
     if count > SHARER_OPEN and not passcode:
