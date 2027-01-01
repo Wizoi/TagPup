@@ -970,6 +970,12 @@ SCENARIOS = {
             "untouched; a home or app folder that is a junction or under one, or a home holding what the installer "
             "did not make, is refused, nothing granted; a run ended between registering and the privilege is "
             "completed; a service changed to LocalSystem stops the run."),
+    "I89": ("apps", "The owner starts TagPup's container on a Linux server from a compose file edited by hand, its "
+            "user made root and a capability added: the host and an install refuse before anything in the installed "
+            "folder is opened or a program started, one sentence naming the uid it was started as and each fix "
+            "(`user:`, `no-new-privileges`, `cap_drop`); a set-uid start, a group 0, no seccomp filter, or an app or "
+            "home volume another uid owns is refused alike, and a fact that cannot be read (/proc not mounted) refuses; "
+            "started as the compose file gives it, TagPup's own user in the photos group, it runs."),
     "I92": ("apps", "The owner connects two Google accounts and sets the sign-in clients on a Linux server, the key a "
             "compose secret: every token and client secret is kept sealed by the key, one copied onto another "
             "connection or client opens nothing there, and a providers file of plain secrets from an older TagPup is "
@@ -1290,6 +1296,7 @@ _SCENARIO_FILES = {
     "I86": "test_a_server_is_installed_from_a_release",
     "I87": "test_the_server_installer_repairs_trusting_only_its_tools_folder test_the_server_installer_runs_once_from_a_verified_release",
     "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
+    "I89": "test_on_linux_the_service_account",
     "I92": "test_on_linux_a_sealed_value",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
@@ -1690,6 +1697,7 @@ _SIZES = {
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
         "test_on_linux_a_photo_rewritten_keeps_its_mode test_on_linux_every_module_imports "
+        "test_on_linux_the_service_account "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "

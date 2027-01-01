@@ -5,15 +5,15 @@ WinSW runs it on the base Python from the tools folder, which only administrator
 <Tools>\\host\\start.py` (START_PY), beside it HOST_FILES in the folder `<Tools>\\host\\code.txt` names, both written by
 the installer alone from the release it verified (`put_bootstrap`: scripts/install_app.py --service). That copy
 refuses every account but the service's before it opens anything in the installed folder or starts a program
-(`bootstrap`, `refusal`), then runs the newer of its own host and the installed folder's: the folder
+(`bootstrap`, account.refusal), then runs the newer of its own host and the installed folder's: the folder
 `app\\host\\code.txt` names, which the host puts there itself, as the service's account, when a version brings another
 host (`put_host`), so a host is replaced whole by the one write of a code.txt. It is the one piece that runs across
 updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's __init__,
 never a tagpup layer; its arguments are only added, never dropped or renamed: the newer host reads the XML an older
 installer wrote.
 
-- It runs on an allow-list of its own token (`refusal`, whose facts `token_facts` asks of Windows in-process: the user
-  SID, and whether Administrators is enabled in it): as the service's own account, the virtual account whose SID the
+- It runs on an allow-list of its own token (tagpup.deploy.account's `refusal`, whose facts `token_facts` asks of
+  Windows in-process: the user SID, and whether Administrators is enabled in it): as the service's own account, the virtual account whose SID the
   XML names (`service_sid`: NT SERVICE\\TagPup's); or, in a tools folder the installer marked -NoService (NO_SERVICE:
   the desktop rehearsal's), as an account of this machine or a domain with Administrators not enabled, a window not
   elevated. LocalSystem, LocalService and NetworkService (both of these hold SeImpersonate: no boundary from SYSTEM),
@@ -90,7 +90,6 @@ installer wrote.
   it is the service's account's alone.
 """
 import argparse
-import ctypes
 import hashlib
 import json
 import os
@@ -98,10 +97,10 @@ import struct
 import subprocess
 import sys
 import time
-from ctypes import wintypes
 
 from tagpup import deploy
 from tagpup.core import dates, processes, serving
+from tagpup.deploy import account
 
 #: In the installed folder: the host's folder, holding its state (for Admin), the server it started, and which folder
 #: beside it holds the host a version brought (CODE). In the tools folder, a folder of the same name: what the service
@@ -136,7 +135,8 @@ INSTALL_MOST = 2 * 3600
 #: What the host is, as copied into a folder of HOST: what it imports and nothing else
 #: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
 HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
-              "tagpup/core/serving.py", "tagpup/deploy/__init__.py", "tagpup/deploy/host.py")
+              "tagpup/core/serving.py", "tagpup/deploy/__init__.py", "tagpup/deploy/account.py",
+              "tagpup/deploy/host.py")
 #: Windows' own variables, which a Python child needs to run at all; any other is the host's to give.
 FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "USERDOMAIN",
                 "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
@@ -149,14 +149,6 @@ FIRST_WAIT, MOST_WAIT, STEADY = 5, 300, 600
 #: How often the host looks; how many times a current.txt that is there but cannot be read is tried.
 LOOK_EVERY, READ_TRIES = 1.0, 10
 NO_LIBRARY_LINE = "it says nothing of the libraries (a version from before TagPup could tell)"
-#: The accounts the host never runs as, each refused by its name: LocalSystem (a service given no account), and
-#: LocalService and NetworkService, which hold SeImpersonate.
-REFUSED_ACCOUNTS = {"S-1-5-18": "the system account (LocalSystem)", "S-1-5-19": "LocalService",
-                    "S-1-5-20": "NetworkService"}
-#: How the SID of a service's virtual account (NT SERVICE\<name>) begins, and an account's of this machine or a domain.
-VIRTUAL_ACCOUNT, AN_ACCOUNT = "S-1-5-80-", "S-1-5-21-"
-#: WinBuiltinAdministratorsSid (S-1-5-32-544) as CreateWellKnownSid takes it, TOKEN_QUERY, and TokenUser.
-_ADMINISTRATORS, _TOKEN_QUERY, _TOKEN_USER = 26, 0x0008, 1
 #: What `host_files` runs, isolated (-I: no PYTHON* variable, no user site, nor the folder it runs in on sys.path) and
 #: writing no bytecode beside the files it asks (-B): the host of the folder given asked which files it is.
 FILES_ASK = "import sys; sys.path.insert(0, sys.argv[1]); from tagpup.deploy import host; sys.exit(host.main(['--files']))"
@@ -225,77 +217,23 @@ def service_sid(name):
     showsid` prints it: S-1-5-80- and the five little-endian words of the SHA-1 of the name in capitals, in UTF-16LE.
     The installer computes it for the XML; the host runs only as it."""
     words = struct.unpack("<5I", hashlib.sha1(name.upper().encode("utf-16-le")).digest())
-    return VIRTUAL_ACCOUNT + "-".join(str(word) for word in words)
-
-
-def token_facts():
-    """(the user SID of this process's token, whether Administrators is enabled in it), asked of Windows in-process:
-    no program started, nothing opened but the process's own token. OSError when Windows does not answer."""
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
-    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
-    advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
-    advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
-                                             ctypes.POINTER(wintypes.DWORD))
-    advapi32.ConvertSidToStringSidW.argtypes = (ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR))
-    advapi32.CreateWellKnownSid.argtypes = (ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p,
-                                            ctypes.POINTER(wintypes.DWORD))
-    advapi32.CheckTokenMembership.argtypes = (wintypes.HANDLE, ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL))
-    token = wintypes.HANDLE()
-    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), _TOKEN_QUERY, ctypes.byref(token)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        size = wintypes.DWORD()
-        advapi32.GetTokenInformation(token, _TOKEN_USER, None, 0, ctypes.byref(size))
-        user = ctypes.create_string_buffer(size.value)   # TOKEN_USER: its SID's address first
-        text = wintypes.LPWSTR()
-        if not (advapi32.GetTokenInformation(token, _TOKEN_USER, user, size, ctypes.byref(size))
-                and advapi32.ConvertSidToStringSidW(ctypes.c_void_p.from_buffer(user).value, ctypes.byref(text))):
-            raise ctypes.WinError(ctypes.get_last_error())
-        sid = text.value
-        kernel32.LocalFree(text)
-    finally:
-        kernel32.CloseHandle(token)
-    administrators, size, member = ctypes.create_string_buffer(68), wintypes.DWORD(68), wintypes.BOOL()
-    if not (advapi32.CreateWellKnownSid(_ADMINISTRATORS, None, administrators, ctypes.byref(size))
-            and advapi32.CheckTokenMembership(None, administrators, ctypes.byref(member))):
-        raise ctypes.WinError(ctypes.get_last_error())
-    return sid, bool(member.value)
-
-
-def refusal(user, administrator, service, marked):
-    """Why the host does not run with a token whose user SID is `user`, Administrators enabled in it or not
-    (`administrator`); None when it may. An allow-list, the one judge of the account the host runs as: only as
-    `service`, the SID of the service's virtual account the XML names; or, the tools folder `marked` -NoService (a
-    desktop rehearsal), as an account of this machine or a domain with Administrators not enabled."""
-    if user in REFUSED_ACCOUNTS:
-        who = REFUSED_ACCOUNTS[user]
-    elif administrator:
-        who = "an administrator, elevated (%s)" % user
-    elif service and service.startswith(VIRTUAL_ACCOUNT) and user == service:
-        return None
-    elif marked and user.startswith(AN_ACCOUNT):
-        return None
-    else:
-        who = "the account %s" % user
-    return ("TagPup's host was started as %s, and runs only as the service's own account (%s)%s: nothing was started"
-            % (who, service or "the XML names none: --service-sid",
-               ", or, this tools folder being a -NoService install's, from a window that is not elevated" if marked
-               else ""))
+    return account.VIRTUAL_ACCOUNT + "-".join(str(word) for word in words)
 
 
 def bootstrap(here, argv, facts=None):
     """START's, from the host folder `here` of the tools folder (the module's doc): the code folder of the host to run
     -- the installed folder's when its CODE names a newer version than `here`'s, else `here`'s own -- or None, refused
-    and said, nothing in the installed folder opened and no program started. `facts`: the token's (its user SID,
-    whether Administrators is enabled in it), asked of Windows (`token_facts`) unless a test gives them: GitHub's
-    runner is an elevated administrator."""
+    by the account judge (tagpup.deploy.account) and said, nothing in the installed folder opened and no program
+    started. `facts`: on Windows the token's (its user SID, whether Administrators is enabled in it), else the
+    process's (account.PosixFacts, the installed folder and the home judged), read by the judge (`token_facts`,
+    `posix_facts`) unless a test gives them: GitHub's runner is an elevated administrator."""
     args = _arguments(argv)
-    user, administrator = token_facts() if facts is None else facts
-    marked = os.path.isfile(os.path.join(os.path.dirname(here), SERVICE, NO_SERVICE))  # unbounded: the tools folder
-    why = refusal(user, administrator, args.service_sid, marked)
+    if account.WINDOWS:
+        user, administrator = account.token_facts() if facts is None else facts
+        marked = os.path.isfile(os.path.join(os.path.dirname(here), SERVICE, NO_SERVICE))  # unbounded: the tools folder
+        why = account.refusal(user, administrator, args.service_sid, marked)
+    else:
+        why = account.posix_refusal(account.posix_facts((args.installed, args.home)) if facts is None else facts)
     if why is not None:
         print("%s Refused: %s." % (dates.recorded(), why), flush=True)
         return None

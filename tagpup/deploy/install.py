@@ -31,7 +31,8 @@ Before any of it, and before `install_app.py --release` reads the home, the acco
 folder is the service's account's, which may plant a link there that steers whoever writes, removes or opens by path,
 so an install runs as that account (the host's first start, an update) or from a window that is not elevated (a desktop
 sandbox, a -NoService rehearsal), and an elevated administrator or a system account running a drop's install_app.py
-by hand is refused, nothing opened. The judge is the host's (host.refusal, which start.py asks too).
+by hand is refused, nothing opened; off Windows, so is an install as root or able to gain a privilege. The judge is
+the host's (tagpup.deploy.account, which start.py asks too).
 """
 import contextlib
 import os
@@ -42,7 +43,7 @@ from collections import namedtuple
 from tagpup import config, launcher
 from tagpup.core import byte_lock, paths, processes, serving
 from tagpup.core.result import Unavailable
-from tagpup.deploy import ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VARIANTS, VERSIONS, environments, host, release
+from tagpup.deploy import ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VARIANTS, VERSIONS, account, environments, host, release
 
 #: Versions kept by a prune: the newest three (and those `to_remove` never removes).
 KEEP = 3
@@ -203,18 +204,22 @@ def _holds(zip_path, variant):
             os.path.basename(zip_path), config.VERSION_FILE, variant, type(e).__name__)) from None
 
 
-def refusal(facts=None):
-    """Why this process may not install a release (the module's doc), or None. `facts`: its token's (the user SID,
-    whether Administrators is enabled in it), asked of Windows in-process (host.token_facts, whose OSError is raised)
-    unless a test gives them: GitHub's runner is an elevated administrator. The host's judge: whichever virtual account
-    installs is the service's own (only the host knows which SID the XML names, and it refused every other before it
-    started the install), and any account not elevated is allowed as in a -NoService tools folder."""
-    user, administrator = host.token_facts() if facts is None else facts
-    if host.refusal(user, administrator, user if user.startswith(host.VIRTUAL_ACCOUNT) else None, True) is None:
+def refusal(facts=None, folders=()):
+    """Why this process may not install a release (the module's doc), or None. `facts`: on Windows its token's (the
+    user SID, whether Administrators is enabled in it), asked of Windows in-process (account.token_facts, whose OSError
+    is raised), else the process's (account.PosixFacts, `folders` judged: the installed folder and the home, which
+    `install` gives), unless a test gives them: GitHub's runner is an elevated administrator. The host's judge: on
+    Windows whichever virtual account installs is the service's own (only the host knows which SID the XML names, and
+    it refused every other before it started the install), and any account not elevated is allowed as in a -NoService
+    tools folder; off Windows, as the host is judged (account.posix_refusal)."""
+    if not account.WINDOWS:
+        return account.posix_refusal(account.posix_facts(folders) if facts is None else facts)
+    user, administrator = account.token_facts() if facts is None else facts
+    if account.refusal(user, administrator, user if user.startswith(account.VIRTUAL_ACCOUNT) else None, True) is None:
         return None
     return ("this install runs as %s%s, and the installed folder is written by the service's account alone (the host "
             "installs the drop at its start) or from a window that is not elevated: an elevated run would write where "
-            "that account may plant a link" % (host.REFUSED_ACCOUNTS.get(user, user),
+            "that account may plant a link" % (account.REFUSED_ACCOUNTS.get(user, user),
                                                  ", elevated" if administrator else ""))
 
 
@@ -237,7 +242,7 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     the version. Not `apply`: what it would do, said, nothing written. `facts`: as `refusal`'s, which is asked first.
     An Installed; ReleaseRefused (`refusal`'s among them, nothing opened), EnvironmentRefused, Busy (at `take`, and at
     the end with a `then`) or Unavailable with `then` not run."""
-    why = refusal(facts)
+    why = refusal(facts, (installed, home))
     if why:
         raise release.ReleaseRefused(why)
     named, code_bytes, lock = _holds(zip_path, variant)
