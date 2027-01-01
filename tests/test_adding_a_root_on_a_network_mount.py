@@ -187,6 +187,32 @@ class ARootOnANetworkMount(unittest.TestCase):
         self.assertTrue(any("is on a network filesystem (nfs4)" in line and "It is not walked" in line
                             for line in logs.output), logs.output)
 
+    def test_a_network_mount_under_a_root_on_this_disk_is_passed_over_and_the_rest_walked(self):
+        gone, _kept = self.photos("IMG_0001.jpg", "IMG_0002.jpg")
+        os.remove(gone)
+        with open(os.path.join(self.harbour, "IMG_0003.jpg"), "wb") as handle:
+            handle.write(b"jpeg new")
+        dunes = os.path.join(self.pictures, "2024 Dunes")
+        os.makedirs(dunes)
+        with open(os.path.join(dunes, "IMG_0100.jpg"), "wb") as handle:
+            handle.write(b"jpeg on this disk")
+        self.mounted((self.harbour, "nfs4"))
+        self.assertIsNone(photo_actions.folder_refusal(self.pictures), "the root on this machine's disk was refused")
+        with self.assertLogs("tagpup.services.sync", "INFO") as logs, self.watching_looks(self.harbour) as looked:
+            result = self.run_sync()
+            # The same folder, asked of the one check of the folder routes: refused, as the sync passed it over.
+            self.assertIn("is on a network filesystem (nfs4)", photo_actions.folder_refusal(self.harbour).refused)
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual([], looked, "the network mount under the root was looked at")
+        counts = result.details["counts"]
+        # The photo on this disk is found (a folder to review: it holds no indexed photo); none under the mount.
+        self.assertEqual((0, 1, 1, 0), (result.details["changed"]["removed"], counts["files"],
+                                        counts["folders_not_looked_at"], counts["new"]), counts)
+        self.assertEqual(2, self.rows(), "a row under the network mount was removed")
+        self.assertFalse(result.details["in_step"])
+        said = shares.ON_A_NETWORK_FILESYSTEM_SENTENCE % (paths.stored(self.harbour), "nfs4")
+        self.assertTrue(any(said in line and "It is not walked" in line for line in logs.output), logs.output)
+
     def test_on_windows_with_no_mount_table_and_on_a_local_disk_nothing_changes(self):
         for table in ("none", "local"):
             with self.subTest(table=table):

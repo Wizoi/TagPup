@@ -325,14 +325,16 @@ def split_listing(listing):
     return subfolders, media
 
 
-def photo_entries(folder, unlisted=None, listed=None):
+def photo_entries(folder, unlisted=None, listed=None, passed_over=()):
     """Each photo and clip (is_media) under `folder`, at any depth, as its folder's listing entry, in the
     order os.walk gives: a folder's photos, then each subfolder in turn. Walked from
     paths.stored(folder), each folder listed through shares.listing; a folder that cannot be
     listed, whose listing fails part-way, or on a share that does not answer within its wait
     (a share dropping mid-walk, #2104), is passed over and, when `unlisted` (a list) is given,
     appended to it: what it holds was not looked at, which is not the same as not there (#1356). `listed(folder, photos)`
-    is told each folder listed, once its photos are handed on: how far a long walk has got."""
+    is told each folder listed, once its photos are handed on: how far a long walk has got. A folder whose key
+    (paths.key) is in `passed_over` (a mount on a network filesystem, tagpup.files.shares.network_places) is not walked
+    into, nor its entry looked at: appended to `unlisted` as one not listed."""
     pending = [paths.stored(folder)]
     while pending:
         current = pending.pop()
@@ -344,6 +346,12 @@ def photo_entries(folder, unlisted=None, listed=None):
             if unlisted is not None:
                 unlisted.append(current)
             continue
+        if passed_over:
+            passing = [entry for entry in listing if paths.key(entry.path) in passed_over]
+            if passing:
+                listing = [entry for entry in listing if entry not in passing]
+                if unlisted is not None:
+                    unlisted.extend(entry.path for entry in passing)
         subfolders, media = split_listing(listing)
         yield from media
         if listed is not None:
@@ -394,14 +402,15 @@ def stamps_in(folder):
     return found
 
 
-def stamps_under(folder, unlisted=None, listed=None):
+def stamps_under(folder, unlisted=None, listed=None, passed_over=()):
     """{paths.key: (path as stored, mtime, size)} of the photos and clips under `folder`, at any
     depth: the photos photos_under finds, each with the stamp its folder's listing gives.
     On Windows the listing carries both, so no file is opened or looked up on its own: a
     sync that finds nothing costs one walk (docs/ARCHITECTURE.md, phase 8). The folders
-    that could not be listed go into `unlisted`, and each folder listed is told to `listed`, as photo_entries does."""
+    that could not be listed go into `unlisted`, and each folder listed is told to `listed`, and the folders of
+    `passed_over` are not walked into, as photo_entries does."""
     found = {}
-    for entry in photo_entries(folder, unlisted, listed):
+    for entry in photo_entries(folder, unlisted, listed, passed_over):
         try:
             stat_of = entry.stat()
         except OSError:

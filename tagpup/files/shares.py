@@ -387,6 +387,8 @@ def mounts_under(folder, seen=None, seconds=None):
     is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
     `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
     remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
+    A mount on a network filesystem is neither, and not looked at: the walk passes over it, a folder it did not look
+    at, so a row under it is never removed (network_places, tagpup.services.sync._scan).
     A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
     mounts.read, which raises the OSError of a read that fails); none on Windows, where nothing is mounted under a
     folder."""
@@ -395,6 +397,8 @@ def mounts_under(folder, seen=None, seconds=None):
     named = {paths.key(point): (point, mount) for point, mount in _under(folder, table)}
     confirmed, not_confirmed = [], []
     for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
+        if mounts.remote(mounts.on(mount.point, table).kind):
+            continue    # on a network filesystem: never looked at, the walk passed over it (network_places)
         if not _its_own(mount, table):
             not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":
@@ -508,12 +512,13 @@ def _real(folder, table):
     return real, (mount.kind if mount is not None and mounts.remote(mount.kind) else None)
 
 
-def network_kinds(folders):
-    """{paths.key(folder): its filesystem's kind ("nfs4", "cifs", "fuse.sshfs")} of each of `folders` on a network's or a
-    program's filesystem (mounts.remote): the mount it is on where it really is, a folder reached through a link by
-    where it leads, as _under compares a root with the table; nothing on one looked at (_real). One read of the mount
-    table (which raises the OSError of a read that fails: no folder is taken as local from a table not read); {} on
-    Windows, where there is none, with no look."""
+def network_places(folders):
+    """{paths.key(place): (place, its filesystem's kind: "nfs4", "cifs", "fuse.sshfs")} of what a walk of `folders`
+    passes over, each on a network's or a program's filesystem (mounts.remote): each of `folders` on one, by the mount
+    it is on where it really is (a folder reached through a link by where it leads), and under each that is not, each
+    mount point on one (the later of two mounts at one point), spelled under the folder as given (_under). Nothing on
+    one is looked at (_real). One read of the mount table (which raises the OSError of a read that fails: no folder is
+    taken as local from a table not read); {} on Windows, where there is none, with no look."""
     table = mounts.read()
     if not table:
         return {}
@@ -521,14 +526,20 @@ def network_kinds(folders):
     for folder in folders:
         kind = _real(folder, table)[1]
         if kind is not None:
-            found[paths.key(folder)] = kind
+            found[paths.key(folder)] = (paths.stored(folder), kind)
+            continue
+        # _real found every name of the folder on this machine's disks: _under's resolve looks at nothing else.
+        for point, mount in _under(folder, table):
+            kind = mounts.on(mount.point, table).kind
+            if mounts.remote(kind):
+                found[paths.key(point)] = (point, kind)
     return found
 
 
 def network_refusal(folder):
-    """None unless `folder` is on a network filesystem (network_kinds); else a Result refused with
+    """None unless `folder` is on a network filesystem (network_places); else a Result refused with
     ON_A_NETWORK_FILESYSTEM_SENTENCE, naming its kind. Asked by folder_refusal, before it looks at the folder."""
-    kind = network_kinds([folder]).get(paths.key(folder))
+    _place, kind = network_places([folder]).get(paths.key(folder), (None, None))
     if kind is None:
         return None
     result = Result(attempted=1)
