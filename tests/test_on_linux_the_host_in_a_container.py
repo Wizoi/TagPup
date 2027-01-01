@@ -142,11 +142,32 @@ class TheHostInAContainer(unittest.TestCase):
                 why = account.posix_refusal(started(interfaces=interfaces))
                 self.assertIn("it shares the server's own network (%s)" % interfaces[-1], why)
                 self.assertIn("never `network_mode: host`", why)
+        # A server with no runtime's bridge (rootless Podman, Docker with no bridge, LXC's, libvirt's): its card.
+        for interfaces, cards in ((("lo", "enp3s0"), ("enp3s0",)), (("lo", "eth0", "virbr0"), ("eth0",))):
+            with self.subTest(interfaces):
+                why = account.posix_refusal(started(interfaces=interfaces, cards=cards))
+                self.assertIn("it shares the server's own network (%s)" % cards[0], why)
         self.assertIsNone(account.posix_refusal(started(interfaces=("lo", "eth0", "tailscale0"))), "the sidecar's")
         self.assertIn("its network interfaces (/proc/self/net/dev) could not be read",
                       account.posix_refusal(started(interfaces=None)))
+        self.assertIn("which of its network interfaces is a network card (/sys/class/net) could not be read",
+                      account.posix_refusal(started(cards=None)))
         with mock.patch.object(account, "NET_DEV", os.path.join(self.home.root, "no-net", "dev")):
             self.assertIsNone(account.posix_facts().interfaces)
+            self.assertIsNone(account.posix_facts().cards)
+
+    def test_a_network_card_is_the_one_with_a_device_and_an_interface_sysfs_does_not_show_refuses(self):
+        net = os.path.join(self.home.root, "net")
+        dev = os.path.join(self.home.root, "dev")
+        with open(dev, "w", encoding="ascii") as handle:
+            handle.write("Inter-|   Receive\n face |bytes\n    lo: 0 0\n  eth0: 0 0\nenp3s0: 0 0\n")
+        for name in ("lo", "eth0", "enp3s0"):
+            os.makedirs(os.path.join(net, name))
+        os.symlink(os.path.join(self.home.root, "pci"), os.path.join(net, "enp3s0", "device"))   # as sysfs links it
+        with mock.patch.object(account, "NET_DEV", dev), mock.patch.object(account, "SYS_NET", net):
+            self.assertEqual(("enp3s0",), account.posix_facts().cards)
+            os.rmdir(os.path.join(net, "eth0"))
+            self.assertIsNone(account.posix_facts().cards, "sysfs of another namespace")
 
     def test_the_containers_stop_is_heard_by_a_host_started_with_sigint_ignored_and_it_ends_0(self):
         said, ended = os.path.join(self.home.root, "said.txt"), os.path.join(self.home.root, "ended.txt")

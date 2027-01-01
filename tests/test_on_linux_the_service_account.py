@@ -46,7 +46,7 @@ def started(**changed):
     """The facts of TagPup started as the compose file gives it, its folders `app` and `home`, changed as `changed`."""
     facts = account.PosixFacts(uids=(TAGPUP,) * 3, gids=(TAGPUP,) * 3, groups=(TAGPUP, PHOTOS), no_new_privs=1,
                                cap_eff=0, cap_bnd=0, seccomp=2, owners=(volume("/app"), volume("/data")),
-                               interfaces=("lo", "eth0"))
+                               interfaces=("lo", "eth0"), cards=())
     return facts._replace(**changed)
 
 

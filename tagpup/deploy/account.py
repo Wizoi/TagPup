@@ -16,7 +16,9 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   reader, says which kind each is), and so
   is each mount under either (a second volume at <home>/data, where the libraries are, is judged as the home); and
   a network namespace of its own, never the server's (`network_mode: host`: every program of the server would reach
-  the local door, which asks no sign-in), told by the interfaces only a server's own namespace holds (HOST_INTERFACES).
+  the local door, which asks no sign-in), told by a network card among its interfaces (one with a `device` link in
+  SYS_NET: a container's own are virtual, a veth's end, a tun, loopback) or a name only a server's own namespace holds
+  (HOST_INTERFACES, a runtime's bridges and veths).
   A fact that cannot be read (/proc not mounted, a folder not there, no folder judged) refuses, never allows; each
   reason names the compose file's line, or the volume's fix, that puts it right.
 """
@@ -101,8 +103,9 @@ def refusal(user, administrator, service, marked):
 
 #: prctl's option asking whether this process may gain no new privileges (linux/prctl.h), and Seccomp's filter mode.
 PR_GET_NO_NEW_PRIVS, SECCOMP_FILTER = 39, 2
-#: Where the POSIX arm reads this process's capabilities and seccomp mode, and its network namespace's interfaces.
-PROC_STATUS, NET_DEV = "/proc/self/status", "/proc/self/net/dev"
+#: Where the POSIX arm reads this process's capabilities and seccomp mode, its network namespace's interfaces, and
+#: which of them is a network card (sysfs, mounted in a container for its own namespace: a folder for each interface).
+PROC_STATUS, NET_DEV, SYS_NET = "/proc/self/status", "/proc/self/net/dev", "/sys/class/net"
 #: How the interfaces only a server's own network namespace holds begin, never a container's own: a container
 #: runtime's bridges (docker0, br-<id>, podman0, cni-podman0) and the server's end of each container's veth pair (a
 #: container's own end is its eth0).
@@ -114,17 +117,19 @@ GROUP_OR_OTHER_WRITE = stat.S_IWGRP | stat.S_IWOTH
 Folder = namedtuple("Folder", "path owner mode kind")
 #: What the POSIX arm is given, each read by `posix_facts` itself: the (real, effective, saved) uids and gids, the
 #: supplementary groups, PR_GET_NO_NEW_PRIVS, CapEff, CapBnd and Seccomp of PROC_STATUS, a Folder for each folder
-#: judged, and the names of the interfaces NET_DEV lists. A fact not read is None, which `posix_refusal` refuses.
-PosixFacts = namedtuple("PosixFacts", "uids gids groups no_new_privs cap_eff cap_bnd seccomp owners interfaces")
+#: judged, the names of the interfaces NET_DEV lists, and those of them that are a network card (`_cards`). A fact not
+#: read is None, which `posix_refusal` refuses.
+PosixFacts = namedtuple("PosixFacts", "uids gids groups no_new_privs cap_eff cap_bnd seccomp owners interfaces cards")
 
 
 def posix_facts(folders=()):
     """This process's PosixFacts, read here (never given by the arguments or the environment), a Folder of each of
     `folders` among them: the installed folder and the home."""
-    status = _status()
+    status, interfaces = _status(), _interfaces()
     return PosixFacts(os.getresuid(), os.getresgid(), tuple(os.getgroups()), _no_new_privs(),
                       _number(status, "CapEff", 16), _number(status, "CapBnd", 16), _number(status, "Seccomp", 10),
-                      tuple(judged for folder in folders for judged in _folders(folder)), _interfaces())
+                      tuple(judged for folder in folders for judged in _folders(folder)), interfaces,
+                      _cards(interfaces))
 
 
 def _status():
@@ -188,6 +193,23 @@ def _interfaces():
     return tuple(line.split(":", 1)[0].strip() for line in lines if ":" in line)
 
 
+def _cards(interfaces):
+    """The names of `interfaces` that are a machine's network card, each with a `device` link in its SYS_NET folder (a
+    NIC of the server's own namespace, a VM's virtio card: a container's own interfaces are virtual and have none), or
+    None when it cannot be told: the interfaces not read, or one SYS_NET has no folder of (no sysfs, or one of
+    another namespace)."""
+    if interfaces is None:
+        return None
+    cards = []
+    for name in interfaces:
+        folder = os.path.join(SYS_NET, name)
+        if not os.path.isdir(folder):
+            return None
+        if os.path.lexists(os.path.join(folder, "device")):
+            cards.append(name)
+    return tuple(cards)
+
+
 def _unread(what):
     return "%s could not be read, and TagPup does not run where it cannot see its own privileges" % what
 
@@ -240,8 +262,10 @@ def posix_refusal(facts):
         reasons.append(_unread("the owners of the installed folder and the home"))
     if facts.interfaces is None:
         reasons.append(_unread("its network interfaces (%s)" % NET_DEV))
+    elif facts.cards is None:
+        reasons.append(_unread("which of its network interfaces is a network card (%s)" % SYS_NET))
     else:
-        theirs = sorted(name for name in facts.interfaces if name.startswith(HOST_INTERFACES))
+        theirs = sorted(set(facts.cards) | {name for name in facts.interfaces if name.startswith(HOST_INTERFACES)})
         if theirs:
             reasons.append("it shares the server's own network (%s), where every program of the server reaches its "
                            "local door, which asks no sign-in: the compose file gives it the sidecar's network "
