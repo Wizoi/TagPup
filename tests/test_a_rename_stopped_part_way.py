@@ -50,7 +50,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.files import names as file_names  # noqa: E402
 import page_writes  # noqa: E402
-from tagpup.services import file_changes, tagging, photos as photo_actions  # noqa: E402
+from tagpup.services import file_changes, file_only, tagging, photos as photo_actions  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -203,9 +203,10 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         off_windows.start()
         self.addCleanup(off_windows.stop)
 
-    def killed_at_unlink(self, nth, renames=None):
-        """A Smart Rename of the photo (or file_changes.rename of `renames`, asides worked out) killed the `nth` time a
-        move of a file in the folder has linked its new name and not yet unlinked its old."""
+    def killed_at_unlink(self, nth, renames=None, files_only=False):
+        """A Smart Rename of the photo (or file_changes.rename of `renames`, asides worked out; file_only.rename of them,
+        `files_only`) killed the `nth` time a move of a file in the folder has linked its new name and not yet unlinked
+        its old."""
         real, calls = os.unlink, []
 
         def unlink(path, *args, **kwargs):
@@ -219,6 +220,8 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
             with self.assertRaises(Crash):
                 if renames is None:
                     photo_actions.smart_rename(self.library, [self.a], "Regatta", FORMAT, field_values.opened())
+                elif files_only:
+                    file_only.rename(renames, {})
                 else:
                     file_changes.rename(self.library, "smart rename", renames, file_names.aside_for(renames))
         return self.last_change()
@@ -257,6 +260,27 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         self.assertEqual(ids[self.a], os.stat(self.new).st_ino, "the photo is not under its new name")
         self.assertEqual(ids[self.new], os.stat(os.path.join(self.folder, ASIDE)).st_ino)
         self.assertEqual((self.new, "applied"), (self.path_of_row(), self.status(change)))
+
+    def test_in_a_folder_no_library_holds_killed_in_either_pass_the_next_smart_rename_renames_it_once(self):
+        # No journal there, so nothing settles the kill: the owner's remedy is Smart Rename again (file_only.rename).
+        for nth in (1, 2):
+            for temporary_first in (False, True):
+                with self.subTest(nth=nth, temporary_first=temporary_first):
+                    photo = self.make("P%d%d.jpg" % (nth, temporary_first))
+                    new = os.path.join(self.folder, "Regatta %d%d.jpg" % (nth, temporary_first))
+                    ino = os.stat(photo).st_ino
+                    self.killed_at_unlink(nth, {photo: new}, files_only=True)
+                    left = [os.path.join(self.folder, name) for name in self.names()
+                            if os.stat(os.path.join(self.folder, name)).st_ino == ino]
+                    self.assertEqual(2, len(left), "a kill there leaves one file under two names")
+                    # The folder read again: each of its names planned, the one it keeps first or its temporary one.
+                    left.sort(key=lambda path: os.path.basename(path).startswith("tmp_rename_") != temporary_first)
+                    again = {path: file_names.numbered(new, 2) if os.path.basename(path).startswith("tmp_rename_")
+                             else new for path in left}
+                    file_only.rename(again, {})
+                    self.assertEqual([new], [os.path.join(self.folder, name) for name in self.names()
+                                             if os.stat(os.path.join(self.folder, name)).st_ino == ino])
+                    self.assertEqual(1, os.stat(new).st_nlink, "the photo under a second name still")
 
     def test_two_renames_to_one_name_the_first_wins_and_the_second_is_refused(self):
         for by_link in (False, True):

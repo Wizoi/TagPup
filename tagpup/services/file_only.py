@@ -22,7 +22,9 @@ settling of a write a crash cut short. The page's own one-step Undo writes the e
 values again, and so works; a process killed between two files leaves those files
 written and the rest not, which a second run of the same edit finishes; a Smart Rename
 killed between its two passes leaves files under a `tmp_rename_` name beside the photos
-(the name each held is kept in its PreservedFileName).
+(the name each held is kept in its PreservedFileName), and off Windows one killed inside a
+move (names.move: its link made, its unlink not) leaves a photo under that name and another,
+one file, which the next Smart Rename of the folder takes away first (rename).
 
 The caller decides which photos these are (tagpup.services.libraries.split), per photo,
 at the time of the write, from the library's own answer.
@@ -32,7 +34,7 @@ import os
 
 from tagpup.core import fields as core_fields, paths
 from tagpup.core.result import Result
-from tagpup.files import field_values, lock_owners, recycle_bin
+from tagpup.files import field_values, lock_owners, names, recycle_bin
 from tagpup.services import batches, clip_makings, file_changes
 
 logger = logging.getLogger(__name__)
@@ -243,11 +245,30 @@ def rename(renames, aside):
     """Rename photos -- `renames`, old -> new, and first the files in the way, `aside`
     (tagpup.files.names.aside_for) -- all together or not at all (tagpup.files.names.rename_all,
     which puts every one back under its old name when one fails). No journal, no row, so no way back
-    from History: if the process dies between its two passes, run Smart Rename on the folder again (it
-    regenerates the same names); a file left named tmp_rename_* is a photo waiting for its new name.
-    Raises names.RenameFailed. Returns file_changes.Renamed: nothing moved in any index."""
-    done, moved_aside = file_changes.rename_all(renames, aside=aside)
+    from History and no settle: if the process dies between its two passes, run Smart Rename on the folder
+    again (it regenerates the same names); a file left named tmp_rename_* is a photo waiting for its new
+    name, and one that is a second name of a photo (off Windows, a kill inside a move) is taken away first
+    (_one_name_each). Raises names.RenameFailed. Returns file_changes.Renamed: nothing moved in any index."""
+    done, moved_aside = file_changes.rename_all(_one_name_each(renames), aside=aside)
     return file_changes.Renamed(done, moved_aside, 0, [], None)
+
+
+def _one_name_each(renames):
+    """`renames` less each temporary name (names.temporary_name) a kill off Windows left as a second name of one of
+    their photos, taken away (names.finish_move): looked for beside each photo, and each one listed asked of the others,
+    so the photo is renamed once and its temporary name is free for the run. As they are on Windows, where a move is one
+    rename and leaves no second name."""
+    if not names.BY_LINK:
+        return renames
+    listed = [old for old in renames if names.is_temporary(old)]
+    gone = set()
+    for old in renames:
+        if names.is_temporary(old):
+            continue
+        for temporary in [names.temporary_name(old)] + listed:
+            if paths.key(temporary) not in gone and names.finish_move(temporary, old):
+                gone.add(paths.key(temporary))
+    return {old: new for old, new in renames.items() if paths.key(old) not in gone}
 
 
 def delete(photo_path, for_good=False, fresh=True):

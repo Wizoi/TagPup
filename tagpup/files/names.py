@@ -156,11 +156,20 @@ def finish_move(source, target):
     return True
 
 
+#: How a temporary_name begins.
+TEMPORARY = "tmp_rename_"
+
+
 def temporary_name(path):
     """Where a photo waits between rename_all's two passes: beside `path`, named for it alone, so a settle after a kill
     finds the second name it may have left (finish_move) and two runs renaming one photo cannot both take it."""
     digest = hashlib.sha1(paths.key(path).encode("utf-8")).hexdigest()[:16]
-    return os.path.join(os.path.dirname(path), "tmp_rename_%s%s" % (digest, os.path.splitext(path)[1]))
+    return os.path.join(os.path.dirname(path), "%s%s%s" % (TEMPORARY, digest, os.path.splitext(path)[1]))
+
+
+def is_temporary(path):
+    """Is `path` named as a temporary_name is."""
+    return os.path.basename(path).startswith(TEMPORARY)
 
 
 class RenameFailed(Exception):
