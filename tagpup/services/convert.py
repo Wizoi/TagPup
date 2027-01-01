@@ -532,7 +532,7 @@ def _onward(library, fields, row, forward, result, problem=None):
         elif file_changes.fingerprint(source) != row.before:
             return _given_up(library, row, temp, result, CHANGED)
         try:
-            os.rename(temp, target)
+            names.move(temp, target)
         except FileExistsError:
             return _given_up(library, row, temp, result, NAME_TAKEN)
         except OSError as e:

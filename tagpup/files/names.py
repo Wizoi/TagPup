@@ -1,8 +1,9 @@
 """Renaming photo files: what Smart Rename reads from each photo, and renaming a set of
-them all together or not at all."""
+them all together or not at all; and the one move of a file to a name no file may hold (move)."""
+import errno
+import hashlib
 import logging
 import os
-import time
 
 from tagpup.core import fields as core_fields, paths
 from tagpup.files import lock_owners
@@ -61,6 +62,76 @@ def read_for_renaming(fields, photo_paths):
     return captions
 
 
+#: Off Windows a move is a link then an unlink: POSIX's rename puts the file over one already at the name, where
+#: Windows' refuses it (FileExistsError), and every move here is to a name that must not be taken.
+BY_LINK = os.name != "nt"
+#: How TagPup moves a file off Windows, said before why a volume would not let it.
+HOW = "TagPup moves a file by giving it its new name and then taking away its old one, so that it never lands on another"
+#: Why a link was refused, by its errno: each says the fix. Never a rename or a copy instead (a rename lands on a file
+#: at the name, a copy is a second file and the 2 GB clip rule's read of it).
+REFUSED = {
+    errno.EXDEV: "the file and its new name are on two filesystems; keep the folder on one filesystem",
+    errno.EPERM: "this filesystem will not give a file a second name (a FAT, SMB or FUSE volume will not, nor will a "
+                 "file TagPup's user does not own while the kernel's protected_hardlinks is on); keep the photos on a "
+                 "Linux filesystem (ext4, XFS, Btrfs, ZFS) owned by TagPup's user",
+}
+
+
+class MoveRefused(OSError):
+    """A move the volume would not make as move makes it (REFUSED): its sentence, the file where it was."""
+
+    def __str__(self):
+        return self.strerror
+
+
+def move(source, target):
+    """Move the file at `source` to `target`, a name no file may hold: every move of a file to a new name (a rename, a
+    move aside, a part claimed, a clip's copy put in place) is this one. Raises FileExistsError when a file holds
+    `target` -- of two moves to one name the first wins and the second is refused, its file where it was --
+    MoveRefused when the volume will not link (REFUSED), and the OSError of any other failure; the file is then where
+    it was. On Windows a rename, which refuses a name taken; elsewhere a link to `target`, the symlink itself for a
+    symlink, then an unlink of `source`, never a rename and never a copy. A process killed between the two leaves one
+    file under both names, which the next start's settle finishes (finish_move)."""
+    if not BY_LINK:
+        os.rename(source, target)
+        return
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except OSError as error:
+        said = REFUSED.get(error.errno)
+        if said is None:
+            raise
+        raise MoveRefused(error.errno, "%s, and %s." % (HOW, said), source) from error
+    try:
+        os.unlink(source)
+    except OSError:
+        try:
+            os.unlink(target)    # the move undone: the file keeps the one name it had
+        except OSError as undo:
+            logger.error("A move left one file under two names: %s", undo.strerror or type(undo).__name__)
+        raise
+
+
+def finish_move(source, target):
+    """Finish a move killed between its link and its unlink: when `source` and `target` are one file under two names,
+    unlink `source` and say True; False when they are not (either is gone, or they are two files)."""
+    try:
+        at_source, at_target = os.lstat(source), os.lstat(target)
+    except FileNotFoundError:
+        return False
+    if (at_source.st_dev, at_source.st_ino) != (at_target.st_dev, at_target.st_ino) or at_source.st_nlink < 2:
+        return False
+    os.unlink(source)
+    return True
+
+
+def temporary_name(path):
+    """Where a photo waits between rename_all's two passes: beside `path`, named for it alone, so a settle after a kill
+    finds the second name it may have left (finish_move) and two runs renaming one photo cannot both take it."""
+    digest = hashlib.sha1(paths.key(path).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(os.path.dirname(path), "tmp_rename_%s%s" % (digest, os.path.splitext(path)[1]))
+
+
 class RenameFailed(Exception):
     """A set of renames that failed part way. Every photo that could be was put back under
     its old name; `stranded` are the paths that could not be."""
@@ -117,12 +188,8 @@ def rename_all(renames, aside=None):
     """
     moved_aside = {}
     for target_path, safe_path in (aside_for(renames) if aside is None else aside).items():
-        os.rename(target_path, safe_path)
+        move(target_path, safe_path)
         moved_aside[target_path] = safe_path
-
-    def temporary_name(path):
-        return os.path.join(os.path.dirname(path), "tmp_rename_%s_%s%s" % (
-            hash(path), time.time(), os.path.splitext(path)[1]))
 
     temp_of = {}   # old path -> where it waits
     done = {}      # old path -> new path, once it is there
@@ -130,12 +197,12 @@ def rename_all(renames, aside=None):
         for old_path, target_path in renames.items():
             if old_path != target_path:
                 temp_path = temporary_name(old_path)
-                os.rename(old_path, temp_path)
+                move(old_path, temp_path)
                 temp_of[old_path] = temp_path
             else:
                 done[old_path] = target_path
         for old_path, temp_path in list(temp_of.items()):
-            os.rename(temp_path, renames[old_path])
+            move(temp_path, renames[old_path])
             del temp_of[old_path]
             done[old_path] = renames[old_path]
     except OSError as rename_err:
@@ -145,21 +212,21 @@ def rename_all(renames, aside=None):
                 continue
             try:
                 temp_path = temporary_name(old_path)
-                os.rename(new_path, temp_path)
+                move(new_path, temp_path)
                 temp_of[old_path] = temp_path
             except OSError as back_err:
                 stranded.append(new_path)
                 logger.error("Smart Rename could not undo %s: %s", new_path, back_err)
         for old_path, temp_path in temp_of.items():
             try:
-                os.rename(temp_path, old_path)
+                move(temp_path, old_path)
             except OSError as back_err:
                 stranded.append(temp_path)
                 logger.error("Smart Rename could not put %s back as %s: %s",
                              temp_path, old_path, back_err)
         for original, aside in moved_aside.items():
             try:
-                os.rename(aside, original)
+                move(aside, original)
             except OSError as back_err:
                 stranded.append(aside)
                 logger.error("Smart Rename could not put %s back as %s: %s",
