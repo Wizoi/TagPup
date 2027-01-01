@@ -246,8 +246,8 @@ def stay_stopped(container=IN_A_CONTAINER, sleep=time.sleep, say=_said):
     does not restart the host's exit."""
     if not container:
         return
-    say("TagPup stays stopped until its container is stopped or restarted, once what stopped it is put right.")
-    try:
+    try:   # a stop heard while it is said is the stop too
+        say("TagPup stays stopped until its container is stopped or restarted, once what stopped it is put right.")
         while True:
             sleep(IDLE_LOOK)
     except KeyboardInterrupt:

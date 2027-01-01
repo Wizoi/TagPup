@@ -41,6 +41,16 @@ start) or has a file changed (no install mends it: the stand-in installer refuse
 A drop no newer than the version rolled back from, or older than the one current.txt names, is left, said; with
 current.txt naming nothing, one older than a version in `versions` is never put back. A power cut mid-switch, then a
 drop: the version that last came up is kept to roll back to.
+
+I90: the owner's NAS restarts TagPup's container while an index runs. The host of a container gives its server an
+allow-list alone: the container's language and time zone, PATH the tools folder's program folders and /usr/bin:/bin,
+HOME and the model caches in the installed folder, the variable that says it is in a container; never a loader's
+(LD_*) nor Python's (PYTHON*) variable. With the doors it is given, a request at the local door by the sidecar's name
+is refused (security.refusal, the Host). A machine.json giving TAGPUP_ALLOWED_HOSTS stops it before anything starts,
+said and kept, and it stays up idle until the container is stopped, when it ends 0. A version bringing another host:
+the server is drained and stopped before the host ends, its host taken to start it. The Linux side of it (the lock
+names, SIGINT, the volumes' modes and filesystems, the server's own network) is
+tests/test_on_linux_the_host_in_a_container.py's.
 """
 import ast
 import builtins
@@ -77,6 +87,8 @@ import not_elevated  # noqa: E402
 V1, V2, V3 = "20261227-101100-aaaaaaaaaaaa", "20261227-101200-bbbbbbbbbbbb", "20261227-101300-dddddddddddd"
 #: The cpu lock every version of the stand-in holds, whose environment an install builds (its ready mark).
 LOCK = b"flask==3.0.0 --hash=sha256:22\n"
+#: The name the sidecar reaches TagPup by (TAGPUP_REMOTE_HOSTS): fictional.
+SIDECAR = "tagpup.example-tailnet.ts.net"
 #: In the home: one line a version's --check, naming it.
 CHECKED = "checked.txt"
 BOOTSTRAP = "20261227-101000-cccccccccccc"
@@ -278,9 +290,10 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(self.installed, hosts.HOST, hosts.STATE), "w", encoding="utf-8") as handle:
             json.dump({"previous": previous, "running": None}, handle)
 
-    def host(self, until, clock=time.monotonic, environ=None, stop=None, repo=REPO, channel="prerelease"):
+    def host(self, until, clock=time.monotonic, environ=None, stop=None, repo=REPO, channel="prerelease",
+             container=False):
         """A host whose waits are short and which is left (Enough) once `until()` holds, or stopped as the service stops
-        it (Ctrl+C) once `stop()` does."""
+        it (Ctrl+C) once `stop()` does; `container`, a container's host."""
         deadline = time.monotonic() + 60
 
         def sleep(_seconds):
@@ -292,7 +305,13 @@ class TheHost(unittest.TestCase):
             time.sleep(0.05)
         return hosts.Host(self.installed, self.home.root, self.port, tools=self.tools, environ=environ,
                           python=lambda code: sys.executable, output=subprocess.DEVNULL, sleep=sleep, clock=clock,
-                          say=self.said.append, repo=repo, channel=channel)
+                          say=self.said.append, repo=repo, channel=channel, container=container)
+
+    def doors(self, **doors):
+        """machine.json giving `doors`, and the machine it is."""
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump({"repo": REPO, "channel": "prerelease", "variant": "cpu", "doors": doors}, handle)
+        return deploy.machine(self.home.root)
 
     def arguments(self):
         """The host's arguments as the XML gives them."""
@@ -705,6 +724,69 @@ class TheHost(unittest.TestCase):
                         continue
                     self.assertTrue(each in modules or each.rsplit(".", 1)[0] in modules,
                                     "%s imports %s, which the host's copy does not hold" % (name, each))
+
+    # ---- I90: the host in a container -------------------------------------------------------------------------------
+
+    def test_a_containers_server_is_given_the_allow_list_and_no_loader_or_python_variable(self):
+        machine = self.doors(TAGPUP_REMOTE_HOSTS=SIDECAR, TAGPUP_PUBLIC_HOST=SIDECAR)
+        container = {"LD_PRELOAD": "/data/planted.so", "LD_LIBRARY_PATH": "/data", "PYTHONPATH": "/data",
+                     "PYTHONHOME": "/data", "PYTHONSTARTUP": "/data/planted.py", "HOME": "/root", "LANG": "C.UTF-8",
+                     "TZ": "Europe/Berlin", "PATH": "/data/planted:/usr/local/bin:/usr/bin", "TAGPUP_RECYCLE_BIN": "/"}
+        given = hosts.environment(self.installed, self.home.root, machine, self.tools, container, container=True)
+        self.assertEqual({"LANG", "TZ", "PATH", "HOME", "HF_HOME", "TORCH_HOME", serving.CONTAINER, "TAGPUP_HOME",
+                          "TAGPUP_SERVERS", "TAGPUP_RESOURCES", deploy.UNDER_HOST, "TEMP", "TMP", "GH_CONFIG_DIR",
+                          "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TAGPUP_REMOTE_HOSTS",
+                          "TAGPUP_PUBLIC_HOST"}, set(given))
+        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1"), (given["LANG"], given["TZ"], given[serving.CONTAINER]))
+        path = given["PATH"].split(os.pathsep)
+        self.assertEqual(["/usr/bin", "/bin"], path[-2:], "the system's program folders last, the planted none")
+        self.assertTrue(all(folder.startswith(self.tools) for folder in path[:-2]), path)
+        for name in ("HOME", "HF_HOME", "TORCH_HOME"):   # the image's root is read-only: the installed volume's
+            self.assertTrue(given[name].startswith(self.installed + os.sep), given[name])
+        with mock.patch.dict(os.environ, given, clear=True):
+            self.assertTrue(serving.in_a_container(), "the server knows it is in a container")
+        windows = hosts.environment(self.installed, self.home.root, machine, self.tools, {"SYSTEMROOT": "/windows"},
+                                    container=False)
+        self.assertNotIn(serving.CONTAINER, windows, "set by the host of a container alone")
+
+    def test_at_a_containers_local_door_the_sidecars_name_is_refused(self):
+        """The line that refuses it is security.refusal's, the Host; the sidecar's serve file is L9's test."""
+        from tagpup.web import security
+        machine = self.doors(TAGPUP_REMOTE_HOSTS=SIDECAR)
+        given = hosts.environment(self.installed, self.home.root, machine, self.tools, {}, container=True)
+        local = (security.hosts_of(security.LOCAL_DOOR), security.barred_at(security.LOCAL_DOOR))
+        with mock.patch.dict(os.environ, given, clear=True):
+            for host in (SIDECAR, SIDECAR + ":443", SIDECAR + ":%d" % self.port):
+                self.assertEqual("Forbidden: Invalid Host Header", security.refusal(host, None, *local), host)
+            self.assertIsNone(security.refusal("127.0.0.1:%d" % self.port, None, *local), "its own loopback's")
+            self.assertIsNone(security.refusal(SIDECAR, None, security.hosts_of(security.REMOTE_DOOR),
+                                               security.barred_at(security.REMOTE_DOOR)), "the remote door's name")
+
+    def test_a_containers_machine_json_giving_allowed_hosts_stops_it_idle_until_the_container_stops(self):
+        self.version(V1)
+        serving.write_current(self.installed, V1)
+        self.doors(TAGPUP_ALLOWED_HOSTS=SIDECAR)
+        idle = []
+        host = self.host(until=lambda: False, stop=lambda: idle.append(1) or len(idle) > 2, container=True)
+        self.assertEqual(0, host.run(), "the container's stop, heard in the idle, ends it 0")
+        self.assertEqual(3, len(idle), "it stayed up, idle, until stopped")
+        self.assertFalse(serving.answering(self.port), "nothing was started")
+        self.assertIn("TAGPUP_ALLOWED_HOSTS", self.state()["stopped"])
+        self.assertTrue(any(line.startswith("Stopped: ") and "nothing was started" in line for line in self.said),
+                        self.said)
+        self.assertIn("TagPup stays stopped until its container is stopped or restarted, once what stopped it is put "
+                      "right.", self.said)
+
+    def test_in_a_container_a_version_bringing_another_host_is_drained_and_stopped_before_the_host_ends(self):
+        """The container ends with its host: the server, mid-index, is asked to finish first, and the host taken, the
+        one the container's start.py runs next, starts it again."""
+        self.version(V2, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py"))
+        serving.write_current(self.installed, V2)
+        self.assertEqual(serving.HOST_CHANGED, self.host(until=lambda: False, container=True).run())
+        wait_until(lambda: not serving.answering(self.port), what="the server stopped before the host ended")
+        self.assertIn("Stopping: asking TagPup %s to finish what it is doing." % V2, self.said)
+        self.assertIsNone(self.state()["running"])
+        self.assertEqual(V2, hosts.host_in(os.path.join(self.installed, hosts.HOST))[0], "its host taken")
 
     # ---- I85: the installer's drop -----------------------------------------------------------------------------------
 
