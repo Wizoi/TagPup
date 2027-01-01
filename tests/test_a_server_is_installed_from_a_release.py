@@ -57,7 +57,7 @@ LOCK_B = "flask==3.0.1 --hash=sha256:11\n"
 #: installs as; the service's own virtual account; and on a domain controller, the gMSA the owner made by the guide.
 OWNER = not_elevated.FACTS
 SERVICE = (host.service_sid("TagPup"), False)
-DOMAIN = "S-1-5-21-4444444444-5555555555-6666666666-"
+DOMAIN = "S-1-5-21-1444444444-1555555555-1666666666-"
 GMSA = account.WindowsFacts(DOMAIN + "1105", False, ((DOMAIN + "515", "Domain Computers"), ("S-1-5-6", "SERVICE")),
                             ("SeChangeNotifyPrivilege",), True)
 #: The four releases: (the second of the commit's minute, its cu121 lock). Their versions sort in this order.

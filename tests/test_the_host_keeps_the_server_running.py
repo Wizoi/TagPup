@@ -116,7 +116,7 @@ SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
 OWNER = not_elevated.OWNER
 #: A domain's SID and its forest root's (Schema and Enterprise Admins are the root's), and the facts of a gMSA's token
 #: on a domain controller as the service manager gives it: in Domain Computers, as a service, holding its one privilege.
-DOMAIN, FOREST = "S-1-5-21-4444444444-5555555555-6666666666-", "S-1-5-21-7777777777-8888888888-9999999999-"
+DOMAIN, FOREST = "S-1-5-21-1444444444-1555555555-1666666666-", "S-1-5-21-1777777777-1888888888-1999999999-"
 GMSA = account.WindowsFacts(DOMAIN + "1105", False, (
     (DOMAIN + "515", "Domain Computers"), ("S-1-5-6", "SERVICE"), ("S-1-5-11", "Authenticated Users"),
     ("S-1-5-5-0-412345", None)), ("SeChangeNotifyPrivilege",), True)

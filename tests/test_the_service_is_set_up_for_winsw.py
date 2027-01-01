@@ -145,7 +145,7 @@ class TheService(unittest.TestCase):
     def test_on_a_domain_controller_the_xml_names_the_gmsa_the_installer_read(self):
         """I84 on a domain controller (owner, Q2: "A"): Install-TagPup.ps1 -ServiceAccount hands the gMSA's name and SID
         over; the XML's host runs as that SID alone, and what names it otherwise writes nothing."""
-        name, sid = "EXAMPLE\\tagpup-svc$", "S-1-5-21-4444444444-5555555555-6666666666-1105"
+        name, sid = "EXAMPLE\\tagpup-svc$", "S-1-5-21-1444444444-1555555555-1666666666-1105"
         given = functools.partial(install_app.install_service, sha256=FAKE_SHA256, get=never_download, name=VERSION)
 
         def main(*more):
