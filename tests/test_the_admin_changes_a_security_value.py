@@ -6,7 +6,8 @@ address the admin is asked to confirm first, then the change is taken; the publi
 this PC and another address are refused, and every value's max + 1 and min - 1. A hand-edited file is ignored entry by
 entry, a file turned unreadable keeps the values last read and tells the phone once, a lowered length ends an open
 session at its next request and shortens an outstanding invite, one nobody uses again is no longer listed or counted
-as signed in, what a lowered length ended stays ended when it is raised again, a phone link keeps its end, a change while another request holds the file
+as signed in, what a lowered length ended stays ended when it is raised again, an invite a hand edit shortened is not
+taken by a passkey ceremony begun before, a phone link keeps its end, a change while another request holds the file
 open waits it out, and a change after the alerts' budget is spent still tells the phone. Each test in a home of its
 own, through Flask's test client. Fictional names only.
 """
@@ -25,7 +26,7 @@ from tagpup.core import durations  # noqa: E402
 from tagpup.services import accounts, alerts, https_json, security_settings  # noqa: E402
 from tagpup.store import accounts as accounts_store  # noqa: E402
 from tagpup.web import auth  # noqa: E402
-from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
+from test_signing_in_with_a_passkey import Phone, admin_by_passkey  # noqa: E402
 from test_the_admin_reads_every_security_value import HOST, PASSWORD, REMOTE, SECURITY, SIGNED  # noqa: E402
 from test_the_admin_reads_every_security_value import AHomeWithThreeDoors, values_of  # noqa: E402
 from test_the_owners_phone_is_told_in_one_plain_sentence import SERVER, TOPIC, Clock, Ntfy  # noqa: E402
@@ -247,6 +248,22 @@ class ALoweredLengthReachesWhatIsOpen(AHome):
             self.assertEqual(200, self.here("invite_lifetime", 7).status_code, "Back to default")
             self.assertFalse(accounts.accept_invite(self.accounts, invite, PASSWORD, "test").ok,
                              "made two days ago, ended by the one day, not brought back by the seven")
+
+    def test_an_invite_a_hand_edit_shortened_is_not_taken_by_a_passkey_ceremony_begun_before(self):
+        with at(0):
+            made = accounts.add_person(self.accounts, "corin", "Corin Ashby", grants={"library.db": accounts.VIEWER})
+            invite = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
+        welcome = self.private.test_client()
+        with at(3 * DAY - 60):
+            began = welcome.post("/api/welcome/passkey/options", base_url=REMOTE, headers=SIGNED,
+                                 json={"token": invite}).get_json()
+        self.write_file({"invite_lifetime": 3 * DAY, "version": security_settings.VERSION})
+        with at(3 * DAY + 60):
+            said = welcome.post("/api/welcome/passkey", base_url=REMOTE, headers=SIGNED, json={
+                "token": invite, "ceremony": began["ceremony"], "credential": Phone(REMOTE).create(began["options"]),
+                "name": "iPhone"})
+        self.assertEqual(accounts.INVITE_GONE, said.get_json().get("error"),
+                         "past today's three days at the write that spends it, though its ceremony began inside them")
 
     def phone_link_end(self):
         return accounts_store.read(self.accounts, lambda cur: cur.execute(

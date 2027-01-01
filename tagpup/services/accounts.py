@@ -2049,7 +2049,8 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     hashed = hash_password(password)
 
     def accept(conn):
-        if not store.use_invite(conn, token_hash, _text(now), store.INVITE):
+        if _invited(conn, token_hash, now, store.INVITE) is None or not store.use_invite(
+                conn, token_hash, _text(now), store.INVITE):
             return None
         person = _person(conn, store.person(conn, person_id=found["id"]))
         if person is None:
@@ -2361,7 +2362,8 @@ def _invited(cur, token_hash, now, purpose):
     """The person row of a link of `purpose` (store.INVITE, store.PHONE_LINK) unused and unexpired at `now`, or None:
     an invite's ways never take a phone link, nor a phone link's an invite. An invite has expired at the lesser of its
     stored end and its making + today's invite lifetime (security_settings), so one the admin shortened is; a phone link
-    keeps the end it was made with."""
+    keeps the end it was made with. Asked again in the write that spends an invite, so one shortened meanwhile (a
+    hand edit, a passkey ceremony begun before) is not taken."""
     row = store.invite(cur, token_hash, purpose)
     if row is None or row[2] or now >= _instant(row[1]):
         return None
@@ -2399,7 +2401,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
     def accept(conn):
         if store.passkey(conn, made.credential_id):
             return FAILED
-        person = _person(conn, store.person(conn, person_id=used[0]))
+        person = _person(conn, _invited(conn, token_hash, now, store.INVITE))
         if person is None or not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)
