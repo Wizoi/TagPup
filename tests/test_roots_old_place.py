@@ -24,7 +24,7 @@ import roots_library as rl  # noqa: E402
 
 from tagpup import config  # noqa: E402
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import field_values  # noqa: E402
+from tagpup.files import field_values, recycle_bin  # noqa: E402
 from tests import oracle  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import indexing, photos, tagging  # noqa: E402
@@ -122,17 +122,10 @@ class AfterAMove(unittest.TestCase):
         self.assertTrue(all(os.path.exists(p) for p in self.moved[2:]), "a photo of another folder was renamed")
 
     def test_a_delete_with_the_old_spelling_deletes_the_first_place_file_and_its_row(self):
-        removed = []
-
-        def recycle(path):
-            removed.append(path)
-            os.remove(path)
-            return True
-
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=recycle):
+        with mock.patch.object(recycle_bin, "delete_file", wraps=recycle_bin.delete_file) as kept:   # watched
             result = photos.delete(self.library, self.held[0], field_values.opened())
         self.assertEqual(1, result.changed, result.message())
-        self.assertEqual([self.moved[0]], removed)
+        self.assertEqual([self.moved[0]], [call.args[0] for call in kept.call_args_list])
         self.assertFalse(os.path.exists(self.moved[0]))
         self.old_untouched()
         self.assertTrue(os.path.exists(self.held[0]))
