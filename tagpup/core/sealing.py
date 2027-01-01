@@ -154,7 +154,7 @@ def _key():
 
 def _mounted_alone(found):
     """Is the key a mount of its own (a compose secret), on another device than the folder it is in? OSError."""
-    return os.stat(os.path.dirname(KEY_FILE)).st_dev != found.st_dev
+    return os.stat(os.path.dirname(KEY_FILE)).st_dev != found.st_dev   # unbounded: the key file's folder, not a photo
 
 
 # --- DPAPI, Windows' arm until L8w ---
