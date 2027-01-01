@@ -58,7 +58,7 @@ from typing import Dict, NamedTuple, Optional
 
 from tagpup.core import dates, durations
 from tagpup.core import library as core_library
-from tagpup.core import paths
+from tagpup.core import paths, serving
 from tagpup.core.result import CONFIRM, Result, Unavailable
 from tagpup.services import alerts, passkeys, security_settings
 from tagpup.store import accounts as store
@@ -704,7 +704,12 @@ def _asks_held(conn, now, address):
             or sum(1 for _at, _who, _kind, there, *_ in asked if address_key(there) == key) >= ASKS_OF_AN_ADDRESS)
 
 
-def _add(path, login, display_name, email, is_admin, grants, password, make, by, address, subject=None):
+#: The first admin's refusal once anyone has an account.
+FIRST_ADMIN_MADE = "There is an account already: the first admin is made once."
+
+
+def _add(path, login, display_name, email, is_admin, grants, password, make, by, address, subject=None,
+         setup_code=None):
     """A person written. With `subject` (`<provider> <sub>`), one who asks to join by that account: their login `login`
     made unique, refused with a `_Shut` code in details["said"] when the email is someone's already (`waiting` while
     they ask, `turned-away` once disabled) and `full` while the requests are held (_asks_held); details["waiting"]
@@ -726,7 +731,11 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
 
     def add(conn):
         if make and store.count_people(conn):
-            return "There is an account already: the first admin is made once."
+            return FIRST_ADMIN_MADE
+        # The setup code spent in the write that found nobody: nothing after it refuses, so it is spent only by the
+        # claim that makes the admin, or one whose commit then fails (the next start mints another).
+        if setup_code is not None and not _SETUP.burn(setup_code):
+            return SETUP_CODE_REFUSED
         _expire(conn, now)
         made = login
         if subject is not None:
@@ -756,14 +765,130 @@ def _add(path, login, display_name, email, is_admin, grants, password, make, by,
         result.refuse(answer)
     else:
         result.changed = 1
-        result.details.update(person_id=answer, **told)
+        result.details.update(person_id=answer, made_at=_text(now), **told)
     return result
 
 
-def make_first_admin(path, login, display_name, password, email=None):
+def make_first_admin(path, login, display_name, password, email=None, code=None, address=None):
     """The first account, an admin with a password, making the accounts file when it is not there. Refused once anyone
-    has an account. Details: person_id."""
-    return _add(path, login, display_name, email, True, None, password, True, None, None)
+    has an account. Details: person_id, made_at. With `code` (the private address's claim in a container), only by the
+    setup code this server printed: compared, and a wrong one counted, before the password is hashed or judged; burned
+    in the write that finds nobody has an account, so two claims at once make one admin. `address` is the claim's, kept
+    in the "added" event."""
+    if code is not None and not _SETUP.holds(code):
+        result = Result(attempted=1)
+        result.refuse(SETUP_CODE_REFUSED)
+        return result
+    return _add(path, login, display_name, email, True, None, password, True, None, address, setup_code=code)
+
+
+# ---- The first admin by a setup code (docs/plans/linux-install.md, "The setup code", Q11) --------------------------
+
+#: A setup code's length in bits; how long it works from the server's start; the wrong codes that end it until the
+#: server starts again (counted from everyone: behind the sidecar an address may be missing or shared).
+SETUP_CODE_BITS = 128
+SETUP_CODE_LIFETIME = datetime.timedelta(hours=1)
+SETUP_CODE_ATTEMPTS = 10
+#: Every failure of a claim by code, at the remote door: wrong, past its time, ended by wrong codes, or never printed
+#: alike, so a stranger learns nothing of the house; what to do, no length and no count (contract row 115).
+SETUP_CODE_REFUSED = "That setup code does not work. Restart TagPup for a new one: it prints it in its log."
+#: Why a server printed none, in its log: nothing of a code in it.
+NO_CODE_ACCOUNTS = "No setup code: this home has an accounts file, so the admin signs in as before."
+NO_CODE_LIBRARY = ("No setup code: this home holds a library, so the first admin is made at this PC's own door "
+                   "(docker exec).")
+NO_CODE_DOOR = ("No setup code: TAGPUP_REMOTE_HOSTS names no private address to claim it at, so the first admin is "
+                "made at this PC's own door (docker exec).")
+NO_CODE_UNREAD = "No setup code: the home's data folder could not be read (%s)."
+
+
+def _digest(code):
+    return hashlib.sha256(code.strip().encode("utf-8")).digest()
+
+
+class _SetupCode:
+    """The one setup code of this process, in its memory only: its SHA-256, when it ends, and the wrong codes counted
+    (a count of its own, in none of the sign-in limits). Never written to the home; a restart mints another."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._held, self._ends, self._wrong = None, None, 0
+
+    def mint(self):
+        code = secrets.token_urlsafe(SETUP_CODE_BITS // 8)
+        with self._lock:
+            self._held, self._ends, self._wrong = _digest(code), _tick() + SETUP_CODE_LIFETIME.total_seconds(), 0
+        return code
+
+    def forget(self):
+        with self._lock:
+            self._held, self._ends, self._wrong = None, None, 0
+
+    def _matches(self, code):
+        """Is `code` the live code? Compared in constant time against a code's digest whether or not one is live."""
+        given = _digest(code if isinstance(code, str) else "")
+        live = self._held is not None and _tick() < self._ends
+        return hmac.compare_digest(given, self._held if live else _digest("-")) and live
+
+    def holds(self, code):
+        """Is `code` the live code? A wrong one while one is live is counted, and the SETUP_CODE_ATTEMPTS-th ends it."""
+        with self._lock:
+            if self._matches(code):
+                return True
+            if self._held is not None and _tick() < self._ends:
+                self._wrong += 1
+                logger.warning("A wrong setup code was sent (%d of %d).", self._wrong, SETUP_CODE_ATTEMPTS)
+                if self._wrong >= SETUP_CODE_ATTEMPTS:
+                    self._held = None
+                    logger.warning("The setup code ended after %d wrong codes: restart TagPup for a new one.",
+                                   SETUP_CODE_ATTEMPTS)
+            return False
+
+    def burn(self, code):
+        """Spend `code` if it is still the live code: True once, for the claim that spends it."""
+        with self._lock:
+            if not self._matches(code):
+                return False
+            self._held = None
+            return True
+
+
+_SETUP = _SetupCode()
+
+
+def mint_setup_code(data_folder, door_address):
+    """As a server starts: a new setup code for the first admin, (the code, None), or (None, why not: a sentence, or
+    None outside a container). Minted only in a container (serving.in_a_container), with a private address to claim it
+    at (`door_address`), in a home with no accounts file and no library; it replaces the one before, works
+    SETUP_CODE_LIFETIME, once. Only its digest is kept, in this process's memory."""
+    if not serving.in_a_container():
+        return None, None
+    if door_address is None:
+        return None, NO_CODE_DOOR
+    if is_there(file_in(data_folder)):
+        return None, NO_CODE_ACCOUNTS
+    try:
+        names = os.listdir(data_folder)   # unbounded: the home's data folder, not a photo's
+    except FileNotFoundError:
+        names = []   # a new home: nothing made in it yet
+    except OSError as error:
+        return None, NO_CODE_UNREAD % error
+    # A library is a .db file of the data folder, as the release judges a home's (tagpup.deploy.release.libraries_judged).
+    if any(name + ".db" in names for name in core_library.picker_names(names, False)):
+        return None, NO_CODE_LIBRARY
+    return _SETUP.mint(), None
+
+
+def setup_code_said(code, door_address):
+    """The one line a server prints its setup code in: where to paste it, how long it works and how many wrong codes
+    end it, each from its constant."""
+    return ("TagPup: the setup code for the first admin is %s . Open %s/signin#setup and paste it within %s, with the "
+            "admin's login and password. It works once; %d wrong codes end it, and a restart prints a new one."
+            % (code, door_address, durations.said(SETUP_CODE_LIFETIME), SETUP_CODE_ATTEMPTS))
+
+
+def forget_setup_code():
+    """The setup code forgotten, as a restart does (tests)."""
+    _SETUP.forget()
 
 
 def add_person(path, login, display_name, email=None, grants=None, is_admin=False, by=None, address=None):

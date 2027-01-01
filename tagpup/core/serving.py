@@ -30,6 +30,18 @@ START_NEW = 5
 #: The host's own: the version it is to start carries another host, copied into its place; the service starts it again.
 HOST_CHANGED = 6
 
+#: Set, to anything, in a container alone (the host sets it there, tagpup.deploy.host): a server started with it in a
+#: home with no accounts file and no library prints a one-time setup code, and the private address takes the first
+#: admin by it (tagpup.services.accounts.mint_setup_code; docs/plans/linux-install.md, "The setup code"). Windows never
+#: sets it: the service's stdout is a log file there, and the first admin is made at this PC's door.
+CONTAINER = "TAGPUP_CONTAINER"
+
+
+def in_a_container():
+    """Was this server started in a container (CONTAINER)?"""
+    return bool(os.environ.get(CONTAINER))
+
+
 #: How this PC's own servers are asked: never through a proxy (the module's doc).
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
