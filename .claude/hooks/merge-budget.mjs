@@ -24,7 +24,9 @@
  *     (`tests/**\/test_*.py`, `tests/frontend/*.test.mjs`) than it deletes, a rename counting as neither (`-M`), with no
  *     `Tests added: <reason>` line and no `Lifted: <file>` line naming a test file it had before and changed (#6307;
  *     DECISIONS 2026-12-30, the retro: 652 -> 745 test files in the window).
- * A deletion is never over budget: only added lines count.
+ * A deletion is never over budget: only added lines count. A file `.gitattributes` marks `linguist-generated` (made
+ * whole by a tool: the locks) counts none, the mark read from HEAD's `.gitattributes`, never the branch's (owner,
+ * 2027-01-01, DECISIONS "A FILE A TOOL MAKES IS NOT COUNTED IN THE MERGE BUDGET").
  *
  * Git runs the hook on every commit that makes a merge, however the merge was typed (piped, #4205; finished by a later
  * `git commit` after its conflicts, #4202; `--no-commit` then `git commit`; in the main checkout or a worktree): the
@@ -189,12 +191,18 @@ export function testFiles(ref, cwd) {
   return found;
 }
 
-/** Lines the branch `ref` adds and removes against its merge base with HEAD (a binary file counts none). */
+/** The pathspec leaving out the files a tool makes (`.gitattributes`' `linguist-generated`), as retro_metrics.py's. */
+export const NOT_GENERATED = ["--", ".", ":(exclude,attr:linguist-generated)"];
+
+/**
+ * Lines the branch `ref` adds and removes against its merge base with HEAD (a binary file counts none, nor a file a
+ * tool makes, by HEAD's `.gitattributes`).
+ */
 export function changedLines(ref, cwd) {
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const base = git("merge-base", "HEAD", ref).trim();
   const count = (field) => (/^\d+$/.test(field ?? "") ? Number(field) : 0);
-  return git("diff", "--numstat", "--no-renames", base, ref).split(/\r?\n/).reduce((sum, line) => {
+  return git("--attr-source=HEAD", "diff", "--numstat", "--no-renames", base, ref, ...NOT_GENERATED).split(/\r?\n/).reduce((sum, line) => {
     const [added, removed] = line.split("\t");
     return { added: sum.added + count(added), removed: sum.removed + count(removed) };
   }, { added: 0, removed: 0 });

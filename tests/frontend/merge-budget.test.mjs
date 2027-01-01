@@ -223,6 +223,18 @@ test("a merge over the budget waits, in progress, for a commit with an Over budg
   assert.equal(plain.stderr, "");
 });
 
+test("a file a tool makes counts nothing, by the trunk's .gitattributes; a branch marking its own is still counted",
+     (t) => {
+  const MARK = { ".gitattributes": "locks/*.txt linguist-generated\n" };
+  const { branch, merge } = repository(t, { "old.txt": "x\n", ...MARK });
+  branch("locks", { "locks/linux.txt": FILLER(3000), "tool.txt": FILLER(70) });
+  assert.equal(merge("locks", "Merge: a generated lock and 70 lines by hand").refused, false);
+  branch("self-marked", { ".gitattributes": "*.txt linguist-generated\n", "code.txt": FILLER(1500) });
+  const marked = merge("self-marked", "Merge: marks its own file generated");
+  assert.equal(marked.refused, true, "the mark is read from HEAD, not from the branch");
+  assert.match(marked.stderr, /adds 1501 lines/);
+});
+
 test("Over budget merges a branch that removes at least what it adds, or a unit its plan marks uncuttable; " +
      "a reason line alone does not", (t) => {
   const { branch, merge, write, git } = repository(t, { "old.txt": FILLER(3000), ...PLAN });

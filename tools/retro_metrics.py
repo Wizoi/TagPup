@@ -729,8 +729,10 @@ def percentile(values, share):
 
 
 def lines_between(repo, base, tip):
-    """(added, removed) text lines of `tip` against `base` (`git diff --numstat`; a binary file counts 0)."""
-    out = git(repo, "diff", "--numstat", "--no-renames", base, tip)
+    """(added, removed) text lines of `tip` against `base` (`git diff --numstat`; a binary file counts 0, and a file
+    a tool makes, marked `linguist-generated` in HEAD's .gitattributes, as the merge budget counts it)."""
+    out = git(repo, "--attr-source=HEAD", "diff", "--numstat", "--no-renames", base, tip,
+              "--", ".", ":(exclude,attr:linguist-generated)")
     pairs = [(int(a), int(r)) for a, r, _p in (line.split("\t", 2) for line in out.splitlines())
              if a.isdigit() and r.isdigit()]
     return sum(a for a, _r in pairs), sum(r for _a, r in pairs)
