@@ -4,6 +4,10 @@ open": 200 px square on a desktop; on the phone's page the sheet is framed over 
 unframed under the tabs: the phone's page does not load the desktop's .modal-overlay), its QR code as wide as the sheet
 and 240 px at the least, so one phone held up is scanned by another. Chromium (Playwright) loads this PC's pages, every
 request answered by the app through Flask's test client: no port, no thread. Each in a home of its own; fictional names.
+
+A collection with no link yet: its sheet offers the lifetimes the server takes (share_links.lifetimes, in the
+collection's reply) with the server's default chosen, said as the server says a length, at both widths (I133;
+docs/plans/security-page.md, SP3b). With TAGPUP_SCREENSHOTS naming a folder, each width's sheet is saved there.
 """
 import os
 import sys
@@ -14,6 +18,9 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS, InABrowser  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
+
+from tagpup.core import durations  # noqa: E402
+from tagpup.services import share_links  # noqa: E402
 
 #: The public door's name the sheet's address is made of.
 PUBLIC_NAME = "tagpup.harbour-lane.example.org"
@@ -55,6 +62,33 @@ class TheAdminSeesTheShareSheetInABrowser(InABrowser):
         self.assertEqual("Scan to open", page.locator(".share-qr figcaption").text_content())
         self.assertEqual(self.address, page.locator(".share-address").input_value())
         return page.locator(".share-qr svg").bounding_box(), page.locator(".share-sheet .modal-container").bounding_box()
+
+    def offered(self, page, name):
+        """The lengths a new link's sheet offers, and the one chosen; the sheet saved as `name`."""
+        lasts = page.locator(".share-sheet select")
+        lasts.wait_for(timeout=SETTLED_MS)
+        page.wait_for_timeout(300)   # the overlay's fade, for the screenshot
+        self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), page.viewport_size["width"],
+                             "nothing off the side of the screen")
+        folder = os.environ.get("TAGPUP_SCREENSHOTS")
+        if folder:
+            page.screenshot(path=os.path.join(folder, name + ".png"))
+        return (lasts.locator("option").all_text_contents(),
+                lasts.evaluate("select => select.options[select.selectedIndex].text"))
+
+    def test_a_new_links_sheet_offers_the_lifetimes_the_server_takes_its_default_chosen_at_each_width(self):
+        self.enterContext(mock.patch.object(share_links, "DEFAULT_DAYS", 7))   # not the 30 a page once typed
+        said = [durations.said(days * durations.DAY) if days else "Never" for days in share_links.EXPIRY_DAYS]
+        page = self.here("/library/#collections", DESKTOP)
+        page.locator("#collections-page .recent-card button", has_text="Share").first.click()
+        page.locator(".members-sheet button", has_text="Public link...").click()
+        self.assertEqual((said, "7 days"), self.offered(page, "share-sheet-lifetimes-desktop"))
+        page = self.here("/library/mobile.html", PHONE, phone=True)
+        page.locator("button", has_text="Collections").first.click()
+        page.locator("button", has_text="Beach").first.click()
+        page.locator("#collections-share").click()
+        page.locator(".members-sheet button", has_text="Public link...").click()
+        self.assertEqual((said, "7 days"), self.offered(page, "share-sheet-lifetimes-phone"))
 
     def test_the_desktop_sheet_shows_the_address_with_a_200_px_qr_code(self):
         _token, made = self.link(title="Beach days")
