@@ -96,12 +96,12 @@ import threading
 import time
 
 from tagpup.core import paths, runs, validation
-from tagpup.core.result import SHARE_AWAY, Result
+from tagpup.core.result import SHARE_AWAY, Result, Unavailable
 from tagpup.files import field_values, images, shares
 from tagpup.services import maintenance, refresh_rows, relink_photos, settings, thumbnails
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import roots as roots_service
-from tagpup.store import db, generations, job_runs, journal, photo_fingerprints, schema
+from tagpup.store import db, generations, job_runs, journal, mounts_seen, photo_fingerprints, schema
 from tagpup.store import faces as store_faces
 from tagpup.store import folders as store_folders
 from tagpup.store import photos as store_photos
@@ -550,6 +550,32 @@ def _sort_new(new, by_key, stops, ignored, ambiguous_files, roots, library_folde
             {spelling: count for spelling, count in review.values()}, ignored_files, held_back, outside)
 
 
+#: What a whole sync says when the home's mounts file cannot be read: it cannot tell a mount seen before from a folder
+#: emptied, so it removes nothing.
+MOUNTS_UNAVAILABLE_SENTENCE = ("%s: a mount under a root that is not mounted now cannot be told from a folder emptied, so "
+                               "no row is removed, and the library is not in step, until it can be read.")
+
+
+def _mounts_not_confirmed(library, tops):
+    """(the mount points under `tops` (the folders a whole sync walked that were there) confirmed, those not, the tops
+    held whole): each mount shares.mounts_under did not confirm, given the mounts the home remembers
+    (tagpup.store.mounts_seen), its sentence logged; every top held when the mounts file cannot be read, said. One read
+    of the mounts file, one of the mount table a top."""
+    try:
+        seen = mounts_seen.seen(mounts_seen.file_in(library.folder))
+    except Unavailable as unavailable:
+        logger.warning(MOUNTS_UNAVAILABLE_SENTENCE, unavailable)
+        return [], [], list(tops)
+    confirmed, not_confirmed = [], []
+    for top in tops:
+        found = shares.mounts_under(top, seen, FOLDER_WAIT)
+        confirmed.extend(found.confirmed)
+        for point, sentence in found.not_confirmed:
+            logger.warning("%s", sentence)
+            not_confirmed.append(point)
+    return confirmed, not_confirmed, []
+
+
 def look(library, folder, fields, roots=(), ignored=()):
     """What differs between the library and its folders (or `folder`): a Plan (maintenance)
     whose `work` holds the edits and the folders of new files. Reads the rows, walks the
@@ -583,7 +609,17 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "folders: sync keeps the library's folders in step. To add it, add a root folder or index it."))
 
         not_looked_at = unanswered + unlisted
+        # A mount under a root not confirmed (tagpup.files.shares.mounts_under) is a folder not looked at: its rows are
+        # unseen, never missing, and the whole sync removes nothing. The mounts file unread, every top is held after the
+        # rows are sorted: they are paired with the new files as ever, and none is removed.
+        mounts_confirmed, held_tops = [], []
+        if folder is None:
+            away = {paths.key(top) for top in roots_gone + unanswered}
+            mounts_confirmed, held, held_tops = _mounts_not_confirmed(
+                library, [top for top in walked if paths.key(top) not in away])
+            not_looked_at += held
         missing, unseen = _unseen(by_key, on_disk, not_looked_at)
+        not_looked_at += held_tops
         changed, never_stamped, empty, read_empty = {}, 0, store_photos.read_empty(conn, folder), {}
         for key, (photo_id, path, mtime, size) in by_key.items():
             stamp = on_disk.get(key)
@@ -707,7 +743,8 @@ def look(library, folder, fields, roots=(), ignored=()):
                               "held_back_folders": sorted(held_back, key=paths.key)},
                 "missing_folders": [{"folder": f, "rows": n, "gone": gone} for f, n, gone in by_folder],
                 "roots_gone": roots_gone, "not_looked_at": sorted(not_looked_at, key=paths.key)},
-        work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing})
+        work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing,
+              "mounts_confirmed": mounts_confirmed})
 
 
 def review(library, roots=(), ignored=(), adding=(), not_looked_at=None, within=None):
@@ -810,9 +847,11 @@ def include(library, folder, roots, add, ignored=()):
 def in_step(counts, result=None):
     """Is the library in step with its folders by what a sync found (`counts`) and, once
     applied, did (`result`)? Nothing new, nothing changed, moved or to remove left unwritten, nothing
-    unreadable, no picture to check, no folder it could not look at. A missing file whose root sync could not confirm
-    there (an unplugged drive), or found by a sync of one folder, does not count: it is reported, and removed by the next
-    whole sync that confirms it. A sync refused found nothing to say so."""
+    unreadable, no picture to check, no folder it could not look at (a mount under a root not confirmed among them:
+    one not mounted, not answering, or remembered and named by no line of the mount table, retried in an hour as a
+    share is, could_not_look). A missing file whose root sync could not confirm there (an unplugged drive), or found by
+    a sync of one folder, does not count: it is reported, and removed by the next whole sync that confirms it. A sync
+    refused found nothing to say so."""
     if not counts:
         return False
     if (counts.get("new") or counts.get("unreadable") or counts.get("to_check") or counts.get("moved_changed")
@@ -826,14 +865,14 @@ def in_step(counts, result=None):
 
 def could_not_look(result):
     """Why a sync whose Result is ok did not do its work: the folders it could not look at (a share that did not answer,
-    a folder that would not list), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
+    a folder that would not list, a mount under a root not confirmed), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
     every one. What ends the daily `sync` job's run failed, so it is tried again in an hour, not a day later
     (tagpup.jobs.recurring, #2103)."""
     folders = ((result.details or {}).get("counts") or {}).get("folders_not_looked_at") or 0
     if not folders:
         return None
     return recorded_runs.Failure(recorded_runs.SHARE, "%d folder%s could not be looked at (a share that did not answer,"
-                                 " or a folder that would not list): the library is not in step."
+                                 " a folder that would not list, or a mount under a root not confirmed): the library is not in step."
                                  % (folders, "" if folders == 1 else "s"))
 
 
@@ -1010,6 +1049,15 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
             result.fail("queueing the new files' folders", "%s: %s" % (type(e).__name__, e))
     result.details["queued"] = queued
     result.details["in_step"] = in_step(counts, result)
+    confirmed = planned.work.get("mounts_confirmed") if planned is not None and planned.work else None
+    if folder is None and confirmed:
+        try:
+            # The home remembers each mount confirmed (its first day kept): one not mounted at a later sync holds back
+            # every row under it (_mounts_not_confirmed).
+            mounts_seen.record(mounts_seen.file_in(library.folder), confirmed, time.strftime("%Y-%m-%d", time.gmtime()))
+        except Unavailable as unavailable:
+            result.details["warnings"].append("The mounts under the roots were not remembered (%s); the next sync "
+                                              "remembers them." % unavailable)
     # The folders to review are kept by a sync that saw every folder: what one did not see it did not settle.
     saw_every_folder = folder is None and planned is not None and not counts["folders_not_looked_at"]
     try:

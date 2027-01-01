@@ -207,11 +207,12 @@ SCENARIOS = {
             "renames to one name the first wins and the second is refused, its photo put back; a volume that will not "
             "link is refused in a sentence, nothing copied; a Smart Rename killed between a move's link and its unlink "
             "is finished by the next start, one name left and no temporary one for the index to take for a photo."),
-    "F25": ("files", "A root across two filesystems on a Linux server, each dataset bound into the container on its "
-            "own: the watcher's catch-up sync runs as the server starts, before a year's dataset is mounted; no row under "
-            "a mount that shows nothing of its own (the folder it is mounted on) or does not answer is removed, the sync "
-            "naming it, while the rest of the root, a mounted dataset and a bind of another folder of the root's disk "
-            "are synced as ever; a root on a network filesystem removes nothing and says why."),
+    "F25": ("files", "A root across two filesystems on a Linux server (a NAS dataset a year): the watcher's catch-up sync "
+            "runs as the server starts, before a year's dataset is mounted; a mount a sync confirmed before is "
+            "remembered, and no row under one named by no line of the mount table now, showing nothing of its own (the "
+            "folder it is mounted on) or not answering is removed: the sync names it, is not in step and is tried again "
+            "in an hour, as a share is; a dry run remembers nothing, and a mounts file that cannot be read removes "
+            "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
@@ -1284,7 +1285,7 @@ _SCENARIO_FILES = {
     "F22": "test_a_deleted_photo_is_kept_for_its_days test_on_linux_the_kept_folder_is_ours",
     "F23": "test_a_kept_folder_is_never_a_row",
     "F24": "test_a_rename_stopped_part_way test_on_linux_a_move_never_lands_on_a_file",
-    "F25": "test_sync test_on_linux_a_mount_not_there",
+    "F25": "test_a_mount_under_a_root_not_confirmed test_on_linux_a_mount_not_there",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
@@ -1750,6 +1751,7 @@ _SIZES = {
         "test_xmp_packet_edits_what_it_owns test_zero_shot_skips_people "
     ),
     "sqlite": (
+        "test_a_mount_under_a_root_not_confirmed "
         "test_an_older_tagpup_opens_a_library_a_newer_one_only_added_to "
         "test_inviting_a_person test_signing_in test_an_event_gathering_is_kept_in_its_own_file "
         "test_a_backfills_events_are_offered_folders test_a_folder_made_for_the_library "
