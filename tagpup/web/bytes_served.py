@@ -9,7 +9,9 @@ album's ZIP, its bytes alone), thing what is distinct (a photo, `_photo`, named 
 album), or None when the request names none by id (a path, which only this PC's own browser may ask). Where only the
 sender knows what was sent, the answer says it, never the request's text: /api/photo-file whether it was full-size
 (`sent`, what tagpup.services.photos.page_copy decided: a size is the asker's to choose), a link's picture which photo its
-item is now (`showing`, what tagpup.services.share_links.picture read: an album changes under a link's item numbers). A
+item is now (`showing`, what tagpup.services.share_links.picture read: an album changes under a link's item numbers) and
+whether it was full-size (`sent`: photos.full_size, the one rule both ask); a link's grid picture is a view, as a page's
+thumbnail is. A
 ZIP is streamed, its length not known when it is answered: its route sends it as a Counted, which holds its photos
 (photos.Download.holds), each counted as taken whole when the answer begins, and whose bytes are told when it ends
 (docs/plans/door-hardening.md, DV4 and DV8).
@@ -40,8 +42,8 @@ def _photo_named(args):
 
 
 def sent(response, whole):
-    """`response`, saying whether it sends a photo whole (`whole`: what tagpup.services.photos.page_copy answered), for
-    `taken`."""
+    """`response`, saying whether it sends a photo whole (`whole`: what tagpup.services.photos.page_copy, or
+    tagpup.services.share_links.picture, answered), for `taken`."""
     response.sent_whole = whole
     return response
 
@@ -56,6 +58,12 @@ def showing(response, photo_id):
 def _photo_file(args, _view_args, response):
     """FULL when the answer says the photo was sent whole (`sent`, tagpup.web.responses.photo), else VIEW."""
     return (usage.FULL if response.sent_whole else usage.VIEW), _photo_named(args)
+
+
+def _link_picture(_args, _view_args, response):
+    """FULL when the answer says its picture was the photo full-size (`sent`, tagpup.web.share_routes), else VIEW; the
+    photo it showed (`showing`)."""
+    return (usage.FULL if response.sent_whole else usage.VIEW), _photo(response.photo_id)
 
 
 def _album(args, _view_args, _response):
@@ -73,7 +81,7 @@ SERVED = {
     "/api/photo-thumb": (PERSON, lambda args, _view_args, _response: (usage.VIEW, _photo_named(args))),
     "/api/face-crop": (PERSON, _face),
     "/api/video-file": (PERSON, lambda args, _view_args, _response: (usage.FULL, _photo_named(args))),
-    "/s/<token>/i/<int:n>": (LINK, lambda _args, _view_args, response: (usage.FULL, _photo(response.photo_id))),
+    "/s/<token>/i/<int:n>": (LINK, _link_picture),
     "/s/<token>/t/<int:n>": (LINK, lambda _args, _view_args, response: (usage.VIEW, _photo(response.photo_id))),
     "/api/albums/download": (PERSON, _album),
     "/s/<token>/download": (LINK, lambda _args, _view_args, _response: (usage.ZIP, ("album", None))),

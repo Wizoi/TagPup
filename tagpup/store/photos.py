@@ -691,11 +691,12 @@ def path_and_kind(conn, photo_id):
 
 
 def stamped_row(conn, photo_id):
-    """(path as the row holds it, native path, kind, mtime, size, document_id) of the photo with this id, or None: one
+    """(path as the row holds it, native path, kind, mtime, size, document_id, width, height) of the photo with this id,
+    or None: one
     read by primary key, nothing of its file. A journaled write of the photo's file stamps mtime and size in the transaction that
     marks it done (follow_fields), so a picture kept by them is made again once the file was written. Raises
     paths.RootsError for a photo under a root this machine does not place."""
-    row = conn.execute("SELECT path, kind, mtime, size, document_id FROM photos WHERE id = ?",
+    row = conn.execute("SELECT path, kind, mtime, size, document_id, width, height FROM photos WHERE id = ?",
                        (photo_id,)).fetchone()
     return None if row is None else (row[0], store_roots.from_row(conn, row[0])) + tuple(row[1:])
 

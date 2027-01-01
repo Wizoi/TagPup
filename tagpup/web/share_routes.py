@@ -217,11 +217,11 @@ def _picture(token, n, small):
     if refusal is not None:
         return refusal
     try:
-        data, photo_id = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"),
+        data, photo_id, whole = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"),
                                              _turn(link))
     except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return plain_refusal(why)
-    return bytes_served.showing(responses.image(data, "image/jpeg", PICTURE_SECONDS), photo_id)
+    return bytes_served.showing(bytes_served.sent(responses.image(data, "image/jpeg", PICTURE_SECONDS), whole), photo_id)
 
 
 @public.get("/s/<token>/i/<int:n>")

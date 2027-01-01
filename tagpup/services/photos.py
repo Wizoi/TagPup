@@ -530,12 +530,18 @@ def decoding(door, person, making=None, wait=None):
 FULL_SIDE, FULL_SHARE = 2560, 0.8
 
 
+def full_size(copy):
+    """Whether `copy` (an images.Copy: its long side and its photo's) is the photo full-size, FULL_SIDE or more on its long
+    side or FULL_SHARE of the photo's or more: a download, as the file itself is; smaller, a view. The one rule a page's
+    copy (page_copy) and a public link's picture (tagpup.services.share_links.picture) are counted by."""
+    return copy.side >= FULL_SIDE or copy.side >= FULL_SHARE * copy.photo_side
+
+
 def page_copy(photo_path, max_size=None, upright=True):
     """(bytes, content type, whole) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
     `upright`. A copy that cannot be made falls back to the file. `whole` is what was sent, said here alone: True for the
-    file itself (its fallback too) and for a copy full-size (FULL_SIDE or more on its long side, or FULL_SHARE of the
-    photo's or more), False for a smaller one (what tagpup.web.bytes_served counts a download or a view; never the
+    file itself (its fallback too) and for a copy full-size (full_size), False for a smaller one (what tagpup.web.bytes_served counts a download or a view; never the
     request's size).
 
     Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
@@ -548,7 +554,7 @@ def page_copy(photo_path, max_size=None, upright=True):
     if max_size:
         try:
             copy = images.smaller_copy(photo_path, max_size, upright)
-            return copy, "image/jpeg", copy.side >= FULL_SIDE or copy.side >= FULL_SHARE * copy.photo_side
+            return copy, "image/jpeg", full_size(copy)
         except Exception as e:
             logger.warning("Could not make a smaller copy of %s: %s", photo_path, e)
     with open(photo_path, "rb") as f:
@@ -611,11 +617,11 @@ def shared_photos(library, photo_ids):
 
 
 def shared_row(library, photo_id):
-    """(document_id, native path, mtime, size) of photo `photo_id`, a photo and not a clip, or None: one
-    read by primary key, nothing of its file (what a public link's picture is kept by). paths.RootsError for a photo
-    under a root this machine does not place."""
+    """(document_id, native path, mtime, size, (width, height)) of photo `photo_id`, a photo and not a clip, or None: one
+    read by primary key, nothing of its file (what a public link's picture is kept by, and the size of the picture it
+    is made from). paths.RootsError for a photo under a root this machine does not place."""
     row = _from_index(library, lambda conn: photos.stamped_row(conn, photo_id))
-    return None if row is None or row[2] != "photo" else (row[5], row[1], row[3], row[4])
+    return None if row is None or row[2] != "photo" else (row[5], row[1], row[3], row[4], (row[6], row[7]))
 
 
 def photo_path(library, photo_id, withheld=None):

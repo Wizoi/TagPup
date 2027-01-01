@@ -77,7 +77,7 @@ from typing import NamedTuple
 from tagpup.core import paths
 from tagpup.core import library as core_library
 from tagpup.core.result import Conflict, NotFound, Refused, Unavailable
-from tagpup.files import thumbs
+from tagpup.files import images, thumbs
 from tagpup.services import accounts, albums, alerts, collections, link_tokens, photos
 from tagpup.services import settings as library_settings
 from tagpup.store import collections as collections_store
@@ -531,7 +531,7 @@ def _album_told(data_folder, link):
 
 
 def _made(data_folder, link, n, photo_id, document, small, door=False, turn=None):
-    """The JPEG of item `n` (`photo_id`, frozen or resolved with `document`): kept from a view before, or made now from
+    """The JPEG of item `n` (`photo_id`, frozen or resolved with `document`), an images.Copy: kept from a view before, or made now from
     its photo (`small`: the grid's; `door`: a passcode door's, DOOR_SIDE pixels). NotFound for a photo the library no
     longer has, or no longer with `document`, or whose root this machine does not place; Unavailable when its share does
     not answer, or photos.BUSY when it got no `turn`. A picture is made on a turn to decode (`turn`(what is made):
@@ -546,15 +546,15 @@ def _made(data_folder, link, n, photo_id, document, small, door=False, turn=None
         for each in (whole, os.path.join(whole, GRID), os.path.join(whole, DOOR)):
             thumbs.remove(each, n)
         raise NotFound(NO_PICTURE)
-    _stored, native, mtime, size = row
+    _stored, native, mtime, size, photo_size = row
     key = thumbs.short_hash(document)
     kept = thumbs.read(folder, n, key, mtime, size)
     if kept is not None:
-        return kept
+        return images.kept_copy(kept, photo_size)
     with contextlib.nullcontext() if turn is None else turn((folder, n)):
         kept = thumbs.read(folder, n, key, mtime, size)   # made while this one waited its turn
         if kept is not None:
-            return kept
+            return images.kept_copy(kept, photo_size)
         data = photos.public_copy(native, side=DOOR_SIDE) if door else photos.public_copy(native, small)
         try:
             thumbs.write(folder, n, key, mtime, size, data)
@@ -640,8 +640,9 @@ def _still_given(data_folder, library, link, photo_id):
 
 
 def picture(data_folder, link, n, address, small=False, version=None, turn=None):
-    """(the JPEG, its photo's id) of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a
-    view before, or made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+    """(the JPEG, its photo's id, whether it is the photo full-size: photos.full_size, the rule a page's copy is counted
+    by) of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or made now
+    from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
     Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_album`): asked with
     a `version` (the page's, from `about`) the list no longer has, Conflict(CHANGED), so the page reads it again rather
@@ -657,7 +658,8 @@ def picture(data_folder, link, n, address, small=False, version=None, turn=None)
         if n > len(held):
             raise NotFound(NO_PICTURE)
         photo_id, document = held[n - 1]
-        return _made(data_folder, link, n, photo_id, document, small, turn=turn), photo_id
+        made = _made(data_folder, link, n, photo_id, document, small, turn=turn)
+        return made, photo_id, photos.full_size(made)
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n)) \
         if n <= link.count else None
     if item is None:
@@ -672,7 +674,8 @@ def picture(data_folder, link, n, address, small=False, version=None, turn=None)
         thumbs.remove(link_tokens.pictures_of(data_folder, link.id), n)
         thumbs.remove(os.path.join(link_tokens.pictures_of(data_folder, link.id), GRID), n)
         raise NotFound(NO_PICTURE)
-    return _made(data_folder, link, n, photo_id, document, small, turn=turn), photo_id
+    made = _made(data_folder, link, n, photo_id, document, small, turn=turn)
+    return made, photo_id, photos.full_size(made)
 
 
 def _revoked_meanwhile(data_folder, share_id):

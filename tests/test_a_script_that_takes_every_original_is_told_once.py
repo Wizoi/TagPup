@@ -13,7 +13,6 @@ import sys
 import unittest
 from unittest import mock
 
-from flask import Response
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -28,7 +27,7 @@ from tagpup.services import accounts, alerts, usage  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as usage_store  # noqa: E402
-from tagpup.web import bytes_served, security  # noqa: E402
+from tagpup.web import security  # noqa: E402
 
 #: How many originals the script takes: past the patched MOST_FULL by a few, so the crossing and what follows it run.
 PHOTOS = 6
@@ -278,33 +277,6 @@ class AScriptTakesEveryOriginal(RemoteDoor):
                 self.assertEqual(counted, (after[0] - before[0], after[1] - before[1]), "(downloads, views)")
 
 
-class ALinkIsCountedByItsLink(unittest.TestCase):
-    """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up but to name it
-    once its alert is queued (no link is made here: that is logged, and the alert is told all the same); each picture
-    is the photo its answer says it showed (bytes_served.showing)."""
-
-    def setUp(self):
-        self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
-        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1)):
-            patched.start()
-            self.addCleanup(patched.stop)
-
-    def test_two_links_count_apart_and_the_grid_is_a_view(self):
-        def taken(rule, token, photo_id):
-            answer = bytes_served.showing(Response(b""), photo_id)
-            return bytes_served.taken(rule, {}, {"token": token, "n": 1}, None, answer)
-
-        first = taken("/s/<token>/i/<int:n>", "aaaa", 11)
-        self.assertEqual(((usage.LINK, bytes_served.link_tokens.hash_of("aaaa")), usage.FULL, ("photo", 11)), first)
-        self.assertEqual(usage.VIEW, taken("/s/<token>/t/<int:n>", "aaaa", 11)[1])
-        with mock.patch.object(alerts, "tell", return_value=True) as tell:
-            usage.served(*first, home=self.home)
-            usage.served(*taken("/s/<token>/i/<int:n>", "bbbb", 12), home=self.home)
-            self.assertEqual(0, tell.call_count, "one each: two links count apart")
-            usage.served(*taken("/s/<token>/i/<int:n>", "aaaa", 12), home=self.home)
-            tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
-
-
 class AnAlbumsZipAndALinkAreCounted(Collections):
     """An album's ZIP is each of its photos taken whole, when the answer begins, a viewer's at the remote door; a public
     link's pictures and its ZIP are its link's, asked through the public door with nobody signed in. Their bytes are the
@@ -333,9 +305,33 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         self.told.clear()   # the link made public, told as it was published: the takes' are what follows
         self.place = usage.file_of(self.library)
 
-    def link_path(self):
-        reply = self.warden.get("/library/api/albums/one", base_url=REMOTE, query_string={"id": str(self.shore_days)})
+    def link_path(self, album=None):
+        reply = self.warden.get("/library/api/albums/one", base_url=REMOTE,
+                                query_string={"id": str(album or self.shore_days)})
         return reply.get_json()["link"]["path"]
+
+    def published(self, name, photo_ids):
+        """A new album of `photo_ids`, made public as setUp's is: its link's path."""
+        album = self.made(self.warden, name)
+        self.assertEqual(len(photo_ids), self.post(self.warden, "/add", {"id": album, "photos": photo_ids})[1]["added"])
+        reply = self.warden.post("/library/api/albums/publish", base_url=REMOTE, headers=SIGNED,
+                                 json={"id": album, "visibility": "unlisted"})
+        self.assertEqual((200, True), (reply.status_code, reply.get_json().get("published")), reply.get_json())
+        self.told.clear()
+        return self.link_path(album)
+
+    def sized_photo(self, name, width, height):
+        """A photo `width` x `height` pixels in its own folder, recorded as the indexer records one."""
+        path = os.path.join(self.home.root, "Sized", name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.new("RGB", (width, height)).save(path, quality=40)
+        conn = db.connect(self.library.path)
+        try:
+            photo_id = photo_rows.add_read(conn, path, {"XMP-xmpMM:DocumentID": "xmp.did:" + name})
+            conn.commit()
+        finally:
+            conn.close()
+        return photo_id
 
     def zip_of_the_album(self, buffered=True):
         reply = self.wren.get("/library/api/albums/download", base_url=REMOTE, query_string={"id": str(self.shore_days)},
@@ -388,6 +384,34 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         for n in (1, 2, 3, 3):
             self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "told once, as the link went past")
+
+    def test_two_links_count_apart_and_the_grid_is_a_view(self):
+        """Each link has its own budget, whoever opens it; a grid's picture is a view, as a page's thumbnail is."""
+        public, shore = self.app(public=True).test_client(), self.link_path()
+        garden = self.published("Garden days", [self.ids["Garden/rose.jpg"]])
+        with mock.patch.object(usage, "MOST_FULL", 1), mock.patch.object(usage, "MOST_VIEWS", 2):
+            for path, asked in ((shore, "i/1"), (garden, "i/1"), (shore, "t/1"), (shore, "t/2")):
+                self.assertEqual(200, public.get("%s/%s" % (path, asked), base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual([], self.told, "one each: two links count apart; two grid pictures, no download")
+            self.assertEqual(200, public.get(shore + "/i/2", base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual(200, public.get(shore + "/t/3", base_url=REMOTE, headers=STRANGER).status_code)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 2), (alerts.MANY_VIEWS, 3)], self.told)
+
+    def test_a_links_picture_is_a_download_only_when_it_is_the_photo_full_size(self):
+        """A visitor on a 4K screen opens a link's pictures, 2,048 px at most (images.PUBLIC_SIDE): of a 4,032 px photo it
+        is a view, the second time too (the picture kept since); of a 2,048 px photo, every pixel of it, a download (and a
+        view, as every download is). The rule a page's copy is asked by (photos.full_size: 2,560 px, or 80% of the photo's
+        long side). Each link its own budget: the second's view is told too."""
+        public = self.app(public=True).test_client()
+        wide = self.published("Wide", [self.sized_photo("wide.jpg", 4032, 3024)])
+        screen = self.published("Screen", [self.sized_photo("screen.jpg", 2048, 1536)])
+        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", 0):
+            for _ in range(2):
+                self.assertEqual(200, public.get(wide + "/i/1", base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual([(alerts.MANY_VIEWS, 1)], self.told, "a 2,048 px picture of a 4,032 px photo is a view alone")
+            self.assertEqual(200, public.get(screen + "/i/1", base_url=REMOTE, headers=STRANGER).status_code)
+        self.assertEqual([(alerts.MANY_VIEWS, 1), (alerts.MANY_VIEWS, 1), (alerts.MANY_DOWNLOADS, 1)], self.told,
+                         "a 2,048 px picture of a 2,048 px photo is a download")
 
     def test_a_links_zip_is_each_of_its_pictures_and_the_admin_reads_which_link(self):
         """A script pulls the link's ZIP at the public door; the phone says "Somebody"; the admin reads which link it was,
