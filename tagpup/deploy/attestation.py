@@ -140,8 +140,8 @@ def _digest(stream):
 
 
 def _linked(info):
-    return stat.S_ISLNK(info.st_mode) or bool(
-        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+    """A link, as the container's Linux has them (the check runs in a container alone)."""
+    return stat.S_ISLNK(info.st_mode)
 
 
 def unlike(folder, zip_path, name):
