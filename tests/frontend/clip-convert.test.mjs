@@ -143,8 +143,8 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     ctx.ends = [converted];
 
     assert.ok(await ctx.until(() => ctx.said.some((each) => /Converted/.test(each))), `the end is said (${ctx.said})`);
-    assert.ok(ctx.said.includes("Converted IMG_13.mp4: 120 MB to 18 MB"), ctx.said.join(" | "));
-    assert.deepEqual(stripSaid(ctx), ["Converted IMG_13.mp4: 120 MB to 18 MB"], "the strip says the page's sentence, with the file's name");
+    assert.ok(ctx.said.includes("Converted IMG_13.mp4: 120 MB to 18.0 MB"), ctx.said.join(" | "));
+    assert.deepEqual(stripSaid(ctx), ["Converted IMG_13.mp4: 120 MB to 18.0 MB"], "the strip says the page's sentence, with the file's name");
     assert.ok(callsTo(ctx, "/api/clip/converted").length >= 3, "its ticket is read until it ends");
     assert.ok(callsTo(ctx, "/api/clip/converted").every((call) => call.url.endsWith("?ticket=7")));
     const record = ctx.state.folderPhotos.find((photo) => photo.id === CLIP);
@@ -165,7 +165,7 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     await fails(ctx);
     ctx.ends = [convertedAs("end", "original_kept", converted)];
     el(ctx, "btn-clip-convert").click();
-    const expected = "Converted IMG_13.mp4: 120 MB to 18 MB. It was converted, but its original changed meanwhile (another program "
+    const expected = "Converted IMG_13.mp4: 120 MB to 18.0 MB. It was converted, but its original changed meanwhile (another program "
       + "wrote it), so it is not deleted: it and its verified copy are both kept, and the next sync finds it as a clip of its own.";
     assert.ok(await ctx.until(() => stripSaid(ctx).length > 0), "the end is said");
     assert.deepEqual(stripSaid(ctx), [expected]);
@@ -349,14 +349,14 @@ describe("the clip panel's Convert and Make smaller (MP4)", () => {
     assert.deepEqual(stripSaid(ctx), ["Made smaller IMG_13.mp4: 120 MB"]);
   });
 
-  test("Make smaller says so in the strip, with the sizes; no photo count is ever said for a conversion", async (t) => {
+  test("Make smaller says so in the strip, with the sizes as the Size line says them (#6610); no photo count is ever said for a conversion", async (t) => {
     const ctx = await viewWithAClip(t, { plan: { action: "NOTHING", sentence: "", replaces: REPLACES } });
     await open(ctx, CLIP);
     await plays(ctx);
     ctx.ends = [{ ...converted, size_after: 4 * MB }];
     el(ctx, "btn-clip-shrink").click();
     assert.ok(await ctx.until(() => stripSaid(ctx).length > 0));
-    assert.deepEqual(stripSaid(ctx), ["Made smaller IMG_13.mp4: 120 MB to 4 MB"]);
+    assert.deepEqual(stripSaid(ctx), ["Made smaller IMG_13.mp4: 120 MB to 4.0 MB"]);
     assert.ok(!/photo/.test(stripSaid(ctx)[0]));
   });
 

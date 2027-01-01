@@ -224,7 +224,7 @@ describe("a folder's clip no library holds, made smaller by its path", () => {
       "its record at the MP4, with its stamp, still no library's");
     assert.equal(state.activePhotoPath, mp4, "the panel shows it under its new name");
     assert.ok((player.getAttribute("src") || "").includes(`path=${encodeURIComponent(mp4)}`), "played by its new path");
-    assert.equal(ctx.document.getElementById("status-text").textContent, "Made smaller noon.mp4: 300 MB to 40 MB");
+    assert.equal(ctx.document.getElementById("status-text").textContent, "Made smaller noon.mp4: 300 MB to 40.0 MB");
   });
 });
 

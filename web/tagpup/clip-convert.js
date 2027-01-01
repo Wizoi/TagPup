@@ -41,6 +41,7 @@ import { showEnded } from './common/batch-strip.js';
 import { clipNamed, clipPlanRoute, copyRoute, videoRoute } from './common/file-addresses.js';
 import { can } from './common/me.js';
 import { baseName, pathKey, samePath } from './common/paths.js';
+import { sizeSaid } from './common/sizes.js';
 import { upper } from './hooks.js';
 import { state } from './state.js';
 import { btnClipConvert, btnClipConvertCancel, btnClipCopy, btnClipShrink, clipConvertNote, clipHelp, mainVideo } from './elements.js';
@@ -63,11 +64,6 @@ const COPY_OFFERED = 'Make a playable copy to watch it here: the original stays 
 const COPY_PLAYING = 'Playing a copy of this video made for this browser: the original stays as it is.';
 const COPY_MAKING = 'Making a playable copy of this video...';
 const COPY_NOT_MADE = 'No playable copy of this video was made.';
-
-/** `120 MB`: a file's size as the end of a conversion says it. */
-function megabytes(bytes) {
-    return `${Math.max(1, Math.round((Number(bytes) || 0) / (1024 * 1024))).toLocaleString()} MB`;
-}
 
 /** The key a clip's offer and live ticket are kept under: its id, or -- one no library holds -- its path's pathKey. */
 function clipKey(photo) {
@@ -382,8 +378,9 @@ function converted(key, live, said) {
     }
     draw();
     // No size after it when the share did not answer as the conversion ended (size_after null): not "to 1 MB" (#3742).
-    const sizes = said.size_after == null ? megabytes(said.size_before)
-        : `${megabytes(said.size_before)} to ${megabytes(said.size_after)}`;
+    // Said as the Size line says a file (sizeSaid), so the copy it calls "18.0 MB" is that here too (#6610).
+    const sizes = said.size_after == null ? sizeSaid(said.size_before)
+        : `${sizeSaid(said.size_before)} to ${sizeSaid(said.size_after)}`;
     const verb = live.mode === 'shrink' ? 'Made smaller' : 'Converted';
     if (said.original_kept) {
         // The server's sentence is a fragment, as its other reasons are (no capital, no full stop): it is made one here.
