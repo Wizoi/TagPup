@@ -1,4 +1,27 @@
 /* Security, a page of Admin (admin-security.js): its groups are Settings' rows (settings.css, admin-settings.css); what is
-   its own is a value's words, which a Limit's sentence or a list of sizes makes long, wrapping inside its column. */
+   its own is a value's words, which a Limit's sentence or a list of sizes makes long, wrapping inside its column, and
+   an editable value's field: the number, its unit, Save and Back to default on one line, wrapping on a phone. */
 
 .security-page .settings-fixed { overflow-wrap: anywhere; }
+
+.security-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+}
+
+.security-field > .settings-input {
+    width: 8em;
+    max-width: 100%;
+}
+
+.security-said:empty { display: none; }
+
+.security-ignored ul {
+    margin: 4px 0 0;
+    padding-left: 20px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}

@@ -35,11 +35,13 @@ const FIXED = [
       say: ({ limits, changed, ignored }) => [`${limits} limits, ${changed} changed in the file.`, ...ignored].join(' ') },
 ];
 
-/** Where a value is set, by its `set_in` (home_status.INSTALLER, CODE, CEILINGS; Security's too, admin-security.js). */
+/** Where a value is set, by its `set_in` (home_status.INSTALLER, CODE, CEILINGS; Security's too, admin-security.js,
+ *  and its security file, security_values.SECURITY_FILE). */
 export const WHERE = {
     installer: by => `Set by the installer (${by}): changed by installing again.`,
     code: () => 'Fixed in the code.',
     'ceilings file': by => `Changed in the ceilings file, ${by}.`,
+    'security file': () => 'Set in the security file.',
 };
 
 const BROWSER = {
