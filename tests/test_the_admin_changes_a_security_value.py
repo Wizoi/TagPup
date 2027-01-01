@@ -6,7 +6,8 @@ address the admin is asked to confirm first, then the change is taken; the publi
 this PC and another address are refused, and every value's max + 1 and min - 1. A hand-edited file is ignored entry by
 entry, a file turned unreadable keeps the values last read and tells the phone once, a lowered length ends an open
 session at its next request and shortens an outstanding invite, one nobody uses again is no longer listed or counted
-as signed in, a phone link keeps its end, and a change after the
+as signed in, a phone link keeps its end, a change while another request holds the file open waits it
+out, and a change after the
 alerts' budget is spent still tells the phone. Each test in a home of its own, through Flask's test client. Fictional
 names only.
 """
@@ -234,6 +235,36 @@ class ALoweredLengthReachesWhatIsOpen(AHome):
     def phone_link_end(self):
         return accounts_store.read(self.accounts, lambda cur: cur.execute(
             "SELECT expires_at FROM invites WHERE purpose = ?", (accounts_store.PHONE_LINK,)).fetchone()[0])
+
+
+class AnotherRequestHoldsTheFileOpen(AHome):
+    def test_a_change_waits_out_a_reader_and_a_reader_the_rename_and_neither_is_trouble(self):
+        replace, tries = os.replace, []
+
+        def held_twice(source, target):   # Windows refuses the rename while a reader has the file open
+            tries.append(target)
+            if len(tries) <= 2:
+                raise PermissionError(13, "The process cannot access the file")
+            return replace(source, target)
+        with mock.patch.object(security_settings.os, "replace", held_twice):
+            changed = self.here("short_session", 2 * HOUR)
+        self.assertEqual(200, changed.status_code, changed.get_data(as_text=True))
+        self.assertEqual((3, 2 * HOUR), (len(tries), self.now()["short_session"]["value"]))
+        self.write_file({"short_session": HOUR, "version": security_settings.VERSION})   # not read since
+        told, entries = [], security_settings._entries
+        opened = []
+
+        def refused_once(file):   # and a reader's open while the rename is under way
+            opened.append(file)
+            if len(opened) == 1:
+                raise PermissionError(13, "The process cannot access the file")
+            return entries(file)
+        self.addCleanup(security_settings.when_unreadable, security_settings._tell[0])
+        security_settings.when_unreadable(lambda: told.append(1))
+        with mock.patch.object(security_settings, "_entries", refused_once):
+            held = security_settings.read(self.accounts)
+        self.assertEqual((HOUR, None, []), (held.values["short_session"].total_seconds(), held.trouble, told),
+                         "read again, the value written, no trouble told")
 
 
 class AChangeIsToldWhateverWasSentBefore(AHome):

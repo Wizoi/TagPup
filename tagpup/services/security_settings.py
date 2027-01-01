@@ -12,7 +12,9 @@
   every value of it back to its default. A file that is not there: every default. A file that cannot be read or is not
   an object: the values last read well kept (at a start, none: every default), a warning logged and told once
   (`when_unreadable`, set by tagpup.services.alerts), the trouble said (`read`) until it reads well again. Never
-  Unavailable to a reader: a session check that refused would lock the owner out.
+  Unavailable to a reader: a session check that refused would lock the owner out. Windows refuses a rename over the
+  file while a reader holds it open, and a reader's open while the rename is under way: each waits the other out
+  (`_while_held`), so neither is a refused change nor trouble told.
 - **Only tightening** (the owner's answer Q2): each value's most is its default, read when asked, so a test that needs a
   value below its bounds patches the default here, the one seam.
 
@@ -23,6 +25,7 @@ import json
 import logging
 import os
 import threading
+import time
 from typing import Dict, NamedTuple, Optional, Tuple
 
 from tagpup.core import durations
@@ -91,6 +94,9 @@ class Written(NamedTuple):
     refused: Optional[str]
     was: Optional[datetime.timedelta]
 
+
+#: How long a rename over the file or a read of it waits out another handle on it (`_while_held`).
+HELD_WAIT = 1.0
 
 _lock = threading.Lock()
 _write_lock = threading.Lock()
@@ -175,6 +181,19 @@ def _entries(file):
     return entries
 
 
+def _while_held(action):
+    """`action()` (a rename over the file, an open of it), tried again while Windows refuses it because another handle
+    holds the file (PermissionError), for up to HELD_WAIT: a reader has it open, or a rename over it is under way."""
+    deadline = time.monotonic() + HELD_WAIT
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
 def _troubled(file, stamp, why):
     """The entries last read well of `file`, now that it cannot be read (`why`); told once as it turns so."""
     with _lock:
@@ -206,7 +225,7 @@ def _now(file):
     if trouble is not None and stamp is not None and trouble[0] == stamp:
         return kept[1] if kept else {}
     try:
-        entries = {} if stamp is None else _entries(file)
+        entries = {} if stamp is None else _while_held(lambda: _entries(file))
     except ValueError as e:
         return _troubled(file, stamp, "is not one (%s)" % (e if str(e) == "is not an object" else type(e).__name__))
     except OSError as e:
@@ -265,7 +284,7 @@ def _write_file(file, entries):
             json.dump(entries, handle, indent=2, sort_keys=True)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, file)
+        _while_held(lambda: os.replace(temporary, file))
     except OSError as e:
         raise Unavailable("The security settings file cannot be written (%s)." % type(e).__name__) from e
     finally:
@@ -281,7 +300,7 @@ def write(accounts_file, name, length):
     file = beside(accounts_file)
     with _write_lock:
         try:
-            entries = _entries(file)
+            entries = _while_held(lambda: _entries(file))
         except FileNotFoundError:
             entries = {}
         except (OSError, ValueError) as e:
