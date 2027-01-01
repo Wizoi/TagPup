@@ -1106,6 +1106,11 @@ SCENARIOS = {
              "security value in its group with its default, read from its constant at each ask and kept by no "
              "browser; the public address's capped admin, a viewer, a visitor and another address at this PC's door "
              "read nothing; a constant renamed or removed fails the catalogue, which types no number of its own."),
+    "I131": ("apps", "The admin at this PC, and at the private address on a desktop and a phone, opens Admin > "
+             "Security from the overview's fifth card and reads every group, each value in the reply's words with "
+             "its default and where it is set, the sign-in events' and the looked-at days there and no longer in "
+             "Settings, This PC; a read that fails says so with Try again, an update handing over is waited "
+             "through, and the public address's capped admin is offered none of it."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1332,6 +1337,7 @@ _SCENARIO_FILES = {
     "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
             "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I130": "test_the_admin_reads_every_security_value",
+    "I131": "test_the_admin_reads_the_security_page_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1738,6 +1744,7 @@ _SIZES = {
         "test_an_email_a_person_sets_waits_for_the_admin_in_a_browser "
         "test_the_admin_sees_who_shares_what_in_a_browser "
         "test_the_admin_makes_an_admin_in_a_browser test_the_admin_goes_through_admin_in_a_browser test_the_admin_at_the_private_door_opens_status_in_a_browser "
+        "test_the_admin_reads_the_security_page_in_a_browser "
         "test_the_admin_adds_a_phone_for_the_public_address "
         "test_the_admin_adds_a_phone_for_the_public_address_in_a_browser test_a_way_in_confirmed_in_place "
         "test_another_device_is_signed_out_once_it_is_confirmed "
