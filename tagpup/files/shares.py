@@ -328,9 +328,9 @@ MOUNT_UNANSWERED_SENTENCE = ("%s is a mount point under a root that did not answ
 MOUNT_GONE_SENTENCE = ("%s was a mount under a root when a sync saw it on %s, and it is not mounted now: no row under it "
                        "is removed, and the library is not in step, until it is mounted again.")
 
-#: What mounts_under finds under a root: the mount points it confirmed, and [(point, the sentence saying why)] of those
-#: it did not.
-Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed")
+#: What mounts_under finds under a root: the mount points it confirmed, [(point, the sentence saying why)] of those
+#: it did not, and those on a network filesystem: named by the table, never looked at.
+Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed on_a_network", defaults=((),))
 
 
 def _under(root, table):
@@ -387,15 +387,21 @@ def mounts_under(folder, seen=None, seconds=None):
     is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
     `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
     remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
+    A mount on a network filesystem is neither, and not looked at: every listing passes over it (listing), a folder
+    the walk did not look at, so a row under it is never removed while it is mounted. It is named as `on_a_network`, for
+    the sync to remember as it remembers one confirmed: the table named it, which is what a point of `seen` says, so
+    one not mounted at a later sync is not confirmed (MOUNT_GONE_SENTENCE), never its mount point's empty folder.
     A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
     mounts.read, which raises the OSError of a read that fails); none on Windows, where nothing is mounted under a
     folder."""
     folder = paths.stored(folder)
     table = mounts.read()
     named = {paths.key(point): (point, mount) for point, mount in _under(folder, table)}
-    confirmed, not_confirmed = [], []
+    confirmed, not_confirmed, on_a_network = [], [], []
     for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
-        if not _its_own(mount, table):
+        if mounts.remote(mounts.on(mount.point, table).kind):
+            on_a_network.append(point)    # never looked at: every listing passes over it (listing)
+        elif not _its_own(mount, table):
             not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":
             not_confirmed.append((point, MOUNT_UNANSWERED_SENTENCE % point))
@@ -405,7 +411,7 @@ def mounts_under(folder, seen=None, seconds=None):
         if paths.is_under(point, folder) and paths.key(point) not in named:
             point = paths.stored(point)
             not_confirmed.append((point, MOUNT_GONE_SENTENCE % (point, day)))
-    return Mounts(confirmed, not_confirmed)
+    return Mounts(confirmed, not_confirmed, tuple(on_a_network))
 
 
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or
@@ -439,8 +445,8 @@ IN_THE_BIN_SENTENCE = ("%s is in TagPup's bin (" + paths.DELETED_FOLDER + "): it
 
 def bin_refusal(folder):
     """None unless `folder` is a kept folder of the TagPup bin or inside one (paths.in_bin, by its parts: no look); else
-    a Result refused with IN_THE_BIN_SENTENCE. Asked by folder_refusal, and by the asks of a folder that may be gone (a
-    sync of one folder, the Folders tab's children, a root's Change location)."""
+    a Result refused with IN_THE_BIN_SENTENCE. Asked by refusal_with_no_look (folder_refusal's, a root's Change
+    location's), and by the asks of a folder that may be gone (a sync of one folder, the Folders tab's children)."""
     if not paths.in_bin(folder):
         return None
     result = Result(attempted=1)
@@ -448,15 +454,121 @@ def bin_refusal(folder):
     return result
 
 
+#: Why a folder on a network filesystem (Linux: an NFS or SMB mount, or a program's, FUSE) is no folder to add, index,
+#: sync, list or make a root of: a look at one is not bounded as a share's is on Windows, so a server that stops
+#: answering would hold the walk, the page and every request behind it. Its folder, then its filesystem's kind.
+ON_A_NETWORK_FILESYSTEM_SENTENCE = ("%s is on a network filesystem (%s): TagPup on Linux keeps only folders on this "
+                                    "machine's own disks, since a look at a network filesystem that stops answering is "
+                                    "never bounded. Run TagPup on the machine whose disk holds it (a NAS appliance's "
+                                    "container), or copy the photos onto a disk of this one.")
+
+
+#: How many links _real follows before it takes the rest of a path as it is spelled: Linux's own bound (MAXSYMLINKS), so
+#: links in a loop end it, as os.path.realpath ends.
+_LINKS_FOLLOWED = 40
+#: How Windows begins a junction's target (os.readlink): a path with no limit on its length.
+_LONG_PREFIX = "\\\\?\\"
+
+
+def _components(path):
+    """(its anchor: "/", a drive's "C:\\", or "" for a relative path; [its names]) of `path`, with no look. A path as
+    Windows gives a junction's target (os.readlink: "\\\\?\\C:\\...") is taken as the plain one."""
+    if os.altsep:
+        path = path.replace(os.altsep, os.sep)
+    if path.startswith(_LONG_PREFIX):
+        path = path[len(_LONG_PREFIX):]
+    drive, rest = os.path.splitdrive(path)
+    anchor = drive + os.sep if rest.startswith(os.sep) else drive
+    return anchor, [name for name in rest.split(os.sep) if name not in ("", os.curdir)]
+
+
+def _real(folder, table):
+    """(where `folder` really is, the kind of the network's or program's filesystem (mounts.remote) it is on, or None) by
+    `table` (mounts.read), with no look at anything on one: each name of the path is asked of the table (mounts.on)
+    before it is looked at, a link followed where it leads a name at a time (os.readlink), and the first name on a
+    network filesystem ends it, the rest taken as spelled. Not os.path.realpath, which looks at every name of the path
+    (lstat), the mount's point and all below it, on the calling thread with no bound: a hard NFS mount whose server
+    stopped answering would hold the very check that keeps it from being looked at."""
+    anchor, rest = _components(folder if os.path.isabs(folder) else os.path.join(os.getcwd(), folder))
+    real, links = anchor, 0
+    while rest:
+        name = rest.pop(0)
+        if name == os.pardir:
+            real = os.path.dirname(real)
+            continue
+        real = os.path.join(real, name)
+        mount = mounts.on(real, table)
+        if mount is not None and mounts.remote(mount.kind):
+            return os.path.join(real, *rest), mount.kind
+        if links == _LINKS_FOLLOWED:
+            continue
+        try:
+            target = os.readlink(real)
+        except OSError:     # not a link, or not there: taken as it is spelled, as os.path.realpath takes it
+            continue
+        links += 1
+        anchor, names = _components(target)
+        real = anchor or os.path.dirname(real)
+        rest = names + rest
+    mount = mounts.on(real, table)
+    return real, (mount.kind if mount is not None and mounts.remote(mount.kind) else None)
+
+
+def network_places(folders):
+    """{paths.key(place): (place, its filesystem's kind: "nfs4", "cifs", "fuse.sshfs")} of what a walk of `folders`
+    passes over (listing, which asks it of each folder it lists: the one place a walk is kept off one), each on a
+    network's or a program's filesystem (mounts.remote): each of `folders` on one, by the mount
+    it is on where it really is (a folder reached through a link by where it leads), and under each that is not, each
+    mount point on one (the later of two mounts at one point), spelled under the folder as given (_under). Nothing on
+    one is looked at (_real). One read of the mount table (which raises the OSError of a read that fails: no folder is
+    taken as local from a table not read); {} on Windows, where there is none, and on a machine with no such mount,
+    with no look."""
+    table = mounts.read()
+    if not any(mounts.remote(mount.kind) for mount in table):
+        return {}
+    found = {}
+    for folder in folders:
+        kind = _real(folder, table)[1]
+        if kind is not None:
+            found[paths.key(folder)] = (paths.stored(folder), kind)
+            continue
+        # _real found every name of the folder on this machine's disks: _under's resolve looks at nothing else.
+        for point, mount in _under(folder, table):
+            kind = mounts.on(mount.point, table).kind
+            if mounts.remote(kind):
+                found[paths.key(point)] = (point, kind)
+    return found
+
+
+def network_refusal(folder):
+    """None unless `folder` is on a network filesystem (network_places); else a Result refused with
+    ON_A_NETWORK_FILESYSTEM_SENTENCE, naming its kind. Asked by refusal_with_no_look, before the folder is looked at."""
+    _place, kind = network_places([folder]).get(paths.key(folder), (None, None))
+    if kind is None:
+        return None
+    result = Result(attempted=1)
+    result.refuse(ON_A_NETWORK_FILESYSTEM_SENTENCE % (paths.stored(folder), kind))
+    return result
+
+
+def refusal_with_no_look(folder):
+    """None, or the refusal of `folder` made before any look at it: bin_refusal's for one in the TagPup bin, then
+    network_refusal's for one on a network filesystem. Asked by folder_refusal, and by a root's Change location
+    (tagpup.services.roots_location), which looks at the place only after it."""
+    in_bin = bin_refusal(folder)
+    return in_bin if in_bin is not None else network_refusal(folder)
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, the same on every page,
     service and in the CLI (#2129): SHARE_AWAY_SENTENCE, refused as SHARE_AWAY (a route answers 503), for a folder
     whose network share did not answer; NOT_A_FOLDER_SENTENCE for one that is not there or not a folder; and first,
-    with no look, bin_refusal's for one in the TagPup bin. `state` is folder_state's answer when the caller has it
-    already (a listing of the folder that did not answer: "unanswered")."""
-    in_bin = bin_refusal(folder)
-    if in_bin is not None:
-        return in_bin
+    with no look, refusal_with_no_look's: one in the TagPup bin, or on a network filesystem (Linux; the mount table
+    alone). `state` is folder_state's answer when the caller has it already (a listing of the folder that did not
+    answer: "unanswered")."""
+    refused = refusal_with_no_look(folder)
+    if refused is not None:
+        return refused
     result = Result(attempted=1)
     state = folder_state(folder) if state is None else state
     if state == "there":
@@ -541,18 +653,37 @@ def _list(folder):
         return list(found)
 
 
+class Listing(list):
+    """What listing gives of a folder: its entries, and `passed_over`, the paths of those it left out, each a mount on a
+    network filesystem (network_places): a folder not looked at, which the walk says as one it could not list."""
+    passed_over = ()
+
+
 def listing(folder):
     """What `folder` holds: its os.DirEntry each, read to the end (on Windows each carries its kind and stamp, so asking
     an entry `is_dir()` or `stat()` asks the disk nothing more). Raises the OSError the listing raised (a folder not there,
     one that cannot be read, a listing that failed part-way). UNANSWERED when the folder is on a network share (UNC, or a
     mapped network drive) that did not give the listing within LISTING_WAIT, or is taken as away: what was not listed was
     not looked at, which is not "not there" (#1356). A listing that does not answer leaves its thread to end and takes the
-    share as away, so a walk's next folder on it is answered at once (bounded)."""
+    share as away, so a walk's next folder on it is answered at once (bounded).
+    Nothing on a network filesystem is looked at (Linux; network_places, one read of the mount table, whose OSError is
+    raised as the listing's): a folder on one is UNANSWERED, unasked, and an entry that is a mount on one is left out of
+    the Listing and named in its `passed_over`, so its entry is never asked its kind or stamp. The one place of that
+    rule: every walk and every look at what a folder holds is a listing, and no caller can leave it out."""
     folder = paths.stored(folder)
+    on_a_network = network_places([folder])
+    if paths.key(folder) in on_a_network:
+        return UNANSWERED
     state, found = _look(folder, lambda: _list(folder), LISTING_WAIT)
     if state == "error":
         raise found
-    return found if state == "ok" else UNANSWERED
+    if state != "ok":
+        return UNANSWERED
+    if not on_a_network:
+        return Listing(found)
+    listed = Listing(entry for entry in found if paths.key(entry.path) not in on_a_network)
+    listed.passed_over = [entry.path for entry in found if paths.key(entry.path) in on_a_network]
+    return listed
 
 
 def reachable_stamp(path, what="photo"):

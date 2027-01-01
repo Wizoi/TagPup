@@ -332,7 +332,9 @@ def photo_entries(folder, unlisted=None, listed=None):
     listed, whose listing fails part-way, or on a share that does not answer within its wait
     (a share dropping mid-walk, #2104), is passed over and, when `unlisted` (a list) is given,
     appended to it: what it holds was not looked at, which is not the same as not there (#1356). `listed(folder, photos)`
-    is told each folder listed, once its photos are handed on: how far a long walk has got."""
+    is told each folder listed, once its photos are handed on: how far a long walk has got. A mount on a network
+    filesystem is in no listing (shares.Listing's `passed_over`): never walked into, and appended to `unlisted` as one
+    not listed."""
     pending = [paths.stored(folder)]
     while pending:
         current = pending.pop()
@@ -344,6 +346,8 @@ def photo_entries(folder, unlisted=None, listed=None):
             if unlisted is not None:
                 unlisted.append(current)
             continue
+        if unlisted is not None:
+            unlisted.extend(listing.passed_over)
         subfolders, media = split_listing(listing)
         yield from media
         if listed is not None:
