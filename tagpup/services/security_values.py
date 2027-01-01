@@ -8,7 +8,8 @@ values held above this layer (tagpup.web's request threads and bodies, a link's 
 tagpup.logs' refused-requests log; tagpup.jobs' watch of the public address), which a service may not import
 (tests/test_layers.py), are given in a `Held`, built by the one route that asks from those modules' constants.
 
-Every value is shown; none is changed here yet (`editable` null, `may_edit` false: the plan's SP4a). A `Limit` (so many
+Every value is shown; the few the admin may tighten (tagpup.services.security_settings) carry their `editable` bounds,
+their value now and where it is set, and the file's entries it ignored; `may_edit` is the route's to say. A `Limit` (so many
 in a window, then refused for a while) is one value said as one sentence, never three rows. A duration is said in words
 by tagpup.core.durations; a number of bytes is the page's to say (web/common/sizes.js).
 """
@@ -17,7 +18,7 @@ from typing import Any, Callable, NamedTuple, Tuple
 
 from tagpup.core import durations
 from tagpup.services import accounts, alerts, connected_accounts, days_changes, link_tokens, photos, public_door
-from tagpup.services import resource_health, share_links, usage
+from tagpup.services import resource_health, security_settings, share_links, usage
 from tagpup.services.sources import drop
 from tagpup.store import usage as usage_records
 
@@ -25,8 +26,8 @@ from tagpup.store import usage as usage_records
 #: of things, of bytes, a `Limit` ({"failures", "window", "lock"}, its seconds), or a share of a whole (0 to 1).
 SECONDS, DAYS, COUNT, BYTES, LIMIT, SHARE = "seconds", "days", "count", "bytes", "limit", "share"
 UNITS = (SECONDS, DAYS, COUNT, BYTES, LIMIT, SHARE)
-#: Where a value is set, in the words of tagpup.services.home_status._fixed: every one is the code's today.
-CODE = "code"
+#: Where a value is set, in the words of tagpup.services.home_status._fixed: the code's, or the security file's.
+CODE, SECURITY_FILE = "code", "security file"
 
 
 class Held(NamedTuple):
@@ -101,11 +102,11 @@ GROUPS = (
     )),
     Group("sessions", "Sessions and confirming it's you", (
         Value("short_session", "A session of an admin or contributor who did not choose to stay signed in, from its "
-              "last use", SECONDS, lambda held: accounts.SHORT_SESSION),
+              "last use", SECONDS, lambda held: security_settings.SHORT_SESSION),
         Value("long_session", "A viewer's session, or one that chose to stay signed in, from its last use", DAYS,
-              lambda held: accounts.LONG_SESSION),
+              lambda held: security_settings.LONG_SESSION),
         Value("most_session", "The longest any session lasts from its sign-in, however often it is used", DAYS,
-              lambda held: accounts.MOST_SESSION),
+              lambda held: security_settings.MOST_SESSION),
         Value("seen_every", "How often a session's last use is written", SECONDS, lambda held: accounts.SEEN_EVERY),
         Value("recent_sign_in", "How long after signing in or confirming it's you a way in may be made or changed",
               SECONDS, lambda held: accounts.RECENT_SIGN_IN),
@@ -113,7 +114,8 @@ GROUPS = (
         Value("events_shown", "Events listed on one person's page", COUNT, lambda held: held.events_shown),
     )),
     Group("ways_in", "Ways in", (
-        Value("invite_lifetime", "How long an invite link works, once", DAYS, lambda held: accounts.INVITE_LIFETIME),
+        Value("invite_lifetime", "How long an invite link works, once", DAYS,
+              lambda held: security_settings.INVITE_LIFETIME),
         Value("phone_link_lifetime", "How long an Add a phone link works, once", SECONDS,
               lambda held: accounts.PHONE_LINK_LIFETIME),
         Value("ceremony_lifetime", "How long a passkey, or Sign in with Google, may take to finish", SECONDS,
@@ -324,15 +326,43 @@ def said(unit, value):
     return None
 
 
-def answer(held):
-    """The reply of GET /api/activity/security: every group, each value with its default, read from its constant now.
-    Nothing is changed through it yet: `editable` null, `file` null, nothing `ignored`, `may_edit` false."""
+def _unit_of(key):
+    return next(value.unit for group in GROUPS for value in group.values if value.key == key)
+
+
+def length_of(key, number):
+    """The length a POST's `number` of an editable value's unit (seconds or days, as the reply says it) is, or None: a
+    key not editable, or a number that is not a whole one (a bool, a float, a string) or too large to be a length."""
+    if key not in security_settings.EDITABLE or type(number) is not int:
+        return None
+    try:
+        return datetime.timedelta(**{"days" if _unit_of(key) == DAYS else "seconds": number})
+    except OverflowError:
+        return None
+
+
+def answer(held, accounts_file, may_edit, file_shown):
+    """The reply of GET /api/activity/security: every group, each value with its default read from its constant now,
+    and an editable one (security_settings.EDITABLE) its value in the home of `accounts_file`, where it is set and its
+    `editable` bounds in its unit; `ignored`, each entry of the security file it does not set and why; `unreadable`, why
+    the file cannot be read now, or None; `file` as `file_shown` names it (its whole path at this PC alone, the
+    route's to say), and `may_edit` as the route says."""
+    now = security_settings.read(accounts_file)
     groups = []
     for group in GROUPS:
         values = []
         for value in group.values:
             default = as_reply(value.unit, value.read(held))
-            values.append({"key": value.key, "label": value.label, "value": default, "default": default,
-                           "said": said(value.unit, default), "unit": value.unit, "set_in": CODE, "editable": None})
+            current, set_in, editable = default, CODE, None
+            if value.key in security_settings.EDITABLE:
+                current = as_reply(value.unit, now.values[value.key])
+                set_in = SECURITY_FILE if value.key in now.set_here else CODE
+                least, most, step = security_settings.bounds(value.key)
+                editable = {"min": as_reply(value.unit, least), "max": as_reply(value.unit, most),
+                            "step": as_reply(value.unit, step)}
+            values.append({"key": value.key, "label": value.label, "value": current, "default": default,
+                           "said": said(value.unit, current), "unit": value.unit, "set_in": set_in,
+                           "editable": editable})
         groups.append({"id": group.id, "title": group.title, "values": values})
-    return {"groups": groups, "file": None, "ignored": [], "may_edit": False}
+    return {"groups": groups, "file": file_shown, "ignored": [{"key": key, "why": why} for key, why in now.ignored],
+            "unreadable": now.trouble, "may_edit": may_edit}

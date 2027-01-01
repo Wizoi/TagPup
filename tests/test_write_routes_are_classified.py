@@ -47,6 +47,7 @@ ALLOWED = {
     "/api/alerts/test": "sends a test phone alert; writes nothing",
     "/api/activity/public-address/close": "the home's public address switch file and its accounts file's sessions, never a library: no data",
     "/api/activity/public-address/open": "the home's public address switch file and an accounts event, never a library: no data",
+    "/api/activity/security/set": "the home's security settings file beside the accounts file and an accounts event, never a library: no data",
     "/api/photo/open": "opens the file in the viewer; no data",
     "/api/browse-folder": "opens the folder dialog on this PC (a POST so no page of another site can embed it); no data",
     "/api/photo/open-explorer": "shows the file in Explorer; no data",

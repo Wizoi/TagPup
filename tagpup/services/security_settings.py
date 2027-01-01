@@ -1,0 +1,327 @@
+"""The security values the admin may change, each within its bounds: the one place their value, default and bounds live
+(docs/plans/security-page.md, "The mechanisms" and "What holds"; the owner's answers Q1 to Q4, 2026-12-31).
+
+- **The file**: FILE beside the home's accounts file, a JSON object of `version` and, by each value's key, a whole
+  number of seconds; a value at its default is not in it. Written whole and renamed into place (`write`), its one caller
+  accounts.change_security_value, which writes the account event and tells the phone. Each reader names the home by its
+  accounts file, as every accounts function is given its path: one process a door, each reading the file of its own home.
+- **Read at use** (`value`): every reader asks when it acts, never a copy taken at import. The file is read again only
+  when its modification time or size changed (one stat a read, as public_door's switch), and what it holds is checked at
+  every read by the same rules as the write: an entry unknown, of the wrong type (a bool, a float, a string) or out of
+  bounds is ignored and listed (`read`), its default holding, never clamped; a rule across values broken (IN_ORDER) puts
+  every value of it back to its default. A file that is not there: every default. A file that cannot be read or is not
+  an object: the values last read well kept (at a start, none: every default), a warning logged and told once
+  (`when_unreadable`, set by tagpup.services.alerts), the trouble said (`read`) until it reads well again. Never
+  Unavailable to a reader: a session check that refused would lock the owner out. Windows refuses a rename over the
+  file while a reader holds it open, and a reader's open while the rename is under way: each waits the other out
+  (`_while_held`), so neither is a refused change nor trouble told; a file held for longer is waited on once.
+- **Only tightening** (the owner's answer Q2): each value's most is its default, read when asked, so a test that needs a
+  value below its bounds patches the default here, the one seam.
+
+Imports only tagpup.core: tagpup.services.alerts and accounts import it (docs/plans/security-page.md).
+"""
+import datetime
+import json
+import logging
+import os
+import threading
+import time
+from typing import Dict, NamedTuple, Optional, Tuple
+
+from tagpup.core import durations
+from tagpup.core.result import Unavailable
+
+logger = logging.getLogger(__name__)
+
+#: The file beside the accounts file (the owner's answer Q1).
+FILE = "security-settings.json"
+VERSION = 1
+HOUR = datetime.timedelta(hours=1)
+DAY = durations.DAY
+
+#: The defaults, each the most its value may be set to. A contributor's or an admin's session, sliding.
+SHORT_SESSION = datetime.timedelta(hours=12)
+#: A viewer's session, and anyone's who asked to stay signed in, sliding.
+LONG_SESSION = datetime.timedelta(days=30)
+#: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
+MOST_SESSION = datetime.timedelta(days=90)
+#: How long an invite works, once.
+INVITE_LIFETIME = datetime.timedelta(days=7)
+
+
+class Editable(NamedTuple):
+    """A value that may be changed: the constant of this module holding its default (its most), its least, the step it
+    is set in, and what a sentence calls it."""
+    default: str
+    least: datetime.timedelta
+    step: datetime.timedelta
+    called: str
+
+
+#: Each editable value by its key, the catalogue's (tagpup.services.security_values) and the file's.
+EDITABLE = {
+    "short_session": Editable("SHORT_SESSION", HOUR, HOUR, "an admin's or a contributor's session"),
+    "long_session": Editable("LONG_SESSION", DAY, DAY, "a session that stays signed in"),
+    "most_session": Editable("MOST_SESSION", 7 * DAY, DAY, "the longest session"),
+    "invite_lifetime": Editable("INVITE_LIFETIME", DAY, DAY, "an invite"),
+}
+#: The rules across values: each tuple's values, in order, each at most the next.
+IN_ORDER = (("short_session", "long_session", "most_session"),)
+
+UNKNOWN = "not a value changed here"
+NOT_WHOLE = "not a whole number of seconds"
+OUT_OF_ORDER = "back to its default: %s is at most %s, and %s at most %s"
+TROUBLE = "The security settings file %s: the values read before it hold, or the defaults."
+
+
+class Bounds(NamedTuple):
+    least: datetime.timedelta
+    most: datetime.timedelta
+    step: datetime.timedelta
+
+
+class Read(NamedTuple):
+    """What holds now: `values` every editable value's length, `set_here` the keys the file sets, `ignored` each
+    (key, why) the file holds but does not set, `trouble` why the file cannot be read now, or None."""
+    values: Dict[str, datetime.timedelta]
+    set_here: frozenset
+    ignored: Tuple[Tuple[str, str], ...]
+    trouble: Optional[str]
+
+
+class Written(NamedTuple):
+    """A write's answer: `refused` why it was not made, else None and `was` the value before it."""
+    refused: Optional[str]
+    was: Optional[datetime.timedelta]
+
+
+#: How long a rename over the file or a read of it waits out another handle on it (`_while_held`).
+HELD_WAIT = 1.0
+
+_lock = threading.Lock()
+_write_lock = threading.Lock()
+#: The last good read of each file, by its stamp: {file: (stamp, entries)}; a stamp None for a file not there.
+_kept = {}
+#: Each file that cannot be read now: {file: (its stamp, or None where it has none; why; whether it is read again
+#: only once the stamp changes: true of content that is no object, false of a file that could not be opened)}.
+_trouble = {}
+#: What tells the phone the file cannot be read (when_unreadable): None where nothing is set to.
+_tell = [None]
+
+
+def beside(accounts_file):
+    """The security file of the home whose accounts file is `accounts_file`."""
+    return os.path.join(os.path.dirname(os.path.abspath(accounts_file)), FILE)
+
+
+def when_unreadable(tell):
+    """`tell()` is called once each time the file turns unreadable: tagpup.services.alerts sets it to tell the phone."""
+    _tell[0] = tell
+
+
+def default(name):
+    return globals()[EDITABLE[name].default]
+
+
+def bounds(name):
+    """`name`'s least, most (its default, read now) and step."""
+    editable = EDITABLE[name]
+    return Bounds(editable.least, default(name), editable.step)
+
+
+def _whole(step):
+    return next(more for size, _one, more in durations.UNITS if size == durations.seconds_of(step))
+
+
+def _out_of_bounds(name, seconds):
+    """Why `seconds` is no value of `name`, or None."""
+    least, most, step = bounds(name)
+    if durations.seconds_of(least) <= seconds <= durations.seconds_of(most) and not seconds % durations.seconds_of(step):
+        return None
+    return "%s is %s to %s, in whole %s" % (EDITABLE[name].called.capitalize(), durations.said(least),
+                                            durations.said(most), _whole(step))
+
+
+def _checked(entries):
+    """(the lengths `entries` set, by key; the (key, why) they hold but do not set), by the rules of the write."""
+    lengths, ignored = {}, []
+    for key, entry in entries.items():
+        if key == "version":
+            continue
+        if key not in EDITABLE:
+            ignored.append((key, UNKNOWN))
+        elif type(entry) is not int:   # a bool is an int to isinstance: true is no number of seconds
+            ignored.append((key, NOT_WHOLE))
+        else:
+            why = _out_of_bounds(key, entry)
+            if why:
+                ignored.append((key, why))
+            else:
+                lengths[key] = datetime.timedelta(seconds=entry)
+    for rule in IN_ORDER:
+        held = [lengths.get(key, default(key)) for key in rule]
+        if any(shorter > longer for shorter, longer in zip(held, held[1:])):
+            for key in rule:
+                if key in lengths:
+                    del lengths[key]
+                    ignored.append((key, _order_said(rule)))
+    return lengths, tuple(ignored)
+
+
+def _order_said(rule):
+    called = [EDITABLE[key].called for key in rule]
+    return OUT_OF_ORDER % (called[0], called[1], called[1], called[2])
+
+
+def _entries(file):
+    """The file's object. ValueError when it is not JSON or not an object; OSError when it cannot be read."""
+    with open(file, encoding="utf-8") as handle:   # unbounded: the home's own settings file, not a photo
+        entries = json.load(handle)
+    if not isinstance(entries, dict):
+        raise ValueError("is not an object")
+    return entries
+
+
+def _while_held(action):
+    """`action()` (a rename over the file, an open of it), tried again while Windows refuses it because another handle
+    holds the file (PermissionError), for up to HELD_WAIT: a reader has it open, or a rename over it is under way."""
+    deadline = time.monotonic() + HELD_WAIT
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _troubled(file, stamp, why, until_changed=False):
+    """The entries last read well of `file`, now that it cannot be read (`why`); told once as it turns so."""
+    with _lock:
+        kept = _kept.get(file)
+        turned = file not in _trouble
+        _trouble[file] = (stamp, TROUBLE % why, until_changed)
+        tell = _tell[0]
+    if turned:
+        logger.warning(TROUBLE, why)
+        if tell is not None:
+            tell()
+    return kept[1] if kept else {}
+
+
+def _now(file):
+    """The entries of `file` in force: read again when its stamp changed, else as last read. A file that could not be
+    opened is looked at again by every read, and waited on (`_while_held`) only by the first: held for long, it does
+    not hold up every request."""
+    try:
+        status = os.stat(file)   # unbounded: the home's own settings file, not a photo
+    except FileNotFoundError:
+        stamp = None
+    except OSError as e:
+        return _troubled(file, None, "cannot be looked at (%s)" % type(e).__name__)
+    else:
+        stamp = (status.st_mtime_ns, status.st_size)
+    with _lock:
+        kept, trouble = _kept.get(file), _trouble.get(file)
+    if trouble is None and kept is not None and kept[0] == stamp:
+        return kept[1]
+    seen = trouble is not None and stamp is not None and trouble[0] == stamp
+    if seen and trouble[2]:
+        return kept[1] if kept else {}
+    try:
+        if stamp is None:
+            entries = {}
+        else:
+            entries = _entries(file) if seen else _while_held(lambda: _entries(file))
+    except ValueError as e:
+        why = e if str(e) == "is not an object" else type(e).__name__
+        return _troubled(file, stamp, "is not one (%s)" % why, until_changed=True)
+    except OSError as e:
+        return _troubled(file, stamp, "cannot be read (%s)" % type(e).__name__)
+    with _lock:
+        _kept[file] = (stamp, entries)
+        was = _trouble.pop(file, None)
+    if was is not None:
+        logger.info("The security settings file can be read again.")
+    return entries
+
+
+def read(accounts_file):
+    """What holds now in the home of `accounts_file` (Read), checked as the write checks."""
+    file = beside(accounts_file)
+    lengths, ignored = _checked(_now(file))
+    with _lock:
+        trouble = _trouble.get(file)
+    return Read({name: lengths.get(name, default(name)) for name in EDITABLE}, frozenset(lengths), ignored,
+                trouble[1] if trouble else None)
+
+
+def value(name, accounts_file):
+    """`name`'s length now in the home of `accounts_file`: the file's, checked, else its default."""
+    lengths, _ignored = _checked(_now(beside(accounts_file)))
+    return lengths.get(name, default(name))
+
+
+def _refusal(name, length, held):
+    """Why `name` may not be `length` while the others are `held`, or None: its bounds, then each rule across values."""
+    if name not in EDITABLE:
+        return UNKNOWN.capitalize() + "."
+    why = _out_of_bounds(name, durations.seconds_of(length))
+    if why:
+        return why + "."
+    for rule in IN_ORDER:
+        if name not in rule:
+            continue
+        at = rule.index(name)
+        for other in rule[:at]:
+            if held[other] > length:
+                return "That is shorter than %s, set to %s: change that first." % (
+                    EDITABLE[other].called, durations.said(held[other]))
+        for other in rule[at + 1:]:
+            if held[other] < length:
+                return "That is longer than %s, set to %s: change that first." % (
+                    EDITABLE[other].called, durations.said(held[other]))
+    return None
+
+
+def _write_file(file, entries):
+    """The file written whole beside its final name and renamed over it: a crash leaves the old one or the new one."""
+    temporary = "%s.%d.tmp" % (file, os.getpid())
+    try:
+        with open(temporary, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(entries, handle, indent=2, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        _while_held(lambda: os.replace(temporary, file))
+    except OSError as e:
+        raise Unavailable("The security settings file cannot be written (%s)." % type(e).__name__) from e
+    finally:
+        if os.path.exists(temporary):   # unbounded: the home's own settings file, not a photo
+            os.remove(temporary)
+
+
+def write(accounts_file, name, length):
+    """`name` set to `length` in the home of `accounts_file`, asked by the rules of every read first (Written): the file
+    written whole from the values it sets well and this one, so an entry it ignored goes with the write. Its one caller
+    is accounts.change_security_value, inside the accounts file's write, which serializes two servers of a home.
+    Unavailable when the file cannot be read (a hand edit is never written over) or written."""
+    file = beside(accounts_file)
+    with _write_lock:
+        try:
+            entries = _while_held(lambda: _entries(file))
+        except FileNotFoundError:
+            entries = {}
+        except (OSError, ValueError) as e:
+            raise Unavailable(TROUBLE % ("cannot be read (%s)" % type(e).__name__)
+                              + " Put it right or remove it, then change the value again.") from e
+        lengths, _ignored = _checked(entries)
+        held = {key: lengths.get(key, default(key)) for key in EDITABLE}
+        why = _refusal(name, length, held)
+        if why:
+            return Written(why, None)
+        lengths[name] = length
+        kept = {key: durations.seconds_of(held) for key, held in lengths.items() if held != default(key)}
+        _write_file(file, dict(kept, version=VERSION))
+        with _lock:
+            _kept.pop(file, None)
+        return Written(None, held[name])

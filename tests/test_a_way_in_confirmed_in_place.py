@@ -28,7 +28,7 @@ import own_home  # noqa: E402
 
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, oauth_clients  # noqa: E402
+from tagpup.services import accounts, oauth_clients, security_settings  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import accounts as store  # noqa: E402
 from tagpup.web import auth, security  # noqa: E402
@@ -345,7 +345,7 @@ class WhatIsRefused(ConfirmInPlace):
                 self.assertEqual(200, desk.get("/api/account", base_url=REMOTE).status_code)
         ends = lambda: store.read(self.accounts, lambda cur: store.session(cur, token_hash)[2])   # noqa: E731
         before = ends()
-        self.assertEqual(accounts._text(START + accounts.MOST_SESSION), before, "capped at 90 days from the sign-in")
+        self.assertEqual(accounts._text(START + security_settings.MOST_SESSION), before, "capped at 90 days from the sign-in")
         with at(89 * 24 * 60 + 1):
             self.assertEqual(200, self.confirmed(desk)[0])
         self.assertEqual(before, ends(), "a confirm marks the session; it does not renew it")

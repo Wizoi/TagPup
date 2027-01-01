@@ -9,7 +9,8 @@ docs/plans/door-hardening.md, DH4), the one place every kind of alert and its se
   the queue is full (dropped and counted, `Sender.dropped`).
 - **A budget per kind**: at most PER_HOUR an hour and PER_DAY a day of each kind, so a flood of one kind (thirty requests
   to join) leaves another (a sign-in locked) its own. The last one a budget allows says that kind is paused
-  (PAUSED_HOUR, PAUSED_DAY). Budgets are this process's: two servers at once (a hand-over, a server run from the
+  (PAUSED_HOUR, PAUSED_DAY). A kind in UNBUDGETED has none: a security value changed is told each time, so changes
+  made to spend a budget cannot silence the next (docs/plans/security-page.md, "What holds"). Budgets are this process's: two servers at once (a hand-over, a server run from the
   repository beside the installed one) each send their own.
 - **Sending**: the sender's one thread posts each sentence as ntfy's JSON (`topic`, `message`, `title`, and
   `priority` HIGH for a kind in LOUD: a day's second mark) to the server's
@@ -32,7 +33,7 @@ import time
 import urllib.parse
 
 from tagpup.core.result import Result, Unavailable
-from tagpup.services import https_json
+from tagpup.services import https_json, security_settings
 from tagpup.store import accounts as accounts_store
 
 logger = logging.getLogger(__name__)
@@ -55,6 +56,10 @@ MANY_CHANGES = "a day of many changes"
 ADDRESS_CLOSED = "public address closed"
 ADDRESS_OPENED = "public address opened"
 ADDRESS_SILENT = "public address not answering"
+#: A security value changed on Admin > Security (accounts.change_security_value), and the file that holds them turned
+#: unreadable (tagpup.services.security_settings): neither sentence names a value or a setting, since it goes to ntfy.
+SECURITY_CHANGED = "security value changed"
+SECURITY_FILE_UNREADABLE = "security file unreadable"
 
 #: Each kind's sentence, and its sentence with a number (one %d) or None when the kind takes none. The words are
 #: accounts.door_words': "public address", "private address", "this PC".
@@ -89,6 +94,9 @@ KINDS = {
     ADDRESS_CLOSED: ("The public address was closed: the private address and this PC still reach TagPup.", None),
     ADDRESS_OPENED: ("The public address was opened again.", None),
     ADDRESS_SILENT: ("The public address is not answering.", None),
+    SECURITY_CHANGED: ("A security setting was changed: Admin, Security shows what it is now.", None),
+    SECURITY_FILE_UNREADABLE: ("The security settings file cannot be read: the settings read before it hold. Admin, "
+                               "Security says more.", None),
 }
 
 #: What the test sends (`alerts test`, /api/alerts/test): not a kind, never budgeted, sent at once.
@@ -101,6 +109,8 @@ TITLE = "TagPup"
 #: breaks through do-not-disturb, too loud for a daily count). Every other kind is sent at the default.
 HIGH = 4
 LOUD = frozenset({MANY_VIEWS_AGAIN, MANY_DOWNLOADS_AGAIN})
+#: The kinds outside every budget: each is told, whatever was sent before it.
+UNBUDGETED = frozenset({SECURITY_CHANGED})
 
 #: The most of one kind sent in an hour and in a day; the last one allowed carries what it says of the pause.
 PER_HOUR, PER_DAY = 5, 20
@@ -120,6 +130,10 @@ def sentence(kind, n=None):
     if counted is None or not isinstance(n, int) or isinstance(n, bool) or n < 0:
         raise ValueError("the alert %r takes no such number" % kind)
     return counted % n
+
+
+# The phone told when the security settings file turns unreadable: the leaf imports no service, so it is given this.
+security_settings.when_unreadable(lambda: tell(SECURITY_FILE_UNREADABLE))
 
 
 # ---- The settings --------------------------------------------------------------------------------------------------
@@ -335,13 +349,14 @@ class Sender:
         return False
 
     def put(self, kind, text):
-        """Queue `text`, of `kind`, within its budget, HIGH for a kind in LOUD: whether it was queued."""
+        """Queue `text`, of `kind`, within its budget (none for UNBUDGETED), HIGH for a kind in LOUD: whether it was
+        queued."""
         with self._ready:
             if len(self._queue) >= MOST_QUEUED:
                 self.dropped += 1
                 self._say("full", "Phone alerts: the queue is full; %d dropped since the server started.", self.dropped)
                 return False
-            paused = self._spend(kind)
+            paused = "" if kind in UNBUDGETED else self._spend(kind)
             if paused is None:
                 return False
             self._queue.append((text + paused, HIGH if kind in LOUD else None))

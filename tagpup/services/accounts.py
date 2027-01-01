@@ -60,7 +60,7 @@ from tagpup.core import dates, durations
 from tagpup.core import library as core_library
 from tagpup.core import paths
 from tagpup.core.result import CONFIRM, Result, Unavailable
-from tagpup.services import alerts, passkeys
+from tagpup.services import alerts, passkeys, security_settings
 from tagpup.store import accounts as store
 from tagpup.store import db
 
@@ -170,20 +170,15 @@ PASSKEY_NOT_CONFIRMED = "That passkey did not confirm it's you. Try again, or us
 REMOVE_PASSKEY_AT_THE_PRIVATE_ADDRESS = ("A passkey of the private address is removed there, not here: here a session "
                                          "is a contributor's.")
 
-INVITE_LIFETIME = datetime.timedelta(days=7)
-#: How long the admin's link to add a phone works (make_phone_link).
+#: How long an invite works, and a session's lengths (SHORT_SESSION, LONG_SESSION, MOST_SESSION): the admin's to tighten,
+#: each read when it is used (tagpup.services.security_settings, docs/plans/security-page.md).
+#: How long the admin's link to add a phone works (make_phone_link): fixed, never shortened by them.
 PHONE_LINK_LIFETIME = datetime.timedelta(minutes=10)
 #: How long a ceremony (a passkey's options until its answer) may take.
 CEREMONY_LIFETIME = datetime.timedelta(minutes=5)
 #: How long a new passkey is shown to its person as one added lately (`_new_passkeys`): on My account, and in what Sign
 #: out everywhere else and a new password answer, since neither ends it.
 NEW_PASSKEY_SHOWN = datetime.timedelta(days=7)
-#: A viewer's session, and anyone's who asked to stay signed in, sliding.
-LONG_SESSION = datetime.timedelta(days=30)
-#: The most a session lives from its sign-in, however often it is used (owner, 2026-12-11).
-MOST_SESSION = datetime.timedelta(days=90)
-#: A contributor's or an admin's session, sliding.
-SHORT_SESSION = datetime.timedelta(hours=12)
 #: A session's last sight is written at most this often.
 SEEN_EVERY = datetime.timedelta(minutes=1)
 EVENTS_KEPT = datetime.timedelta(days=365)
@@ -191,6 +186,11 @@ EVENTS_KEPT = datetime.timedelta(days=365)
 VIEWING_CLEARED, RECORDING_ON, RECORDING_OFF = "viewing cleared", "recording on", "recording off"
 #: The event of a person or a public link taking past a day's mark (tagpup.services.usage; mark_event): its alert queued.
 MARK_PASSED = "passed a day's mark"
+#: The event of a security value changed on Admin > Security (change_security_value): its key, what it was and is, who.
+SECURITY_VALUE_CHANGED = "security value changed"
+#: What the admin at the private address is told who last proved it is them longer ago than RECENT_SIGN_IN.
+CONFIRM_TO_CHANGE = ("Confirm it's you first: a security setting is changed only in the %s after you sign in or "
+                     "confirm." % RECENTLY)
 
 MIN_PASSWORD = 10
 #: The commonest passwords of ten characters or more, refused whatever their case.
@@ -355,7 +355,20 @@ def signed_in_by_door(path):
     account), Unavailable when it cannot be read within OWNER_READ_WAIT."""
     if not store.is_there(path):
         return {}
-    return store.read(path, lambda cur: store.sessions_by_door(cur, _text(_now())), timeout=OWNER_READ_WAIT)
+    return store.read(path, _signed_in_by_door, timeout=OWNER_READ_WAIT)
+
+
+def _signed_in_by_door(cur):
+    """signed_in_by_door's count of `cur`'s file: a session counts while it has not ended by its stored end nor by
+    today's lengths (_ends), so one a lowered length ended is not counted though nobody used it since."""
+    now, lengths, people, counted = _now(), security_settings.read(db.file_of(cur)).values, {}, {}
+    for door, person_id, seen, created, keep, *_ in store.open_sessions(cur, _text(now)):
+        if person_id not in people:
+            people[person_id] = _person(cur, store.person(cur, person_id=person_id))
+        person = people[person_id]
+        if person is not None and now < _ends(lengths, _instant(seen), _instant(created), person, keep):
+            counted[door] = counted.get(door, 0) + 1
+    return counted
 
 
 #: The events of the public address's switch (tagpup.services.public_door), by the admin of `by` or this PC.
@@ -584,6 +597,69 @@ def mark_event(path, alert, n, login, link=None):
             _event(conn, now, None, MARK_PASSED, detail="%s, through link %d%s" % (said, link, made))
         return 1
     return store.write(path, run)
+
+
+def change_security_value(path, name, length, person=None, address=None):
+    """The one write of a security value the admin may change (tagpup.services.security_settings; docs/plans/
+    security-page.md, "The one write"): `name` set to `length`, asked by its bounds and the rules across values, the file
+    written inside the accounts file's write (two servers of one home, one after the other), then its event
+    (SECURITY_VALUE_CHANGED: its key, what it was and is, and who), then the owner's phone told outside every budget, in
+    a sentence naming no value (alerts.SECURITY_CHANGED). `person`, the admin at the private address (None for this PC),
+    confirms first when they did not lately (unconfirmed, CONFIRM_TO_CHANGE). In the same write every open session's
+    and outstanding invite's stored end is brought down to where the new lengths end it (_end_by_today), so what a
+    lowered length ended stays ended when it is raised again. A Result: changed 1, or 0 when it was that already (no
+    event, nothing told); refused with why; details `told`, whether the alert was queued, and `ended`, how many sessions
+    and invites it brought to an earlier end. Unavailable when
+    the security file cannot be read or either file cannot be written: nothing changed then but, when the accounts
+    file's commit itself fails after the file was renamed, the value without its event."""
+    if person is not None:
+        refusal = unconfirmed(path, person, CONFIRM_TO_CHANGE)
+        if refusal is not None:
+            return refusal
+    by = person.id if person is not None else None
+    now = _now()
+    first = {}
+
+    def run(conn):
+        written = security_settings.write(path, name, length)
+        if written.refused:
+            return written.refused
+        was = first.setdefault("was", written.was)   # a run again after a busy commit finds the file written already
+        if was == length:
+            return 0
+        first["ended"] = _end_by_today(conn, now)
+        _event(conn, now, by, SECURITY_VALUE_CHANGED, address, "%s, %d to %d seconds, %s" % (
+            name, durations.seconds_of(was), durations.seconds_of(length), _by(by)))
+        return 1
+    done = store.write(path, run)
+    if isinstance(done, str):
+        return Result.refusing(done)
+    result = Result(attempted=1, changed=done)
+    result.details["told"] = bool(done) and alerts.tell(alerts.SECURITY_CHANGED)
+    result.details["ended"] = first.get("ended", 0) if done else 0
+    if done:
+        logger.info("A security value was changed: %s, %s; %d sessions and invites end sooner.", name, _by(by),
+                    result.details["ended"])
+    return result
+
+
+def _end_by_today(conn, now):
+    """Every open session's and outstanding invite's stored end brought down to where today's lengths end it (_ends;
+    an invite's making + invite_lifetime, _invited), in change_security_value's write: a lowered length's end is then
+    the stored one, which a raised length never moves later (it reaches a session at its next touch, _expiry), and
+    which the write that spends an invite asks (store.use_invite). A phone link keeps the end it was made with. How
+    many rows it brought down."""
+    lengths, people, ended = security_settings.read(db.file_of(conn)).values, {}, 0
+    for _door, person_id, seen, created, keep, token_hash, stored in store.open_sessions(conn, _text(now)):
+        if person_id not in people:
+            people[person_id] = _person(conn, store.person(conn, person_id=person_id))
+        if people[person_id] is not None:   # a person turned off: their turning off ended their sessions
+            ends = _text(_ends(lengths, _instant(seen), _instant(created), people[person_id], keep))
+            ended += store.end_session_at(conn, token_hash, ends) if ends < stored else 0
+    for token_hash, created, stored in store.open_invites(conn, _text(now), store.INVITE):
+        ends = _text(_instant(created) + lengths["invite_lifetime"])
+        ended += store.end_invite_at(conn, token_hash, ends) if ends < stored else 0
+    return ended
 
 
 def viewing_event(path, kind, detail=None, by=None, address=None):
@@ -1002,7 +1078,8 @@ def remove_request(path, person_id, by=None, address=None):
 
 
 def invite(path, person_id, by=None, address=None, asker=None):
-    """A one-time invite for the person, good for INVITE_LIFETIME; an earlier one of theirs stops working, and so do their
+    """A one-time invite for the person, good for today's invite lifetime (security_settings, INVITE_LIFETIME), which a
+    lowered one shortens at its use (_invited); an earlier one of theirs stops working, and so do their
     password, passkeys, sessions and the provider account bound to them, with an email they set themselves (an email the
     admin set is kept; owner, 2026-12-30): a new invite is how a way in is reset, a lost phone's passkey with it.
     Refused SIGN_IN_TO_INVITE as CONFIRM when `asker`, the admin's Person at the remote door (None for this PC and for a
@@ -1020,7 +1097,7 @@ def invite(path, person_id, by=None, address=None, asker=None):
         if row["disabled_at"]:
             return DISABLED
         holder["admin"] = bool(row["is_admin"])
-        holder["expires_at"] = _text(now + INVITE_LIFETIME)
+        holder["expires_at"] = _text(now + security_settings.value("invite_lifetime", path))
         store.replace_invites(conn, person_id, _token_hash(token), _text(now), holder["expires_at"], store.INVITE)
         store.set_password(conn, person_id, None, _text(now))
         ended = _ways_in_ended(conn, person_id)
@@ -1053,10 +1130,17 @@ def sign_out_everywhere(path, person_id, by=None, address=None, asker=None):
 
 
 def _sessions(cur, person_id, token_hash, now):
-    """The person's sessions that have not expired at `now`, as sessions_of gives them."""
+    """The person's sessions that have not ended at `now`, as sessions_of gives them: past neither their stored end nor
+    where today's lengths end them (_ends), so one a lowered length ended is not listed though nobody used it since.
+    None for a person turned off, whose sessions their turning off ended."""
+    person = _person(cur, store.person(cur, person_id=person_id))
+    if person is None:
+        return []
+    lengths = security_settings.read(db.file_of(cur)).values
     return [{"id": row[0], "created_at": row[1], "last_seen_at": row[2], "expires_at": row[3], "keep": bool(row[4]),
              "door": row[5], "user_agent": row[6], "address": row[7], "yours": bool(row[8])}
-            for row in store.sessions_of(cur, person_id, token_hash, _text(now))]
+            for row in store.sessions_of(cur, person_id, token_hash, _text(now))
+            if now < _ends(lengths, _instant(row[2]), _instant(row[1]), person, row[4])]
 
 
 def sessions_of(path, person_id, token=None):
@@ -1370,18 +1454,28 @@ def sign_out_elsewhere(path, asker, token, address=None):
 
 # --- sessions ---
 
-def _lifetime(person, keep):
-    """A session's sliding lifetime by role (owner, 2026-12-11, docs/plans/logins-roles-and-public-access.md, question 8):
-    LONG_SESSION for a viewer, and for anyone whose sign-in asked to stay signed in; SHORT_SESSION for an admin or a
-    contributor otherwise. A viewer's invite, which asks no "keep", opens one of LONG_SESSION."""
+def _lifetime(lengths, person, keep):
+    """A session's sliding lifetime by role (owner, 2026-12-11, docs/plans/logins-roles-and-public-access.md, question 8),
+    of `lengths` (security_settings.read's values): long_session for a viewer, and for anyone whose sign-in asked to stay
+    signed in; short_session for an admin or a contributor otherwise. A viewer's invite, which asks no "keep", opens a
+    long one."""
     if keep or not (person.is_admin or CONTRIBUTOR in person.roles.values()):
-        return LONG_SESSION
-    return SHORT_SESSION
+        return lengths["long_session"]
+    return lengths["short_session"]
 
 
-def _expiry(now, created, person, keep):
-    """Where a session seen at `now` ends: its sliding lifetime on, never past MOST_SESSION from `created`."""
-    return _text(min(now + _lifetime(person, keep), created + MOST_SESSION))
+def _ends(lengths, seen, created, person, keep):
+    """Where a session last seen at `seen` and opened at `created` ends by today's lengths (security_settings): its
+    sliding lifetime on from `seen`, never past most_session from `created`. The one rule of a session's end: written
+    when it is opened or seen (_expiry), brought down by a change of a length (_end_by_today) and asked again at each
+    use (session), so a lowered length ends what is open at its next request, stays ended when it is raised again, and
+    a raised one reaches it at its next touch."""
+    return min(seen + _lifetime(lengths, person, keep), created + lengths["most_session"])
+
+
+def _expiry(path, now, created, person, keep):
+    """The stored end of a session seen at `now` (_ends)."""
+    return _text(_ends(security_settings.read(path).values, now, created, person, keep))
 
 
 class _Shut(NamedTuple):
@@ -1429,8 +1523,8 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way, publi
         return shut
     token = secrets.token_urlsafe(32)
     store.end_sessions_of(conn, person.id, expired_before=_text(now))
-    store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(now, now, person, keep), keep,
-                      session_door, user_agent, address)
+    store.add_session(conn, _token_hash(token), person.id, _text(now), _expiry(db.file_of(conn), now, now, person, keep),
+                      keep, session_door, user_agent, address)
     _event(conn, now, person.id, "signed in", address,
            "by %s%s" % (way, "" if session_door == door else ", as a public session"), door=door)
     return token
@@ -1438,8 +1532,10 @@ def _open_session(conn, now, person, keep, door, user_agent, address, way, publi
 
 def session(path, token):
     """The Person a session token is, with when it was last proven (confirmed_at: the later of its opening and its last
-    confirm) and at which door (door), or None: unknown, ended, expired or disabled. Its expiry slides on, from its
-    opening (a confirm never moves it): written at most once a minute, and never by a clock that went back."""
+    confirm) and at which door (door), or None: unknown, ended, expired or disabled. It has expired at the least of its
+    stored end, its last sight + its lifetime and its opening + the most a session lives, those two by today's lengths
+    (_ends), so a length the admin lowered ends it at this request. Its expiry slides on, from its opening (a confirm
+    never moves it): written at most once a minute, and never by a clock that went back."""
     token_hash = _token_hash(token or "")
     now = _now()
 
@@ -1447,14 +1543,18 @@ def session(path, token):
         row = store.session(cur, token_hash)
         if row is None or now >= _instant(row[2]):
             return None, None
-        return _person(cur, store.person(cur, person_id=row[0])), row
+        person = _person(cur, store.person(cur, person_id=row[0]))
+        if person is None or now >= _ends(security_settings.read(path).values, _instant(row[1]), _instant(row[4]),
+                                          person, row[3]):
+            return None, None
+        return person, row
     person, row = store.read(path, look)
     if person is None:
         return None
     seen = _instant(row[1])
     if now - seen >= SEEN_EVERY:
         store.write(path, lambda conn: store.touch_session(
-            conn, token_hash, row[1], _text(now), _expiry(now, _instant(row[4]), person, row[3])))
+            conn, token_hash, row[1], _text(now), _expiry(path, now, _instant(row[4]), person, row[3])))
     opened = _instant(row[4])
     return replace(person, confirmed_at=max(opened, _instant(row[6])) if row[6] else opened,
                    confirmed_in_place=bool(row[6]), door=row[5])
@@ -1949,7 +2049,8 @@ def accept_invite(path, token, password, door, user_agent=None, address=None):
     hashed = hash_password(password)
 
     def accept(conn):
-        if not store.use_invite(conn, token_hash, _text(now), store.INVITE):
+        if _invited(conn, token_hash, now, store.INVITE) is None or not store.use_invite(
+                conn, token_hash, _text(now), store.INVITE):
             return None
         person = _person(conn, store.person(conn, person_id=found["id"]))
         if person is None:
@@ -2259,9 +2360,14 @@ def _asserted(path, keys, purpose, ceremony, credential, party, row, found, addr
 
 def _invited(cur, token_hash, now, purpose):
     """The person row of a link of `purpose` (store.INVITE, store.PHONE_LINK) unused and unexpired at `now`, or None:
-    an invite's ways never take a phone link, nor a phone link's an invite."""
+    an invite's ways never take a phone link, nor a phone link's an invite. An invite has expired at the lesser of its
+    stored end and its making + today's invite lifetime (security_settings), so one the admin shortened is; a phone link
+    keeps the end it was made with. Asked again in the write that spends an invite, so one shortened meanwhile (a
+    hand edit, a passkey ceremony begun before) is not taken."""
     row = store.invite(cur, token_hash, purpose)
     if row is None or row[2] or now >= _instant(row[1]):
+        return None
+    if purpose == store.INVITE and now >= _instant(row[3]) + security_settings.value("invite_lifetime", db.file_of(cur)):
         return None
     return store.person(cur, person_id=row[0])
 
@@ -2295,7 +2401,7 @@ def accept_invite_with_passkey(path, token, ceremony, credential, name, party, d
     def accept(conn):
         if store.passkey(conn, made.credential_id):
             return FAILED
-        person = _person(conn, store.person(conn, person_id=used[0]))
+        person = _person(conn, _invited(conn, token_hash, now, store.INVITE))
         if person is None or not store.use_invite(conn, token_hash, _text(now), store.INVITE):
             return INVITE_GONE
         store.end_sessions_of(conn, person.id)

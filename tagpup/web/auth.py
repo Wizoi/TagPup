@@ -50,7 +50,7 @@ from tagpup.core import actor
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
-from tagpup.services import link_tokens, passkeys, public_door
+from tagpup.services import link_tokens, passkeys, public_door, security_settings
 from tagpup.web import responses, roots_ingress, security
 from tagpup.web.identity import oidc
 
@@ -265,6 +265,8 @@ NEEDS = {
     **_each(ADMIN, "/api/activity/attention /api/activity/overview"),
     # Every security value with its default (docs/plans/security-page.md): the admin's, never the public door's capped one.
     **_each(ADMIN, "/api/activity/security"),
+    # A value of them changed (Q3): gated beside, as the public address's switch is (activity_routes._may_switch).
+    **_each(ADMIN, "/api/activity/security/set", "POST"),
     **_each(ADMIN, "/api/activity/storage"),
     **_each(ADMIN, "/api/activity/changes /api/activity/looked"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "
@@ -724,8 +726,10 @@ def _body():
 
 def _with_session(reply, token, keep):
     """`reply` carrying the session cookie of `token`, the one place its flags are spelled: `__Host-`, Secure,
-    HttpOnly, SameSite=Lax, Path=/, and LONG_SESSION with `keep`, else the browser's session."""
-    reply.set_cookie(COOKIE, token, max_age=int(accounts.LONG_SESSION.total_seconds()) if keep else None,
+    HttpOnly, SameSite=Lax, Path=/, and today's long_session with `keep` (security_settings), else the browser's
+    session."""
+    kept = security_settings.value("long_session", accounts_file()) if keep else None
+    reply.set_cookie(COOKIE, token, max_age=int(kept.total_seconds()) if kept else None,
                      path="/", secure=True, httponly=True, samesite="Lax")
     return reply
 
@@ -749,7 +753,7 @@ def door_here():
 
 @routes.post("/api/signin")
 def sign_in():
-    """A session for {"login", "password", "keep"}: its cookie set, `keep` for 30 days, else for the browser's
+    """A session for {"login", "password", "keep"}: its cookie set, `keep` for today's long_session, else for the browser's
     session. Every failure says one sentence (accounts.FAILED); the admin's login at the public door,
     accounts.ADMIN_BY_PASSKEY."""
     body = _body()
