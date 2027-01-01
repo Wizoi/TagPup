@@ -1,0 +1,146 @@
+"""The host in TagPup's container on a Linux server: what only Linux has of it (Integration, I90;
+docs/plans/linux-install.md, L7; owner: "Id want an appcontainer").
+
+What the owner lives through: the NAS restarts TagPup's container while an index runs. The container's stop is SIGINT
+(the image's STOPSIGNAL), which the host hears as the Ctrl+C WinSW sends, even started with it ignored; stopped for the
+owner, it stays up idle until the container is stopped, and then ends 0. It refuses, at its start, each in a sentence
+naming its fix: machine.json's cu121 variant (no release holds a Linux lock of it), a volume its group or others may
+write (chmod go-w), a volume on a network's or a program's (FUSE) filesystem, where SQLite's write-ahead log is not
+safe, and the server's own network (`network_mode: host`), where every program of the server reaches the local door;
+a fact it cannot read (the mount table, the interfaces) refuses. The lock's and the programs' names are Linux's.
+
+One read of each fact is real: a folder this test made 0777, the filesystem this test's home is on as the mount table
+says, this process's own interfaces. The common side (the server's allow-list, the local door refusing the sidecar's
+name, the stop before a new host) is tests/test_the_host_keeps_the_server_running.py's. Runs on GitHub's Linux job
+only; on Windows it skips.
+"""
+import os
+import signal
+import sys
+import unittest
+from unittest import mock
+
+TESTS = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(TESTS)
+sys.path.insert(0, TESTS)
+import own_home  # noqa: E402
+from free_port import free_port  # noqa: E402
+from test_on_linux_the_service_account import TAGPUP, started, volume  # noqa: E402
+from waiting import wait_until  # noqa: E402
+
+from tagpup import deploy  # noqa: E402
+from tagpup.core import mounts, processes  # noqa: E402
+from tagpup.deploy import account, release  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
+from tagpup.deploy import install as installs  # noqa: E402
+
+#: A host in a child started with SIGINT ignored (a shell's background job), stopped for the owner: it says it stays
+#: stopped into SAID, is stopped by SIGINT, and writes ENDED.
+STOPPED = """import signal, sys
+sys.path.insert(0, {root!r})
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+from tagpup.deploy import host
+
+
+def said(line):
+    with open({said!r}, "w", encoding="utf-8") as handle:
+        handle.write(line)
+
+
+host.hear_the_stop()
+host.stay_stopped(container=True, say=said)
+with open({ended!r}, "w", encoding="utf-8") as handle:
+    handle.write("ended")
+"""
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "a Linux server's locks, signals, mounts and interfaces")
+class TheHostInAContainer(unittest.TestCase):
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="container_")
+        self.addCleanup(own_home.end_processes, self.home.root)
+
+    def test_a_lock_and_a_program_are_named_as_linux_names_them_and_cu121_is_refused_in_a_sentence(self):
+        self.assertEqual(("linux-cpu.txt", ("linux-cpu.txt",)), (deploy.lock_name("cpu"), deploy.lock_names()))
+        self.assertEqual("uv", deploy.program_file("uv"))
+        with self.assertRaisesRegex(deploy.MachineError, r'holds no cu121 lock for Linux: .*\("variant": "cpu"\)'):
+            deploy.lock_name("cu121")
+        with self.assertRaisesRegex(release.ReleaseRefused, "no cu121 lock for Linux"):   # before the zip is read
+            installs.install(os.path.join(self.home.root, "app"), self.home.root,
+                             os.path.join(self.home.root, "none.zip"), "cu121",
+                             facts=started(owners=(volume(os.path.join(self.home.root, "app")),
+                                                   volume(self.home.root))))
+
+    def test_a_host_given_the_cu121_variant_stops_and_stays_up_until_the_container_stops(self):
+        with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            handle.write('{"repo": "example/tagpup", "channel": "prerelease", "variant": "cu121", "doors": {}}')
+        said = []
+
+        def stopped(_seconds):
+            raise KeyboardInterrupt   # the container's stop, heard in the idle
+        host = hosts.Host(os.path.join(self.home.root, "app"), self.home.root, free_port(), sleep=stopped,
+                          say=said.append, container=True)
+        self.assertEqual(0, host.run())
+        self.assertTrue(any(line.startswith("Stopped: ") and "no cu121 lock for Linux" in line for line in said), said)
+        self.assertIn("stays stopped until its container is stopped", said[-1])
+
+    def test_a_volume_its_group_or_others_may_write_is_refused_naming_chmod(self):
+        shared = os.path.join(self.home.root, "shared")
+        os.makedirs(shared)
+        os.chmod(shared, 0o777)
+        facts = account.posix_facts((shared,))
+        self.assertEqual(0o777, facts.owners[0].mode)
+        why = account.posix_refusal(facts)
+        self.assertIn("%s may be written by its group or by others (mode 0777)" % shared, why)
+        self.assertIn("(chmod go-w %s)" % shared, why)
+        self.assertIn("(mode 0775)", account.posix_refusal(started(owners=(account.Folder("/app", TAGPUP, 0o775,
+                                                                                           "ext4"),))))
+
+    def test_a_volume_on_a_network_or_a_fuse_filesystem_is_refused_for_the_write_ahead_log(self):
+        for kind in ("nfs4", "cifs", "fuse.sshfs", "fuse"):
+            with self.subTest(kind):
+                why = account.posix_refusal(started(owners=(account.Folder("/data", TAGPUP, 0o755, kind),)))
+                self.assertIn("/data is on a %s filesystem, a network's or a program's, where SQLite's write-ahead log "
+                              "is not safe: its volume is a named volume on the server's own disk" % kind, why)
+        for kind in ("ext4", "zfs", "overlay", "btrfs"):
+            self.assertIsNone(account.posix_refusal(started(owners=(account.Folder("/data", TAGPUP, 0o755, kind),))))
+
+    def test_the_filesystem_is_the_mount_tables_and_one_not_read_refuses(self):
+        facts = account.posix_facts((self.home.root,))
+        self.assertEqual(mounts.on(os.path.realpath(self.home.root), mounts.read()).kind, facts.owners[0].kind)
+        with mock.patch.object(mounts, "MOUNT_TABLE", self.home.root):   # a folder: its read fails
+            unread = account.posix_facts((self.home.root,))
+        self.assertIsNone(unread.owners[0].kind)
+        self.assertIn("the filesystem %s is on (%s) could not be read" % (self.home.root, self.home.root),
+                      account.posix_refusal(unread))
+
+    def test_the_servers_own_network_is_refused_and_interfaces_not_read_refuse(self):
+        self.assertIn("lo", account.posix_facts().interfaces, "this process's own namespace, read")
+        for interfaces in (("lo", "eth0", "docker0"), ("lo", "enp3s0", "veth1a2b3c"), ("lo", "br-0a1b2c3d4e5f"),
+                           ("lo", "podman0"), ("lo", "cni-podman0")):
+            with self.subTest(interfaces):
+                why = account.posix_refusal(started(interfaces=interfaces))
+                self.assertIn("it shares the server's own network (%s)" % interfaces[-1], why)
+                self.assertIn("never `network_mode: host`", why)
+        self.assertIsNone(account.posix_refusal(started(interfaces=("lo", "eth0", "tailscale0"))), "the sidecar's")
+        self.assertIn("its network interfaces (/proc/self/net/dev) could not be read",
+                      account.posix_refusal(started(interfaces=None)))
+        with mock.patch.object(account, "NET_DEV", os.path.join(self.home.root, "no-net", "dev")):
+            self.assertIsNone(account.posix_facts().interfaces)
+
+    def test_the_containers_stop_is_heard_by_a_host_started_with_sigint_ignored_and_it_ends_0(self):
+        said, ended = os.path.join(self.home.root, "said.txt"), os.path.join(self.home.root, "ended.txt")
+        script = os.path.join(self.home.root, "stopped.py")
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(STOPPED.format(root=ROOT, said=said, ended=ended))
+        child = processes.start([sys.executable, script], own_group=True)
+        self.addCleanup(lambda: child.poll() is not None or processes.kill_tree(child.pid))
+        wait_until(lambda: os.path.isfile(said), what="the host said it stays stopped")
+        self.assertIsNone(child.poll(), "it stays up, idle")
+        os.kill(child.pid, signal.SIGINT)
+        self.assertEqual(0, wait_until(lambda: child.poll() is not None and (child.returncode,), what="it ended")[0])
+        self.assertTrue(os.path.isfile(ended), "the stop heard as KeyboardInterrupt, and the idle left")
+
+
+if __name__ == "__main__":
+    unittest.main()
