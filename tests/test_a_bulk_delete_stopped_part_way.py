@@ -18,7 +18,7 @@ internal: History never lists it), carried out a chunk of batches.CHUNK photos a
 Fails on the old code: each photo was a change of its own, Deleted at once or not at all, so an update's stop left nothing for
 the next start (test_an_update_stops_it_and_the_next_start_deletes_the_rest_once) and Cancel's sentence was bulk_edit's own.
 
-The Recycle Bin is the test's (send_to_recycle_bin stood in for). Photos are real small files and rows as the indexer records them
+TagPup's bin is the test's root's (recycle_bin.delete_file watched, test_bulk_delete.Delete). Photos are real small files and rows as the indexer records them
 (tests/photo_rows.py through ViewLibrary). Fictional names only.
 """
 import json
@@ -55,7 +55,7 @@ class ABulkDeleteStoppedPartWay(Delete):
         self.files_of = {photo_id: self.vl.path_of(photo_id) for photo_id in self.coast}
 
     def stop_at(self, sent, stop):
-        """Ask `stop` just before the Bin is sent its `sent`-th photo."""
+        """Ask `stop` just before TagPup's bin is sent its `sent`-th photo."""
         self.gate = lambda: stop() if len(self.sent) == sent - 1 else None
 
     def changes(self):

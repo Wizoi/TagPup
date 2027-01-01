@@ -82,8 +82,8 @@ CHECKED = "checked.txt"
 BOOTSTRAP = "20261227-101000-cccccccccccc"
 NEWER = deploy.LIBRARIES + "photo_index.db is newer"
 #: The variables the stand-in says it was given.
-SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
-        "TAGPUP_RECYCLE_BIN", "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH", "UV_PYTHON_INSTALL_DIR",
+SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK",
+        "TAGPUP_PUBLIC_HOST", "PATH", "PYTHONPATH", "UV_PYTHON_INSTALL_DIR",
         "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TEMP", "TMP", "GH_CONFIG_DIR")
 #: The SID of the service's own account, NT SERVICE\TagPup, which the XML names.
 SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
@@ -349,7 +349,6 @@ class TheHost(unittest.TestCase):
         self.assertEqual({"TAGPUP_UNDER_HOST": "1", "TAGPUP_HOME": self.home.root,
                           "TAGPUP_SERVERS": os.path.join(self.installed, "servers"),
                           "TAGPUP_RESOURCES": os.path.join(self.installed, "resources"), "TAGPUP_GPU_LOCK": None,
-                          "TAGPUP_DOWNLOADS": None, "TAGPUP_RECYCLE_BIN": None,
                           "TAGPUP_PUBLIC_HOST": "tagpup.example.invalid", "PYTHONPATH": None,
                           "PATH": os.pathsep.join([self.tools, os.path.join(self.tools, "gh"),
                                                    os.path.join(self.tools, "ffmpeg"),

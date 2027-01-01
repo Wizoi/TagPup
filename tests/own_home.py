@@ -79,10 +79,8 @@ class OwnHome:
     def __init__(self, prefix="tagpup_home_"):
         self.root = _make(prefix)
         self.data = os.path.join(self.root, "data")
-        # The folders of the user's own beside the home are the home's too (environment): the Downloads folder a delete
-        # from a share is copied through (#694), the Recycle Bin's size and settings, a large empty Bin's (#703: asking
-        # Windows took 11.8 s here), the records a server writes of where it answers (tagpup.launcher), and the turns on
-        # the graphics card (tagpup.ml.gpu).
+        # The folders of the user's own beside the home are the home's too (environment): the records a server writes
+        # of where it answers (tagpup.launcher), and the turns on the graphics card (tagpup.ml.gpu).
         self._environ = mock.patch.dict(os.environ, environment(self.root))
         self._environ.start()
         self._open = True
