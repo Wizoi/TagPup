@@ -17,8 +17,9 @@
   file while a reader holds it open, and a reader's open while the rename is under way: each waits the other out
   (`_while_held`), so neither is a refused change nor trouble told; a file held for longer is waited on once.
 - **Only tightening** (the owner's answer Q2): each value's most is its default, read when asked, so a test that needs a
-  value below its bounds patches the default here, the one seam. An alert budget's least is above 0: fewer alerts
-  loosen nothing, and none would silence the phone.
+  value below its bounds patches the default here, the one seam. The one exception is the phone's alert budget, whose
+  most is above its default (PER_HOUR_MOST, PER_DAY_MOST, Q2's "3 to 10 [5]" and "10 to 40 [20]"): more alerts loosen
+  nothing. Its least is above 0: none would silence the phone.
 
 Imports only tagpup.core; every reader imports it: tagpup.services.accounts (the sessions and invites),
 link_tokens, share_links and sources.drop (the links), usage, days_changes and alerts (the alarms), and
@@ -43,7 +44,7 @@ VERSION = 1
 HOUR = datetime.timedelta(hours=1)
 DAY = durations.DAY
 
-#: The defaults, each the most its value may be set to. A contributor's or an admin's session, sliding.
+#: The defaults, each the most its value may be set to but the alert budget's. A contributor's or an admin's session, sliding.
 SHORT_SESSION = datetime.timedelta(hours=12)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
 LONG_SESSION = datetime.timedelta(days=30)
@@ -73,17 +74,22 @@ MANY_PHOTOS_A_DAY = 500
 #: The most alerts of one kind the phone is sent in an hour and in a day (tagpup.services.alerts' budget).
 PER_HOUR = 5
 PER_DAY = 20
+#: The most the alert budget may be raised to: more alerts loosen nothing (the owner's answer Q2).
+PER_HOUR_MOST = 10
+PER_DAY_MOST = 40
 
 
 class Editable(NamedTuple):
-    """A value that may be changed: the constant of this module holding its default (its most), its least, the step it
-    is set in, what a sentence calls it, and the few it is one of, or None. A length's least and step are timedeltas, a
-    count's whole numbers."""
+    """A value that may be changed: the constant of this module holding its default (its most unless `most` names
+    another), its least, the step it is set in, what a sentence calls it, the few it is one of or None, and the constant
+    holding its most where that is not its default (the alert budget's) or None. A length's least and step are
+    timedeltas, a count's whole numbers."""
     default: str
     least: object
     step: object
     called: str
     among: Optional[tuple] = None
+    most: Optional[str] = None
 
 
 #: Each editable value by its key, the catalogue's (tagpup.services.security_values) and the file's.
@@ -99,8 +105,8 @@ EDITABLE = {
     "most_full": Editable("MOST_FULL", 50, 1, "the day's mark of full-size photos one person or link takes"),
     "most_views": Editable("MOST_VIEWS", 300, 1, "the day's mark of things one person or link views"),
     "many_photos_a_day": Editable("MANY_PHOTOS_A_DAY", 50, 1, "the day's mark of photos one contributor's changes touch"),
-    "per_hour": Editable("PER_HOUR", 3, 1, "the phone's alerts of one kind in an hour"),
-    "per_day": Editable("PER_DAY", 10, 1, "the phone's alerts of one kind in a day"),
+    "per_hour": Editable("PER_HOUR", 3, 1, "the phone's alerts of one kind in an hour", most="PER_HOUR_MOST"),
+    "per_day": Editable("PER_DAY", 10, 1, "the phone's alerts of one kind in a day", most="PER_DAY_MOST"),
 }
 #: The rules across values: each tuple's values, in order, each at most the next.
 IN_ORDER = (("short_session", "long_session", "most_session"),)
@@ -162,9 +168,10 @@ def default(name):
 
 
 def bounds(name):
-    """`name`'s least, most (its default, read now), step, and the few it is one of (those up to its most) or None."""
+    """`name`'s least, most (its default, read now, or the alert budget's own most), step, and the few it is one of
+    (those up to its most) or None."""
     editable = EDITABLE[name]
-    most = default(name)
+    most = globals()[editable.most] if editable.most is not None else default(name)
     among = tuple(one for one in editable.among if one <= most) if editable.among is not None else None
     return Bounds(editable.least, most, editable.step, among)
 

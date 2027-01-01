@@ -8,7 +8,7 @@ lifetime chosen is given, at the admin's sheet and hers; 3 days, no lifetime off
 are. A drop link past a lowered longest is refused in its words, and the gathering's link made before keeps its date.
 The day's mark of full-size photos lowered to 50 tells the phone at the 51st; a contributor's day past a lowered 50
 photos is told; the phone's hour lowered to 3 alerts of a kind pauses the fourth, and a change of a value still tells
-it; a budget of none is refused. Each test in a home of its own, through Flask's test client; rows seeded as the
+it; a budget of none is refused, and one raised to 10 an hour and 40 a day taken, no more. Each test in a home of its own, through Flask's test client; rows seeded as the
 indexer stores them; fictional names only.
 """
 import datetime
@@ -187,6 +187,15 @@ class ALoweredBudget(AHome):
         for none in (0, 2):
             self.assertEqual(400, self.tightened("per_hour", none)[0], "never fewer than 3: none would silence it")
         self.assertEqual(400, self.tightened("per_day", 0)[0])
+        self.tighten("per_hour", 10)
+        self.tighten("per_day", 40)
+        self.assertEqual((10, 40), sender._budget(),
+                         "more alerts loosen nothing: raised past the default (Q2)")
+        self.assertEqual("The phone's alerts of one kind in an hour is 3 to 10, in whole numbers.",
+                         self.tightened("per_hour", 11)[1]["error"])
+        self.assertEqual(400, self.tightened("per_day", 41)[0])
+        self.assertEqual([alerts.sentence(alerts.SECURITY_CHANGED)] * 2, ntfy.messages(7)[5:],
+                         "each change told, and sent before the test ends")
 
 
 if __name__ == "__main__":
