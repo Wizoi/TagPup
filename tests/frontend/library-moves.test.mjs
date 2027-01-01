@@ -361,7 +361,10 @@ describe("when the library was last in step: said only when something is wrong (
     assert.equal(said(ctx), "The last sync found photos not in step with the library yet. Last in step with its folders: 1 h ago.");
     assert.equal(tip(ctx).textContent, `${said(ctx)} (${ctx.state.syncInfo.lastInStep})`, "the sentence and the time");
     const at = new Date(Date.now() - 3600 * 1000);
-    assert.equal(label(ctx), `Last synced ${at.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`, "the date beside the icon");
+    // An hour ago is last year in the first hour of a year: the label then says the year.
+    const shown = at.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" }
+      : { month: "short", day: "numeric", year: "numeric" };
+    assert.equal(label(ctx), `Last synced ${at.toLocaleDateString(undefined, shown)}`, "the date beside the icon");
   });
 
   test("last in step more than two days ago (the daily catch-up has not left it in step): said", async (t) => {

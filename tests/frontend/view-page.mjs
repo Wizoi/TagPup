@@ -112,7 +112,8 @@ export function syntheticPeople() {
 }
 
 /**
- * 61 years: 1970 up to this year, and as many years that are not dates (the year 1, 2099, ...) as make up the 61. Each
+ * 61 years: the 57 up to this year (1970 to 2026 in 2026), and four that are not dates (the year 1, 1899, 1901, 2099),
+ * the same four whatever the year it runs in (a span from 1970 dropped 2099 on 2027-01-01). Each
  * carries `implausible` as the route says it (tagpup.store.library_view.plausible_year: before 1900 or after next year;
  * tests/test_library_view.py holds the rule itself): the page only shows it.
  */
@@ -123,7 +124,7 @@ export function syntheticDates(thisYear = new Date().getFullYear()) {
     for (let m = 12; m >= 1; m--) months.push({ month: `${String(year).padStart(4, "0")}-${String(m).padStart(2, "0")}`, count: Math.floor(count / 12) });
     return { year, count, months, other: count - 12 * Math.floor(count / 12), implausible: year < 1900 || year > thisYear + 1 };
   };
-  for (let year = 1970; year <= thisYear; year++) years.push(make(year, 600 + year % 97));
+  for (let year = thisYear - 56; year <= thisYear; year++) years.push(make(year, 600 + year % 97));
   const junk = [1, 1899, 1901, 2099, 2100, 2200, 9999, 1969, 1950, 1000];
   for (let i = 0; years.length < 61; i++) years.push(make(junk[i], 3 + i));
   return { years: years.sort((a, b) => a.year - b.year), undated: 1180 };
