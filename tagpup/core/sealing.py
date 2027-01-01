@@ -3,6 +3,11 @@ tokens (tagpup.services.connected_accounts), an iCloud album link's token (tagpu
 the sign-in providers' client secrets (tagpup.services.oauth_clients). The one owner of how a value is sealed
 (docs/plans/linux-install.md, L8; owner, Q4: "Agree with key file on both").
 
+Not sealed: the phone alerts' ntfy server and topic (tagpup.services.alerts, phone-alerts.json). The topic is a
+capability, so a copy of the home lets its holder send the owner's phone an alert and read those sent; but each alert
+is a fixed sentence holding at most a number (never a name, an address, a path or a library), and sealed, no alert
+at all (a sign-in locked, a request to join) would reach the phone while the key is missing or refused.
+
 Two arms, by the platform (BY_KEY_FILE):
 
 - **Off Windows, a key file** (KEY_FILE, a compose secret): AES-256-GCM (cryptography's AESGCM) under its 32 bytes.
