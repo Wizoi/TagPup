@@ -104,6 +104,7 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                 self.assertEqual("code", value["set_in"], "no value is set in the file yet")
                 self.assertEqual(value["key"] in security_settings.EDITABLE, value["editable"] is not None)
                 self.assertTrue(value["label"])
+                self.assertNotIn("null", value["label"], "a label is what the admin reads, not the reply's words")
                 self.assertEqual(value["unit"] in (security_values.SECONDS, security_values.DAYS, security_values.LIMIT),
                                  value["said"] is not None, "a length and a limit are said in words, a number is not")
         values = values_of(said)
@@ -119,6 +120,10 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                          values["short_session"]["editable"])
         self.assertEqual({"min": 7, "max": security_settings.MOST_SESSION.days, "step": 1},
                          values["most_session"]["editable"])
+        self.assertEqual("{:,} in {}".format(drop.UPLOADS_PER_LINK.failures,
+                                             durations.said(drop.UPLOADS_PER_LINK.window)),
+                         values["uploads_per_link"]["said"].removeprefix("at most "),
+                         "a limit's count is grouped, as the page groups a count")
         self.assertEqual(list(share_links.EXPIRY_DAYS), values["link_lifetimes"]["default"])
         self.assertEqual(link_tokens.SHARER_DAYS, values["sharer_days"]["default"])
         self.assertEqual((usage.MOST_FULL, usage.MOST_VIEWS, usage.MOST_LOUD),

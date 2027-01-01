@@ -141,7 +141,7 @@ GROUPS = (
               lambda held: accounts.ASKS_AN_HOUR),
     )),
     Group("public_links", "Public links", (
-        Value("link_lifetimes", "The lifetimes a public link may be given (null: no end)", DAYS,
+        Value("link_lifetimes", "The lifetimes a public link may be given", DAYS,
               lambda held: share_links.EXPIRY_DAYS),
         Value("link_default_days", "A public link's lifetime unless another is chosen", DAYS,
               lambda held: share_links.DEFAULT_DAYS),
@@ -319,7 +319,7 @@ def said(unit, value):
             return ", ".join(durations.said(durations.DAY * days) if days is not None else "no end" for days in value)
         return durations.said(durations.DAY * value)
     if unit == LIMIT:
-        counted = "%d in %s" % (value["failures"], durations.said(value["window"]))
+        counted = "{:,} in {}".format(value["failures"], durations.said(value["window"]))
         if not value["lock"]:
             return "at most " + counted
         return "%s, then refused for %s" % (counted, durations.said(value["lock"]))

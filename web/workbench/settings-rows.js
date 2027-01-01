@@ -24,6 +24,11 @@ export function settingRow(data, label, hint, ...control) {
         buildElement('div', { className: 'settings-control' }, control)]);
 }
 
+/** A row of a value shown only, never changed where it is shown: its label says it is Locked. */
+export function lockedRow(data, label, hint, ...control) {
+    return settingRow(data, [label, ' ', buildElement('span', { className: 'settings-lock', text: 'Locked' })], hint, ...control);
+}
+
 /** The words typed, each to be held by a row. */
 const typed = () => state.adminSettings.find.toLowerCase().split(/\s+/).filter(Boolean);
 

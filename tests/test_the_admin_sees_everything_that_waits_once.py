@@ -23,7 +23,7 @@ from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
-from tagpup.services import accounts, activity, job_runs, journal, sync  # noqa: E402
+from tagpup.services import accounts, activity, job_runs, journal, security_values, sync  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
@@ -296,7 +296,7 @@ class TheFoldersToReview(WhatWaits):
 
 
 class TheOverview(WhatWaits):
-    def test_the_four_cards_and_what_waits_in_one_reply_that_writes_nothing(self):
+    def test_the_cards_and_what_waits_in_one_reply_that_writes_nothing(self):
         self.a_share_asleep("harbour.db")
         self.person("robin", {"library.db": accounts.VIEWER})
         asker = self.an_asker()
@@ -314,7 +314,7 @@ class TheOverview(WhatWaits):
         self.assertEqual(200, reply.status_code, reply.get_data(as_text=True)[:300])
         self.assertNotIn("never-said", reply.get_data(as_text=True))
         said = reply.get_json()
-        self.assertEqual({"attention", "status", "people", "changes", "settings", "unread"}, set(said))
+        self.assertEqual({"attention", "status", "people", "changes", "settings", "security", "unread"}, set(said))
         self.assertEqual(self.get(client, ATTENTION).get_json(), said["attention"], "one count, wherever it is asked")
         card = said["status"]
         self.assertEqual(({"listening": 3, "set": 3}, [], status.OLD, {"used_mb": 3100, "total_mb": 8192}),
@@ -332,6 +332,7 @@ class TheOverview(WhatWaits):
         self.assertIn(("harbour", 2, "applied", None),
                       [(change["library"], change["id"], change["status"], change["actor"]) for change in newest])
         self.assertEqual((4, True), (said["settings"]["libraries"], said["settings"]["recording"]))
+        self.assertEqual(len(security_values.GROUPS), said["security"]["groups"])
         self.assertEqual(before, [self.written(self.home.library(name)) for name in ("library.db", "harbour.db")])
 
     def test_a_write_still_being_made_in_chunks_is_placed_by_its_newest_chunk_as_the_activity_list_has_it(self):

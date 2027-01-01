@@ -54,7 +54,7 @@ raw, downloaded) show background work. What it asks:
   (accounts.change_security_value), gated as the public address's switch (_may_switch; the owner's answer Q3): at this
   PC its own browser's alone, at the private address the admin's, who confirms first (accounts.unconfirmed).
 - GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
-  Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
+  Admin entry's count. GET /api/activity/overview: that and the cards' facts (home_status.overview).
 - GET /api/activity/changes?by=&what=&days=&limit=: every library's History as one list (activity.changes), each line
   naming its library; an undo is that library's own route, /<library>/api/history/<id>/undo. GET
   /api/activity/looked?who=&days=: what people looked at, over every library (usage.looked). Nothing is withheld from
