@@ -168,8 +168,8 @@ class AnAddUnderARoot(unittest.TestCase):
     def test_a_share_that_does_not_answer_the_walk_refuses_the_add(self):
         listed = images.stamps_under
 
-        def coast_unlisted(folder, unlisted=None, listed_to=None, passed_over=()):
-            found = listed(folder, unlisted, listed_to, passed_over)
+        def coast_unlisted(folder, unlisted=None, listed_to=None):
+            found = listed(folder, unlisted, listed_to)
             unlisted.append(self.coast)
             return {key: stamp for key, stamp in found.items() if not paths.is_under(stamp[0], self.coast)}
         # Its share taken as away (shares.away_since): one that answers and will not list is the next test's.

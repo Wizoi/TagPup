@@ -264,6 +264,34 @@ class ARootOnANetworkMount(unittest.TestCase):
         again = self.run_sync()
         self.assertEqual((0, 3), (again.details["changed"]["removed"], self.rows()), again.details["counts"])
 
+    def test_every_walk_and_listing_of_a_root_on_this_disk_passes_over_a_network_mount_under_it(self):
+        _first, _second, dune = self.photos("IMG_0001.jpg", "IMG_0002.jpg",
+                                            on_this_disk=[os.path.join("2024 Dunes", "IMG_0100.jpg")])
+        dune, harbour = paths.stored(dune), paths.stored(self.harbour)
+        self.mounted((self.harbour, "nfs4"))
+        with self.watching_looks(self.harbour) as looked:
+            # What the folder picker counts, the Folders tab marks and lists, a folder's scan and Suggest walk.
+            self.assertEqual((1, True), photo_actions.count_photos(self.pictures))
+            self.assertEqual((0, True), photo_actions.count_photos(self.pictures, recursive=False))
+            self.assertEqual((["2024 Dunes"], 0), photo_actions.folder_contents(self.pictures))
+            self.assertEqual(["2024 Dunes"], photo_actions.subfolders(self.pictures))
+            self.assertEqual([dune], images.photos_under(self.pictures))
+            self.assertEqual([paths.key(dune)], list(images.stamps_under(self.pictures)))
+            held = library_actions.membership(self.library, self.pictures)
+            self.assertEqual((1, 3), (held["photos"], held["photos_held"]), held)
+            # The walk says what it passed over: a folder not looked at, never one that holds nothing.
+            unlisted = []
+            self.assertEqual([dune], [entry.path for entry in images.photo_entries(self.pictures, unlisted)])
+            self.assertEqual([harbour], unlisted)
+            # The mount itself, asked for by a caller that did not ask folder_refusal first: not listed, not empty.
+            self.assertIs(shares.UNANSWERED, shares.listing(self.harbour))
+            unlisted = []
+            self.assertEqual([], list(images.photo_entries(self.harbour, unlisted)))
+            self.assertEqual([harbour], unlisted)
+        # A listing asked for is watched too; what reaches the network filesystem is the look it would make.
+        self.assertEqual([], [look for look in looked if look[0] != "listing"],
+                         "the network mount under the root was looked at")
+
     def test_on_windows_with_no_mount_table_and_on_a_local_disk_nothing_changes(self):
         for table in ("none", "local"):
             with self.subTest(table=table):

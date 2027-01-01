@@ -349,8 +349,9 @@ def _scan(conn, folder, roots, library_folders, phase=WALKING):
     from the topmost; a folder, that folder alone. Each is asked through one patient shares.Walk: a share taken as away
     as the sync starts is waited for, once, up to FOLDER_WAIT, to be back (#2101). A root or folder on a network
     filesystem, or a mount on one under it (Linux: shares.network_places, one read of the mount table), is not walked,
-    not even looked at: said, and a folder that did not answer (a root) or would not list (a mount under one), so its
-    rows are unseen, never missing. How far it got is told as `phase` (_Walked)."""
+    not even looked at: said here, and a folder that did not answer (a root, not asked) or would not list (a mount under
+    one, which the walk's own listings pass over: shares.listing), so its rows are unseen, never missing. How far it got
+    is told as `phase` (_Walked)."""
     by_key = {}
     for photo_id, path, mtime, size in store_photos.stamps(conn, folder):
         by_key.setdefault(paths.key(path), (photo_id, path, mtime, size))
@@ -367,7 +368,7 @@ def _scan(conn, folder, roots, library_folders, phase=WALKING):
             continue
         state = walk.folder_state(root, FOLDER_WAIT)
         if state == "there":
-            on_disk.update(images.stamps_under(root, unlisted, told.listed, on_a_network))
+            on_disk.update(images.stamps_under(root, unlisted, told.listed))
         elif state == "gone":
             gone.append(root)
         else:

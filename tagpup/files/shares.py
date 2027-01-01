@@ -387,8 +387,8 @@ def mounts_under(folder, seen=None, seconds=None):
     is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
     `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
     remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
-    A mount on a network filesystem is neither, and not looked at: the walk passes over it, a folder it did not look
-    at, so a row under it is never removed while it is mounted (network_places). It is named as `on_a_network`, for
+    A mount on a network filesystem is neither, and not looked at: every listing passes over it (listing), a folder
+    the walk did not look at, so a row under it is never removed while it is mounted. It is named as `on_a_network`, for
     the sync to remember as it remembers one confirmed: the table named it, which is what a point of `seen` says, so
     one not mounted at a later sync is not confirmed (MOUNT_GONE_SENTENCE), never its mount point's empty folder.
     A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
@@ -400,7 +400,7 @@ def mounts_under(folder, seen=None, seconds=None):
     confirmed, not_confirmed, on_a_network = [], [], []
     for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
         if mounts.remote(mounts.on(mount.point, table).kind):
-            on_a_network.append(point)    # never looked at: the walk passes over it (network_places)
+            on_a_network.append(point)    # never looked at: every listing passes over it (listing)
         elif not _its_own(mount, table):
             not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":
@@ -516,13 +516,15 @@ def _real(folder, table):
 
 def network_places(folders):
     """{paths.key(place): (place, its filesystem's kind: "nfs4", "cifs", "fuse.sshfs")} of what a walk of `folders`
-    passes over, each on a network's or a program's filesystem (mounts.remote): each of `folders` on one, by the mount
+    passes over (listing, which asks it of each folder it lists: the one place a walk is kept off one), each on a
+    network's or a program's filesystem (mounts.remote): each of `folders` on one, by the mount
     it is on where it really is (a folder reached through a link by where it leads), and under each that is not, each
     mount point on one (the later of two mounts at one point), spelled under the folder as given (_under). Nothing on
     one is looked at (_real). One read of the mount table (which raises the OSError of a read that fails: no folder is
-    taken as local from a table not read); {} on Windows, where there is none, with no look."""
+    taken as local from a table not read); {} on Windows, where there is none, and on a machine with no such mount,
+    with no look."""
     table = mounts.read()
-    if not table:
+    if not any(mounts.remote(mount.kind) for mount in table):
         return {}
     found = {}
     for folder in folders:
@@ -651,18 +653,37 @@ def _list(folder):
         return list(found)
 
 
+class Listing(list):
+    """What listing gives of a folder: its entries, and `passed_over`, the paths of those it left out, each a mount on a
+    network filesystem (network_places): a folder not looked at, which the walk says as one it could not list."""
+    passed_over = ()
+
+
 def listing(folder):
     """What `folder` holds: its os.DirEntry each, read to the end (on Windows each carries its kind and stamp, so asking
     an entry `is_dir()` or `stat()` asks the disk nothing more). Raises the OSError the listing raised (a folder not there,
     one that cannot be read, a listing that failed part-way). UNANSWERED when the folder is on a network share (UNC, or a
     mapped network drive) that did not give the listing within LISTING_WAIT, or is taken as away: what was not listed was
     not looked at, which is not "not there" (#1356). A listing that does not answer leaves its thread to end and takes the
-    share as away, so a walk's next folder on it is answered at once (bounded)."""
+    share as away, so a walk's next folder on it is answered at once (bounded).
+    Nothing on a network filesystem is looked at (Linux; network_places, one read of the mount table, whose OSError is
+    raised as the listing's): a folder on one is UNANSWERED, unasked, and an entry that is a mount on one is left out of
+    the Listing and named in its `passed_over`, so its entry is never asked its kind or stamp. The one place of that
+    rule: every walk and every look at what a folder holds is a listing, and no caller can leave it out."""
     folder = paths.stored(folder)
+    on_a_network = network_places([folder])
+    if paths.key(folder) in on_a_network:
+        return UNANSWERED
     state, found = _look(folder, lambda: _list(folder), LISTING_WAIT)
     if state == "error":
         raise found
-    return found if state == "ok" else UNANSWERED
+    if state != "ok":
+        return UNANSWERED
+    if not on_a_network:
+        return Listing(found)
+    listed = Listing(entry for entry in found if paths.key(entry.path) not in on_a_network)
+    listed.passed_over = [entry.path for entry in found if paths.key(entry.path) in on_a_network]
+    return listed
 
 
 def reachable_stamp(path, what="photo"):
