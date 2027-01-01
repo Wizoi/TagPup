@@ -560,7 +560,7 @@ describe("Sign-in and doors", () => {
       .on("/api/accounts/sign-in-providers", PROVIDERS)
       .on("/api/accounts/events", (url) => {
         const asked = new URL(url, AT).searchParams;
-        const said = { success: true, doors_since: "2026-12-11T08:00:00Z", kinds: ["failed", "invited", "signed in"] };
+        const said = { success: true, doors_since: "2026-12-11T08:00:00Z", kinds: ["failed", "invited", "signed in"], kept_days: 30 };
         if (asked.get("before")) return { ...said, more: false, events: EVENTS.slice(2) };
         return { ...said, more: !asked.get("door"), events: asked.get("door") ? EVENTS.slice(0, 1) : EVENTS.slice(0, 2) };
       })
@@ -585,6 +585,7 @@ describe("Sign-in and doors", () => {
     assert.match(ctx.part("doors").textContent, /This PC127\.0\.0\.1:8090Everything.*Listening-.*www\.example\.org.*Not listeningnot read: busy/);
     assert.match(ctx.part("events").textContent, /Someone unknownfailedno such login, at the public address, from 203\.0\.113\.5/);
     assert.match(ctx.part("events").textContent, /Wren Hollowayinvitedby warden/);
+    assert.match(ctx.part("events").textContent, /Each is kept 30 days\./, "how long, as the reply said it");
     ctx.press("Show older");
     await flush(ctx.window, 8);
     assert.deepEqual(ctx.lines(), ["9", "8", "7"], "beneath those shown");
@@ -611,7 +612,7 @@ describe("Sign-in and doors", () => {
       { id: 9, at: "2026-12-31T06:00:00Z", person_id: null, kind: "failed", address: "203.0.113.5",
         detail: "through link 7, made by person 2", door: "public" }];
     const ctx = await signin(t, (server) => server.on("/api/accounts/events",
-      { success: true, doors_since: null, kinds: ["failed", "passed a day's mark"], more: false, events: MARKS }));
+      { success: true, doors_since: null, kinds: ["failed", "passed a day's mark"], kept_days: 365, more: false, events: MARKS }));
     const rows = [...ctx.document.querySelectorAll("tr[data-event]")].map((row) => [...row.children].map((cell) => cell.textContent));
     assert.deepEqual(rows.map((cells) => cells[1]), ["Link 7, made by Wren Holloway", "Link 4", "Ada Warden", "Someone unknown"],
       "a link's mark names the link and its maker (none: removed since); a person's, them; a detail alone names no link");

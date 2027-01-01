@@ -470,7 +470,7 @@ const REMOTE = `https://desktop-pc.example-tailnet.ts.net:8443${PAGE}#admin/peop
 function doorsServer(clients = { google: { client_id: "g-id", secret_set: true } }, me = null) {
   const server = new FakeServer().on("/api/databases", { databases: ["ridge-track"] })
     .on("/api/server", { version: "test" })
-    .on("/api/accounts/events", { success: true, events: [], kinds: [] })
+    .on("/api/accounts/events", { success: true, events: [], kinds: [], kept_days: 365 })
     .on("/api/accounts/sign-in-providers", { success: true, providers: {}, redirect_uris: [] })
     .on("/api/accounts", { success: true, people: [], libraries: [] }).on("/api/activity/home", { success: true, doors: [] });
   if (me) server.on("/api/me", me);

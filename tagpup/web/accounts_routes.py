@@ -418,8 +418,8 @@ def remove_passkey():
 def events():
     """The newest EVENTS_SHOWN events, newest first: id, at, person_id, kind, address, detail, door; narrowed by
     ?person=, ?kind=, ?door= and ?days=, and by ?before=<id> the next ones older, `more` when there are. Of
-    all kept, whatever was asked: `doors_since`, when the oldest that holds a door was, and `kinds`, theirs. None yet when
-    nobody has an account."""
+    all kept, whatever was asked: `doors_since`, when the oldest that holds a door was, and `kinds`, theirs; `kept_days`,
+    how long an event is kept (accounts.EVENTS_KEPT), which the page says. None yet when nobody has an account."""
     path = auth.accounts_file()
     narrowed = {"person_id": _asked_number("person", request.args.get("person")), "kind": request.args.get("kind") or None,
                 "door": request.args.get("door") or None, "days": _asked_number("days", request.args.get("days")),
@@ -430,6 +430,7 @@ def events():
         since, kinds = (accounts.doors_since(path), accounts.event_kinds(path)) if known else (None, [])
     except Unavailable as e:
         return _unavailable(e)
-    return jsonify({"success": True, "doors_since": since, "kinds": kinds, "more": len(found) > EVENTS_SHOWN, "events": [
+    return jsonify({"success": True, "doors_since": since, "kinds": kinds, "kept_days": accounts.EVENTS_KEPT.days,
+                    "more": len(found) > EVENTS_SHOWN, "events": [
         {"id": event_id, "at": at, "person_id": person_id, "kind": kind, "address": address, "detail": detail,
          "door": door} for at, person_id, kind, address, detail, door, event_id in found[:EVENTS_SHOWN]]})

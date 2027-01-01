@@ -1,13 +1,15 @@
 """A script pulls a public link's pictures past the day's mark; the owner's phone says "Somebody"; the admin opens Admin,
 Sign-in and addresses and reads, in the events' Who column, which link it was and the name of who made it, never "Someone
-unknown" (Integration, I104; docs/plans/door-hardening.md, DV4). In a real browser at 1440x900 and at 390x844, nothing
-scrolling sideways: what jsdom cannot see is the table laid out on a phone.
+unknown" (Integration, I104; docs/plans/door-hardening.md, DV4), and how long an event is kept, as the events' reply
+says accounts.EVENTS_KEPT (I133; docs/plans/security-page.md, SP3b). In a real browser at 1440x900 and at 390x844,
+nothing scrolling sideways: what jsdom cannot see is the table laid out on a phone.
 
 The link is made as the product makes one (share_links.make) and its pictures are asked at the public door, whose
 after_request writes the event (usage.served, accounts.mark_event). Chromium (Playwright) loads this PC's page, every
 request answered by the app through Flask's test client: no port, no thread, in a home of its own. With
 TAGPUP_SCREENSHOTS naming a folder, each width is saved there. Fictional names only.
 """
+import datetime
 import os
 import sys
 import unittest
@@ -36,7 +38,8 @@ class TheAdminReadsWhichLinkPassedAMark(Collections):
             self.skipTest("no Chromium for Playwright here (python -m playwright install chromium): %s" % error)
         for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
                         mock.patch.object(usage._Writer, "_start", return_value="not started"),
-                        mock.patch.object(alerts, "tell", return_value=True)):
+                        mock.patch.object(alerts, "tell", return_value=True),
+                        mock.patch.object(accounts, "EVENTS_KEPT", datetime.timedelta(days=30))):
             patched.start()
             self.addCleanup(patched.stop)
         self.errors = []
@@ -60,7 +63,7 @@ class TheAdminReadsWhichLinkPassedAMark(Collections):
         page.goto(LOCAL + SIGNIN)
         return page
 
-    def test_the_events_name_the_link_and_its_maker(self):
+    def test_the_events_name_the_link_and_its_maker_and_say_how_long_they_are_kept(self):
         trip = self.made(self.warden, "Lake trip")
         kites = [self.add_photo("Lake/%s.jpg" % name, {"XMP-xmpMM:DocumentID": "xmp.did:" + name}) for name in ("kite", "sail")]
         self.assertEqual(2, self.post(self.warden, "/add", {"id": trip, "photos": kites})[1]["added"])
@@ -77,6 +80,8 @@ class TheAdminReadsWhichLinkPassedAMark(Collections):
                 marks = [cells for cells in said if cells[2] == accounts.MARK_PASSED]
                 self.assertEqual([["Link %d, made by Ada Warden" % made["id"]]], [cells[1:2] for cells in marks], said)
                 self.assertIn("through link %d, made by warden" % made["id"], marks[0][3])
+                self.assertIn("Each is kept 30 days.", page.locator('[data-part="events"]').inner_text(),
+                              "the length the server keeps, as its reply said it")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"], page.url)
                 folder = os.environ.get("TAGPUP_SCREENSHOTS")
                 if folder:
