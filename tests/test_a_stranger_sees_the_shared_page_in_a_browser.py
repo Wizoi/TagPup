@@ -15,34 +15,78 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_opens_a_public_link import STRANGER, PublicLinks  # noqa: E402
 from test_the_remote_door import HOST, REMOTE  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
+import waiting  # noqa: E402
 
 DESKTOP = {"width": 1440, "height": 900}
 PHONE = {"width": 390, "height": 844}
-#: How long the page may take to settle, in ms: it asks only the test client.
-SETTLED_MS = 10000
+#: The bound on every wait of a page, in ms: each call of every context the harness makes (Browser.start), so none
+#: waits on Playwright's own 30 s. Each wait returns as soon as its thing happens; the bound is what a busy machine needs
+#: (a stage end's run, 12 files at once): every request of a page is answered in the test's one thread through the
+#: test client, and loaded, a page's navigation took over 10 s and its goto over 30 s (2027-01-01).
+SETTLED_MS = 60000
 
 
 class Browser:
     """One Chromium for the file's tests, or the reason there is none. It stops itself: start() registers its stop as a
     module cleanup, which unittest runs when the module whose test started it ends, so a test file never stops it (no
-    tearDownModule) and the next module launches afresh."""
+    tearDownModule) and the next module launches afresh. Every context it makes waits SETTLED_MS at most (Bounded);
+    its stop returns once Chromium and its driver have ended, not when Playwright has let go of them."""
     playwright = browser = None
+    #: The ids of the processes the launch started from this one: Playwright's driver, Chromium under it.
+    drivers = ()
 
     @classmethod
     def start(cls):
         if cls.browser is None:
             from playwright.sync_api import sync_playwright
+            before = set(_under_this())
             cls.playwright = sync_playwright().start()
-            cls.browser = cls.playwright.chromium.launch()
+            cls.browser = Bounded(cls.playwright.chromium.launch())
+            cls.drivers = [pid for pid in _under_this() if pid not in before]
             unittest.addModuleCleanup(cls.stop)
         return cls.browser
 
     @classmethod
     def stop(cls):
         if cls.browser is not None:
+            from tagpup.core import processes, resources
+            table = processes.process_table() or {}
+            ran = {pid: processes.started(pid) for driver in cls.drivers for pid in resources.tree_of(driver, table)}
             cls.browser.close()
             cls.playwright.stop()
             cls.browser = cls.playwright = None
+            cls.drivers = ()
+            waiting.wait_until(lambda: not [pid for pid, began in ran.items() if began and processes.started(pid) == began],
+                               timeout=SETTLED_MS / 1000, what="Chromium and its driver to end (%d process(es))" % len(ran))
+
+
+def _under_this():
+    """The ids of the processes this one started that run now; [] where no process table can be read."""
+    from tagpup.core import processes, resources
+    table = processes.process_table() or {}
+    return [pid for pid in resources.tree_of(os.getpid(), table)[1:] if table[pid][0] == os.getpid()]
+
+
+class Bounded:
+    """The launched Chromium, each context it makes bounded by SETTLED_MS: its actions, its waits and its navigations."""
+
+    def __init__(self, chromium):
+        self.chromium = chromium
+
+    def new_context(self, **options):
+        context = self.chromium.new_context(**options)
+        context.set_default_timeout(SETTLED_MS)
+        context.set_default_navigation_timeout(SETTLED_MS)
+        return context
+
+    def close(self):
+        self.chromium.close()
+
+
+def until(page, condition, what):
+    """waiting.wait_until for a condition on the test's side (the requests a page's answers recorded): sync Playwright
+    answers a page's requests only inside one of its calls, so each look asks the page something first."""
+    return waiting.wait_until(lambda: page.evaluate("() => true") and condition(), timeout=SETTLED_MS / 1000, what=what)
 
 
 class InABrowser(PublicLinks):
@@ -147,17 +191,21 @@ class AStrangerSeesTheSharedPageInABrowser(InABrowser):
 
 class ABrowserFileNeverStopsItsBrowser(unittest.TestCase):
     """A file that starts the browser and says nothing about stopping it leaves no Chromium running when its module ends
-    (2026-12-24: one file without a tearDownModule left six behind on every run)."""
+    (2026-12-24: one file without a tearDownModule left six behind on every run), none of its processes at all: a
+    Chromium process whose parent has ended is under nobody, and the run counts it a leak of the file (2027-01-01)."""
 
     def test_the_browser_a_module_started_is_stopped_when_the_module_ends(self):
         import types
         from tagpup.core import processes, resources
 
-        started = []
+        started, ran = [], {}
 
         class Probe(unittest.TestCase):
             def test_starts_the_browser(self):
                 started.append(Browser.start())
+                table = processes.process_table() or {}
+                ran.update({pid: processes.started(pid) for driver in Browser.drivers
+                            for pid in resources.tree_of(driver, table)})
 
         module = types.ModuleType("a_browser_file_with_no_tearDownModule")   # no tearDownModule, as a new file's
         Probe.__module__ = module.__name__
@@ -178,6 +226,9 @@ class ABrowserFileNeverStopsItsBrowser(unittest.TestCase):
         alive = [pid for pid in resources.tree_of(os.getpid(), table)[1:]
                  if any(word in table[pid][1].lower() for word in ("chrom", "headless", "node"))]
         self.assertEqual([], alive, "Chromium or its driver still runs under this process")
+        self.assertTrue(ran, "the driver and Chromium were seen started")
+        self.assertEqual([], [pid for pid, began in ran.items() if began and processes.started(pid) == began],
+                         "a process of the browser still runs once its module has ended")
 
 
 if __name__ == "__main__":
