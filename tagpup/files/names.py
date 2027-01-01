@@ -95,13 +95,7 @@ def move(source, target):
     if not BY_LINK:
         os.rename(source, target)
         return
-    try:
-        os.link(source, target, follow_symlinks=False)
-    except OSError as error:
-        said = REFUSED.get(error.errno)
-        if said is None:
-            raise
-        raise MoveRefused(error.errno, "%s, and %s." % (HOW, said), source) from error
+    _link(source, target)
     try:
         os.unlink(source)
     except OSError:
@@ -110,6 +104,43 @@ def move(source, target):
         except OSError as undo:
             logger.error("A move left one file under two names: %s", undo.strerror or type(undo).__name__)
         raise
+
+
+def _link(source, target):
+    """Give the file at `source` the second name `target`: MoveRefused when the volume will not (REFUSED)."""
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except OSError as error:
+        said = REFUSED.get(error.errno)
+        if said is None:
+            raise
+        raise MoveRefused(error.errno, "%s, and %s." % (HOW, said), source) from error
+
+
+#: The end of the name refused() gives a file for a moment (link_asked).
+LINK_ASKED = ".tagpup-link"
+
+
+def link_asked(path):
+    """The second name refused() gives the file at `path` for a moment; a kill can leave it, finish_move(link_asked(path),
+    path) takes it away."""
+    return path + LINK_ASKED
+
+
+def refused(path):
+    """Why the volume of the file at `path` would refuse to move it (MoveRefused's sentence), or None: asked before a step
+    that cannot be taken back counts on the move (a same-name conversion deletes its original, whose name its copy
+    takes). None on Windows (a rename); elsewhere the file is given the name link_asked(path) and it is taken away
+    again at once. The OSError of any other failure is raised."""
+    if not BY_LINK:
+        return None
+    asked = link_asked(path)
+    try:
+        _link(path, asked)
+    except MoveRefused as refusal:
+        return refusal.strerror
+    os.unlink(asked)
+    return None
 
 
 def finish_move(source, target):

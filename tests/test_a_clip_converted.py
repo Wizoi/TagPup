@@ -27,6 +27,7 @@ fails the test (AnOldClipInTheLibrary). Skipped, saying so, without ffmpeg or
 ExifTool. Fictional names only.
 """
 import contextlib
+import errno
 import io
 import json
 import os
@@ -634,6 +635,17 @@ class CutShort(AnOldClipInTheLibrary):
                 self.assertEqual(["done"], self.converted_states(photo_id), "the conversion done, never let go")
                 self.assert_converted(source, photo_id, TITLE)
 
+    def test_an_mp4_of_its_own_name_killed_off_windows_as_it_asks_its_volume_to_link_is_kept_by_the_settle(self):
+        source, photo_id = self.clip("dock.mp4")
+        before = self.read_bytes(source)
+        self.killed_in_a_move(source, between=names.LINK_ASKED)
+        self.assertTrue(any(name.endswith(names.LINK_ASKED) for name in os.listdir(self.folder)), "the asked name left")
+        self.settled()
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual([], [name for name in os.listdir(self.folder) if name.endswith(names.LINK_ASKED)
+                              or name.endswith(clip_convert.SUFFIX)], "neither the temp nor its second name left")
+        self.assertEqual([], self.converted_states(photo_id), "taken out of the change")
+
 
 class Refused(AnOldClipInTheLibrary):
 
@@ -703,6 +715,22 @@ class Refused(AnOldClipInTheLibrary):
         self.assertEqual((0, convert.NOT_DELETED % "it is open in another program"), (result.changed, result.message()))
         self.assertEqual(before, self.read_bytes(source), "the original kept: its copy would take its name")
         self.assertEqual([], self.leftovers())
+
+    def test_an_mp4_of_its_own_name_on_a_volume_that_will_not_link_keeps_its_original_and_says_why(self):
+        source, photo_id = self.clip("dock.mp4")
+        before = self.read_bytes(source)
+
+        def refused(*args, **kwargs):
+            raise OSError(errno.EPERM, "Operation not permitted")
+
+        with mock.patch.object(names, "BY_LINK", True), mock.patch.object(os, "link", refused):
+            result = self.convert(source)
+        self.assertEqual(0, result.changed)
+        self.assertIn(names.REFUSED[errno.EPERM], result.message())
+        self.assertIn("the original is as it was", result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original kept: its copy could not take its name")
+        self.assertEqual([], self.leftovers())
+        self.assertEqual([], self.converted_states(photo_id), "taken out of the change, nothing left to settle")
 
     def test_a_clip_another_program_writes_while_it_is_read_is_refused_before_anything_is_planned(self):
         # A player's or an editor's save lands while the conversion reads the clip (ExifTool, its XMP, ffprobe: seconds),
