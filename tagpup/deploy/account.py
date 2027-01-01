@@ -176,7 +176,7 @@ def _folders(folder):
 def _mount(mount):
     """The Folder of a mount under a folder judged (mounts.Mount), at its point."""
     try:
-        found = os.stat(mount.point)   # unbounded, as the folder it is under
+        found = os.stat(mount.point)   # unbounded: a volume's mount under the home, as the home
     except OSError:
         return Folder(mount.point, None, None, mount.kind)
     return Folder(mount.point, found.st_uid, stat.S_IMODE(found.st_mode), mount.kind)
@@ -203,9 +203,9 @@ def _cards(interfaces):
     cards = []
     for name in interfaces:
         folder = os.path.join(SYS_NET, name)
-        if not os.path.isdir(folder):
+        if not os.path.isdir(folder):   # unbounded: sysfs, the kernel's, never a photo
             return None
-        if os.path.lexists(os.path.join(folder, "device")):
+        if os.path.lexists(os.path.join(folder, "device")):   # unbounded: sysfs, the kernel's
             cards.append(name)
     return tuple(cards)
 
