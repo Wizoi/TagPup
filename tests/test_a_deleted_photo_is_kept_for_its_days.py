@@ -369,6 +369,64 @@ class APhotoDeleted(unittest.TestCase):
         self.assertEqual([os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0005.jpg")],
                          self.kept_files())
 
+    def test_a_read_only_photo_kept_is_removed_past_its_days_and_the_next_delete_is_kept(self):
+        # A photo copied from a CD or a camera card is read-only; the rename into the bin takes it, and Windows refuses
+        # its unlink (WinError 5). Fails on the old code: the Delete 40 days on raised PermissionError, nothing moved,
+        # and the daily job counted the kept folder away for ever.
+        _first, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        os.chmod(path, stat.S_IREAD)
+        self.assertTrue(self.delete(path).ok)
+        kept = os.path.join(self.today, "2026 Harbour", "IMG_0001.jpg")
+        self.addCleanup(lambda: os.path.exists(kept) and os.chmod(kept, stat.S_IWRITE))
+        self.assertTrue(os.path.isfile(kept))
+        aged(self.today, 0)
+        later = NOW + 40 * DAY
+        recycle_bin.time.time = lambda: later
+        second_id, again = self.photo("2026 Harbour", "IMG_0002.jpg")
+        result = self.delete(again)
+        self.assertTrue(result.ok, result.message())
+        self.assertFalse(result.details["for_good"])
+        self.assertFalse(self.held(second_id))
+        self.assertFalse(os.path.lexists(self.today), "the read-only kept photo's day went past its days")
+        later_day = time.strftime(recycle_bin.DAY_FORMAT, time.gmtime(later))
+        self.assertEqual([os.path.join(later_day, "2026 Harbour", "IMG_0002.jpg")], self.kept_files())
+
+    def test_a_kept_photo_held_open_past_its_days_is_left_and_counted_and_the_delete_still_kept(self):
+        # Another program holding a kept file open (WinError 32) leaves that file, never fails the Delete that expires
+        # first. Fails on the old code: the Delete raised the PermissionError, nothing moved.
+        os.makedirs(self.kept)
+        old = self.day_folder(self.day(40), 40, ("IMG_0001.jpg", "IMG_0002.jpg"))
+        held_open = os.path.join(old, "2026 Harbour", "IMG_0001.jpg")
+        handle = open(held_open, "rb")
+        self.addCleanup(handle.close)
+        photo_id, path = self.photo("2026 Harbour", "IMG_0005.jpg")
+        result = self.delete(path)
+        self.assertTrue(result.ok, result.message())
+        self.assertFalse(self.held(photo_id))
+        self.assertEqual([os.path.join(self.day(40), "2026 Harbour", "IMG_0001.jpg"),
+                          os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0005.jpg")],
+                         self.kept_files(), "the file held open is left, the other of its day removed")
+        expired = photo_actions.expire_deleted(self.library)
+        self.assertEqual((0, 0), (expired.changed, expired.details["away"]))
+        self.assertLess(0, expired.details["left"], "left and counted, the next expiry tries it again")
+        handle.close()
+        expired = photo_actions.expire_deleted(self.library)
+        self.assertEqual((1, 0), (expired.changed, expired.details["left"]))
+        self.assertFalse(os.path.lexists(old))
+
+    def test_the_bin_removes_a_file_in_one_place(self):
+        # The remover that clears a read-only file's attribute is the one every removal of the bin goes through.
+        with open(recycle_bin.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        callers = set()
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef):
+                for node in ast.walk(function):
+                    if (isinstance(node, ast.Attribute) and node.attr in ("unlink", "remove")
+                            and isinstance(node.value, ast.Name) and node.value.id == "os"):
+                        callers.add(function.name)
+        self.assertEqual({"_unlink"}, callers)
+
     def test_a_root_that_does_not_answer_is_skipped_and_counted_never_emptied(self):
         os.makedirs(self.kept)
         old = self.day_folder(self.day(40), 40)

@@ -77,11 +77,28 @@ class NotKept(OSError):
         self.full = full
 
 
-def _remove_for_good(source):
-    """Remove `source`, confirmed for good: an OSError with a sentence when it cannot be (a player holding it open: who,
-    lock_owners.explain; a share that refused), the file then still where it was."""
+def _unlink(path):
+    """Remove the file or link `path` (never what a link points at): the one remover of a file of the bin and of one
+    deleted for good. On Windows an unlink is refused (WinError 5) a file whose read-only attribute is set -- a photo
+    copied from a CD or a camera card, which the rename into the bin took all the same -- so that attribute is cleared
+    and the file removed; a link keeps its refusal. Any other refusal is the caller's (a player holding it open)."""
     try:
-        os.remove(source)
+        os.unlink(path)
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        st = os.lstat(path)
+        if stat.S_ISLNK(st.st_mode) or not st.st_file_attributes & stat.FILE_ATTRIBUTE_READONLY:
+            raise
+        os.chmod(path, stat.S_IWRITE)
+        os.unlink(path)
+
+
+def _remove_for_good(source):
+    """Remove `source`, confirmed for good (_unlink): an OSError with a sentence when it cannot be (a player holding it
+    open: who, lock_owners.explain; a share that refused), the file then still where it was."""
+    try:
+        _unlink(source)
     except OSError as e:
         raise OSError("It could not be deleted (%s): it is still where it was, and nothing was deleted."
                       % lock_owners.explain(e, source, e.strerror or str(e))) from None
@@ -295,7 +312,9 @@ Expired = collections.namedtuple("Expired", "days files bytes left away")
 
 def _remove_tree(folder, device):
     """Remove `folder` and all below it, bottom up, by listings: a link or junction is removed itself, never followed; a
-    folder on another filesystem is left (and so is `folder`). (files removed, their bytes, entries left)."""
+    folder on another filesystem is left (and so is `folder`), and so is an entry that will not go (a file another
+    program holds open, WinError 32): counted, and the rest removed all the same, the next expiry trying it again.
+    (files removed, their bytes, entries left)."""
     files = size = left = 0
     listed = shares.listing(folder)
     if listed is shares.UNANSWERED:
@@ -308,14 +327,22 @@ def _remove_tree(folder, device):
                 continue
             more = _remove_tree(entry.path, device)
             files, size, left = files + more[0], size + more[1], left + more[2]
-        elif stat.S_ISDIR(st.st_mode):
-            os.rmdir(entry.path)          # a junction: the link goes, what it points at stays
-        else:
-            os.unlink(entry.path)         # a file, or a link (never what it points at)
-            files += 1
-            size += st.st_size if stat.S_ISREG(st.st_mode) else 0
+            continue
+        try:
+            if stat.S_ISDIR(st.st_mode):
+                os.rmdir(entry.path)      # a junction: the link goes, what it points at stays
+                continue
+            _unlink(entry.path)           # a file, or a link (never what it points at)
+        except OSError:
+            left += 1
+            continue
+        files += 1
+        size += st.st_size if stat.S_ISREG(st.st_mode) else 0
     if not left:
-        os.rmdir(folder)
+        try:
+            os.rmdir(folder)
+        except OSError:
+            left += 1
     return files, size, left
 
 
@@ -401,7 +428,8 @@ def _delete_kept(source, size, for_good, keeping):
     filesystem (_top_of), a second of one name on one day numbered (names.numbered), and one
     found there under a name already (a delete killed between the move's link and its unlink) finished by
     names.finish_move, so the settle's second send keeps it once. First what is past the age there goes
-    (_expire_kept). Asked, NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
+    (_expire_kept; one that fails, a listing that did not answer, fails no delete: the daily job counts it). Asked,
+    NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
     `keeping`'s roots, when it is larger than the cap (deleted.cap_percent of its disk), when the
     kept folder's bytes with it would pass the cap, and when its volume will not move it (names.MoveRefused). A kept or
     day folder that is a link or not TagPup's own refuses it (NOT_OURS)."""
@@ -421,7 +449,10 @@ def _delete_kept(source, size, for_good, keeping):
     if os.path.lexists(kept.folder):
         if not _ours(os.lstat(kept.folder)):
             raise OSError(NOT_OURS % kept.folder)
-        _expire_kept(kept, keeping.keep_days, now)
+        try:
+            _expire_kept(kept, keeping.keep_days, now)
+        except OSError:
+            pass
     cap = _cap(top, keeping)
     if size > cap:
         return for_good_or_asked(LARGER_THAN_CAP_WHY % (keeping.cap_percent, _mb(cap)))
