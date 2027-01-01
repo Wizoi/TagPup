@@ -242,7 +242,10 @@ function wireSetup(setup, signIn, form) {
         setup.hidden = true;
         signIn.hidden = false;
         field('signin-login').value = login;
-        field('signin-said').textContent = 'The admin account is made. Sign in with it.';
+        const said = field('signin-said');
+        said.textContent = 'The admin account is made. Sign in with it.';
+        said.classList.add('signin-told');
+        form.addEventListener('submit', () => said.classList.remove('signin-told'), { once: true });
         wireSignIn(form);
         field('signin-password').focus();
     });

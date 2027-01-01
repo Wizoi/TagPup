@@ -794,10 +794,10 @@ SETUP_CODE_ATTEMPTS = 10
 SETUP_CODE_REFUSED = "That setup code does not work. Restart TagPup for a new one: it prints it in its log."
 #: Why a server printed none, in its log: nothing of a code in it.
 NO_CODE_ACCOUNTS = "No setup code: this home has an accounts file, so the admin signs in as before."
-NO_CODE_LIBRARY = ("No setup code: this home holds a library, so the first admin is made at this PC's own door "
+NO_CODE_LIBRARY = ("No setup code: this home holds a library, so the first admin is made on this PC itself "
                    "(docker exec).")
 NO_CODE_DOOR = ("No setup code: TAGPUP_REMOTE_HOSTS names no private address to claim it at, so the first admin is "
-                "made at this PC's own door (docker exec).")
+                "made on this PC itself (docker exec).")
 NO_CODE_UNREAD = "No setup code: the home's data folder could not be read (%s)."
 
 
