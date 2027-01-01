@@ -132,6 +132,8 @@ PERSON, LINK = "person", "link"
 MOST_FULL = 500
 #: Past this many distinct things of any view in a day, the same (owner, 2026-12-30: "Yes, count and alert").
 MOST_VIEWS = 3000
+#: An alert alerts.tell did not queue is asked again no sooner than this, in seconds, at the next answer past it.
+RETELL_SECONDS = 60
 #: How often what was served is folded into the usage file, in seconds: memory between, never a write a read.
 SERVED_SECONDS = 60
 #: How many days, today the last, the admin's total of what was sent sums (owner, 2026-12-31: "30 days, kept").
@@ -194,39 +196,57 @@ def report(login, library, batch, withheld=None):
 
 
 class _Taken:
-    """The distinct things each person or link was sent this UTC day, by kind, in memory: a kind's set stops growing once
-    its alert is queued (its MOST plus one a person and kind when the first ask is), and every set is let go at a new
-    day. An alert that was not queued (`untold`) is asked again at the next thing taken."""
+    """The distinct things each person or link was sent this UTC day, by kind, in memory, and the marks each has passed
+    (`marks`), each told once that day: a kind's set holds at most its last mark plus one, and every set is let go at a
+    new day. One answer's things are all added before it asks (a ZIP tells what it held, not its mark plus one). An alert
+    that was not queued (`untold`) is asked again at the first answer RETELL_SECONDS or more after it."""
 
-    TELLS = {FULL: alerts.MANY_DOWNLOADS, VIEW: alerts.MANY_VIEWS}
+    TELLS = {FULL: (alerts.MANY_DOWNLOADS,), VIEW: (alerts.MANY_VIEWS,)}
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._day, self._things, self._told = None, {}, set()
+        self._day, self._things, self._passed, self._asked = None, {}, {}, {}
 
-    def add(self, who, kind, thing):
-        """[(key, alert kind, n)] to tell now: each kind `thing` takes `who` past its MOST, the first time today (or the
-        first since the last was `untold`)."""
-        day = _now().date()
+    @staticmethod
+    def marks(kind):
+        """The counts past which `kind` is told, in order, each with its alert kind (TELLS)."""
+        return (MOST_FULL if kind == FULL else MOST_VIEWS,)
+
+    def add(self, who, kind, things):
+        """[(key, passed, reached, alert kind, n)] to ask now: each kind the answer's `things` take `who` past a mark not
+        yet told today, the highest reached, with `n` the distinct things it counts (a ZIP's past the set's bound
+        counted, not kept). None for a key asked and not queued less than RETELL_SECONDS ago."""
+        now = _now()
         tell = []
         with self._lock:
-            if day != self._day:
-                self._day, self._things, self._told = day, {}, set()
+            if now.date() != self._day:
+                self._day, self._things, self._passed, self._asked = now.date(), {}, {}, {}
             for each in (VIEW, FULL) if kind == FULL else (VIEW,):
-                key = (who, each)
-                if key in self._told:
+                key, marks = (who, each), self.marks(each)
+                passed = self._passed.get(key, 0)
+                if passed == len(marks):
                     continue
-                things = self._things.setdefault(key, set())
-                things.add(thing)
-                if len(things) > (MOST_FULL if each == FULL else MOST_VIEWS):
-                    self._told.add(key)
-                    tell.append((key, self.TELLS[each], len(things)))
+                held, past = self._things.setdefault(key, set()), 0
+                for thing in things:
+                    if thing in held:
+                        continue
+                    if len(held) <= marks[-1]:
+                        held.add(thing)
+                    else:
+                        past += 1
+                reached = sum(1 for mark in marks if len(held) > mark)
+                if reached > passed and now >= self._asked.get(key, now):
+                    self._passed[key] = reached
+                    tell.append((key, passed, reached, self.TELLS[each][reached - 1], len(held) + past))
         return tell
 
-    def untold(self, key):
-        """`key`'s alert was not queued (alerts.tell answered False): ask again at its next thing taken today."""
+    def untold(self, key, passed, reached):
+        """`key`'s alert was not queued (alerts.tell answered False): its marks back at `passed`, asked again at its first
+        answer RETELL_SECONDS from now. Nothing when the day turned, or another answer told it, in between."""
         with self._lock:
-            self._told.discard(key)
+            if self._passed.get(key) == reached:
+                self._passed[key] = passed
+                self._asked[key] = _now() + datetime.timedelta(seconds=RETELL_SECONDS)
 
 
 _taken = _Taken()
@@ -239,22 +259,25 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
     the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
-    past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock): a set by thing, so a clip's
-    parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
+    past MOST_FULL or MOST_VIEWS distinct things, once a day, at most once an answer (outside the counter's lock): a set
+    by thing, so a clip's parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
     opened, recording on or off. A person's thing is their library's (its file key): ids start again in
     each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the
-    kind's budget spent) is asked again at the next thing taken. A ZIP's `holds` (its photos, each a thing) are each taken whole toward the alert, as the answer begins, never added to the day's photos: a ZIP adds
+    kind's budget spent) is asked again at the first answer RETELL_SECONDS after. A ZIP's `holds` (its photos, each a
+    thing) are each taken whole toward the alert, as the answer begins, told once with the count after the last, never added to the day's photos: a ZIP adds
     its bytes alone, which its end tells in a call of its own. Answers at once and refuses nothing. The alerts told
     (queued), [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
     told = []
-    for each_kind, each in [(kind, thing)] if taken else [(FULL, held) for held in holds]:
-        distinct = (library.file_key,) + each if library is not None and who[0] == PERSON else each
-        for key, alert, n in _taken.add(who, each_kind, distinct):
+    things = [thing] if taken else holds
+    if things:
+        mine = library is not None and who[0] == PERSON
+        asked = _taken.add(who, kind if taken else FULL, [(library.file_key,) + each if mine else each for each in things])
+        for key, passed, reached, alert, n in asked:
             if alerts.tell(alert, n):
                 told.append((alert, n))
             else:
-                _taken.untold(key)
+                _taken.untold(key, passed, reached)
     _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(
         kind if taken and start == 0 else None, sent)
     return told
