@@ -21,8 +21,9 @@ import own_home  # noqa: E402
 
 from tagpup.core import durations  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, link_tokens, security_values, share_links, usage  # noqa: E402
+from tagpup.services import accounts, link_tokens, photos, security_values, share_links, usage  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services.sources import drop  # noqa: E402
 from tagpup.web import activity_routes, auth, security  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from test_signing_in_with_a_passkey import admin_by_passkey  # noqa: E402
@@ -116,6 +117,9 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                          tuple(values[key]["default"] for key in ("most_full", "most_views", "most_loud")))
         self.assertEqual((web.THREADS, web.MOST_BODY), (values["threads"]["default"], values["most_body"]["default"]),
                          "a value held in tagpup/web reaches the catalogue through its Held")
+        self.assertEqual((photos.VIDEO_SPAN, drop.MOST_BOXES, drop.MOST_SEGMENTS),
+                         tuple(values[key]["default"] for key in ("video_span", "most_boxes", "most_segments")),
+                         "what bounds one video answer and the walk of a stranger's file is shown too")
 
         admin = self.signed_in(self.private, "warden")
         there = admin.get(SECURITY, base_url=REMOTE, headers=SIGNED)
