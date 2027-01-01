@@ -27,7 +27,9 @@ installer wrote.
 - At a start with nothing running, the release the installer dropped is installed (`Host._take_drop`): found only in
   the tools folder the XML names (`<Tools>\\drop\\<tag>`, deploy.DROP), never in the installed folder, the home or by a
   variable; taken when it is newer than the version current.txt names and not as new as the one rolled back from
-  (`rolled_back_from`, the update check's gate); when current.txt names none, only when no newer version is in
+  (`rolled_back_from`, the update check's gate; in a container the drop is the image's own release, below which no
+  version starts, so it is taken whatever the gate says: a new image is a new environment for it); when current.txt
+  names none, only when no newer version is in
   `versions` (an update has come since the installer ran: an older release is never put back unasked); of the version
   current.txt names, only for what an install mends (a repair, `Host._mends`): its folder gone, or its environment
   not built (an envs folder removed, machine.json's variant changed, a build ended part-way; in a container the
@@ -35,7 +37,8 @@ installer wrote.
   (`release.take` refuses a folder that is not its zip's unpack): on Windows it is started, and its --check says why;
   in a container it is refused at its start (below). A drop left is said when it is older than the version current.txt names, and what an
   earlier one that failed kept (`drop_not_taken`) is cleared. It is installed by that release's own verified code,
-  `install_app.py --release <zip> --tag <tag>` on the host's Python, isolated, never --local-build
+  `install_app.py --release <zip> --tag <tag>` on the host's Python (one that fails stops a container's host, said,
+  when current.txt names a version older than it: that version is below the image's floor), isolated, never --local-build
   (`install_command`), with the servers' variables: as an update installs one (tagpup.deploy.install: the zip's hash
   and attestation, held to the drop's tag, each library of the home judged, its environment, its --check), and only
   then does current.txt name it: current.txt naming it after the install ended, however it ended (a stop, an end
@@ -655,6 +658,10 @@ class Host:
                 return None
         if current is None or deploy.newer(tag, current):
             failed = rolled_back_from(self.installed)   # the update check's gate, read as it reads it
+            if failed and not deploy.newer(tag, failed) and self.container:   # the image's floor: nothing older starts
+                return ("newer than %s, and the release this image holds: taken though TagPup %s did not start here "
+                        "and was rolled back from, since a container starts no version older than its image's"
+                        % (current or "nothing: current.txt names no version", failed))
             if failed and not deploy.newer(tag, failed):
                 self.say("TagPup %s, which the installer dropped, is not installed: TagPup %s did not start here and "
                          "was rolled back from, and %s is no newer." % (tag, failed, tag))
@@ -707,7 +714,12 @@ class Host:
             _last_line(log) or "it said nothing")
         if now is None:
             return self._stop(sentence)
-        self.say("%s. TagPup %s is started." % (sentence, now))
+        if self.container and deploy.newer(tag, now):   # `now` is below the image's floor: its start would refuse it
+            return self._stop("%s. TagPup %s, which current.txt names, is older than it, the release this image holds, "
+                              "and a container never starts one older, so nothing was started: once what it says is "
+                              "put right, the container's next start installs TagPup %s again" % (
+                                  sentence.rstrip("."), now, tag))
+        self.say("%s. TagPup %s is started." % (sentence.rstrip("."), now))
         self._keep(drop_not_taken=sentence)
         return None
 

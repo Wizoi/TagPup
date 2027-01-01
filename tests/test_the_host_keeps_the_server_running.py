@@ -341,6 +341,19 @@ class TheHost(unittest.TestCase):
         with open(attestation.bundle_of(kept), "w", encoding="utf-8") as handle:
             handle.write("{}\n")
 
+    def baked(self, tag, does="install"):
+        """The release `tag` a container's image bakes in its drop: dropped (`drop`), its zip beside the drop's code,
+        of the version the install puts in `versions`, with its VERSION.txt."""
+        folder = self.drop(tag, does=does)
+        prepared = os.path.join(self.prepared, tag)
+        with open(os.path.join(prepared, attestation.VERSION_FILE), "w", encoding="utf-8") as handle:
+            handle.write(tag + "\n")
+        with zipfile.ZipFile(os.path.join(folder, deploy.ZIP % tag), "w", zipfile.ZIP_DEFLATED) as archive:
+            for top, _dirs, files in os.walk(prepared):
+                for each in files:
+                    archive.write(os.path.join(top, each), os.path.relpath(os.path.join(top, each), prepared))
+        return folder
+
     def doors(self, **doors):
         """machine.json giving `doors`, and the machine it is."""
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
@@ -877,6 +890,46 @@ class TheHost(unittest.TestCase):
                 self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
             if os.path.isdir(os.path.dirname(added)):
                 shutil.rmtree(os.path.dirname(added))   # the next: the version whole, its lock not the image's
+
+    def test_in_a_container_an_image_of_the_release_rolled_back_from_installs_it_though_the_gate_would_leave_it(self):
+        """The update to V2 did not come up and was rolled back to V1; the owner pulls the image published for V2. V1 is
+        below that image's floor, so the image's release is installed and started, never left for the gate."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        hosts.Host(self.installed, self.home.root, self.port)._keep(previous=None, running=V1, rolled_back={
+            "from": V2, "to": V1, "why": "..."})
+        image = self.image()
+        drop = self.baked(V2)
+        host = self.host(until=lambda: self.answers(V2), stop=lambda: bool(self.state().get("stopped")),
+                         container=True, image=image)
+        with self.assertRaises(Enough, msg=self.said):
+            host.run()
+        host.stop()
+        self.assertIn("Installing TagPup %s from %s (newer than %s, and the release this image holds: taken though TagPup "
+                      "%s did not start here and was rolled back from, since a container starts no version older than "
+                      "its image's); what it says goes to %s." % (
+                          V2, drop, V1, V2, os.path.join(self.installed, hosts.HOST, hosts.INSTALL_LOG)), self.said)
+        self.assertEqual((V2, V1), (serving.read_current(self.installed), self.state()["previous"]),
+                         "V1 kept to roll back to, as after any install of the drop")
+
+    def test_in_a_container_a_drop_that_fails_over_an_older_version_stops_it_saying_the_next_start_installs_it(self):
+        """The version current.txt names is older than the image's release: its start would refuse it, so the failed
+        install stops the host, said with its last line, never "started"."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        image = self.image()
+        self.baked(V2, does="fail")
+        self.assertEqual(0, self.host(until=lambda: False, stop=lambda: bool(self.state().get("stopped")),
+                                      container=True, image=image).run())
+        stopped = self.state()["stopped"]
+        self.assertTrue(stopped.startswith("TagPup %s, which the installer dropped, was not installed (it exited with 1): "
+                                           "Nothing was installed: the disk of the environments is full. TagPup %s, "
+                                           "which current.txt names, is older than it" % (V2, V1)), stopped)
+        self.assertTrue(stopped.endswith("the container's next start installs TagPup %s again" % V2), stopped)
+        self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
+        self.assertFalse([line for line in self.said if "is started" in line], self.said)
 
     # ---- I85: the installer's drop -----------------------------------------------------------------------------------
 
