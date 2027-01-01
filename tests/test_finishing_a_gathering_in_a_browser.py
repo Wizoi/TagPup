@@ -38,6 +38,13 @@ BOXES = """found => [found, found.parentElement, document.querySelector('#gather
     const box = one && one.getClientRects().length ? one.getBoundingClientRect() : null;
     return box && { x: box.x, y: box.y, width: box.width, height: box.height };
 })"""
+#: Keeps every sentence the status line says from here on: the next one replaces it (an index's end, "Ready" after
+#: 6 s), and Playwright looks for a locator at gaps, so one no longer there may never be seen.
+KEEP_WHAT_IS_SAID = """() => {
+    const line = document.querySelector('#status-text');
+    window.said = [];
+    new MutationObserver(() => window.said.push(line.textContent)).observe(line, { childList: true, subtree: true });
+}"""
 
 
 class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
@@ -81,7 +88,13 @@ class AGatheringAtStep4InABrowser(AGatheringAtItsStep4):
         page.locator("#btn-gather-step-finish").click()
         page.locator("#btn-gather-finish-now").wait_for(timeout=SETTLED_MS)
         page.wait_for_timeout(100)   # the frame the step is laid out in
+        page.evaluate(KEEP_WHAT_IS_SAID)
         return page
+
+    def wait_said(self, page, sentence):
+        """Until the status line has said `sentence` since step 4 was opened, whether or not it still does."""
+        page.wait_for_function("sentence => window.said.some(one => one.includes(sentence))", arg=sentence,
+                               timeout=SETTLED_MS)
 
     def current(self, page):
         """The step the strip marks current."""
@@ -142,8 +155,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertFalse(page.locator("#gather-finish").is_visible())
         page.locator("#btn-gather-step-finish").click()
         button.click()
-        # the status said while it is the last one: the folder's index, queued by the Save, says its own once it ends
-        page.locator("#status-text", has_text="Saved 2 to “Harbour Day”. " + FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, "Saved 2 to “Harbour Day”. " + FINISHED)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertFalse(self.shown()["open"])
         # Finish goes to the folder just added (owner, 2026-12-19): its library view, not the gathering
@@ -166,7 +178,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.within(page, "#gather-finish button >> text=Back to Approve", PHONE)
         self.look(page, "phone-step4-before")
         page.locator("#btn-gather-finish-now").dblclick()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         page.wait_for_timeout(300)   # a second finish, had one been sent, answered
         self.assertEqual(1, len(self.finishes_sent()), "two presses, one finish")
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files(), "each kept one saved once")
@@ -205,7 +217,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertTrue(self.shown()["open"])
         self.look(page, "phone-step4-cut-short")
         page.locator("#btn-gather-finish-now").click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         self.assertEqual(["IMG_0000.jpg", "IMG_0001.jpg"], self.saved_files())
         self.assertEqual(0, page.locator("#gather-finish .gather-problem").count(), "why it stopped is gone once it finished")
         self.assertEqual(2, len(self.finishes_sent()))
@@ -241,7 +253,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         page = self.refused_while_taken_in(DESKTOP)
         # the index the Save queued ends and reads the view again too: let go once that read is answered (its grid's
         # cards, the last it asks after the index's end is heard), so only the step's own read tells
-        page.locator("#status-text", has_text="Folder indexed.").wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, "Folder indexed.")
         until(page, self.view_read_since_indexed, "the view read again once its index ended")
         self.taken.set()
         page.locator("#gather-finish", has_text="2 undecided will be let go.").wait_for(timeout=SETTLED_MS)
@@ -249,7 +261,7 @@ class FinishingAGatheringInABrowser(AGatheringAtStep4InABrowser):
         self.assertEqual(1, len(self.finishes_sent()), "no press made the step read again")
         self.look(page, "desktop-step4-taking-in")
         page.locator("#btn-gather-finish-now").click()
-        page.locator("#status-text", has_text=FINISHED).wait_for(timeout=SETTLED_MS)
+        self.wait_said(page, FINISHED)
         self.assertFalse(self.shown()["open"])
         self.assertEqual(2, len(self.finishes_sent()))
         self.assertEqual([], self.errors, "nothing thrown")
