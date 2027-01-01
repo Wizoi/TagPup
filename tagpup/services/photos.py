@@ -15,6 +15,7 @@ from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, thumbs, video_frames
 from tagpup.services import batches, clip_makings, file_changes, file_only, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
+from tagpup.services import settings as library_settings
 from tagpup.store import db, faces, file_journal, generations, photos, taxonomy
 from tagpup.store import journal as store_journal
 from tagpup.store import roots as store_roots
@@ -551,6 +552,8 @@ def page_copy(photo_path, max_size=None, upright=True):
     """
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
+    if paths.in_bin(photo_path):
+        raise NotFound(IN_THE_BIN)
     if shares.reachable_stamp(photo_path) is None:
         raise NotFound(NO_FILE)
     if max_size:
@@ -575,6 +578,8 @@ Video = collections.namedtuple("Video", "path size mtime content_type")
 
 #: Why a video's bytes are not read while a delete of its file is under way (recycle_bin.being_deleted): a 409.
 BEING_DELETED = "This video is being deleted."
+#: Why a file in the TagPup bin (paths.in_bin) is never served, asked beside each being_deleted: a 404.
+IN_THE_BIN = "This file was deleted: TagPup keeps it in its bin, and never shows it."
 #: Why a path that names no clip by its name (images.is_clip) is not served as one: a 400, and its file is not looked at.
 NOT_A_CLIP = "This file is not a video."
 
@@ -675,6 +680,8 @@ def video_at(path, gone="This video's file is not there."):
         raise Refused(NOT_A_CLIP)
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
+    if paths.in_bin(path):
+        raise NotFound(IN_THE_BIN)
     stamp = shares.reachable_stamp(path, "video")
     if stamp is None:
         raise NotFound(gone)
@@ -781,7 +788,7 @@ def video_bytes(video, start, length):
     log; never raises once the answer has begun."""
     end = start + length
     while start < end:
-        if recycle_bin.being_deleted(video.path):
+        if recycle_bin.being_deleted(video.path) or paths.in_bin(video.path):
             logger.info("A video's answer ended at byte %d of %d: its file is being deleted", start, video.size)
             return
         try:
@@ -1458,13 +1465,39 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
             return result
         change_id, rows = plan_deletes(library, [(_photo_id_at(library, photo_path), photo_path, for_good, None)])
         try:
-            delete_planned(library, rows, result, fresh)
+            delete_planned(library, rows, result, fresh, keeping_of(library))
         except Exception:
             end_deletes(library, change_id)
             raise
         end_deletes(library, change_id)
     if result.changed:
         result.details.update({file_only.FILE_ONLY: 0, file_only.WITH_ROWS: 1})
+    return result
+
+
+def keeping_of(library):
+    """What a delete of `library`'s photo is kept by off Windows (recycle_bin.Keeping): its root folders and its settings
+    deleted.keep_days and deleted.cap_percent, read once a Delete, a bulk Delete or a settle; None on Windows, whose
+    deletes go to the Recycle Bin (recycle_bin.KEPT)."""
+    if not recycle_bin.KEPT:
+        return None
+    held = library_settings.read(library)
+    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent)
+
+
+def expire_deleted(library):
+    """Remove for good what the TagPup bin keeps in `library`'s root folders past its days (recycle_bin.expire), under
+    the lock of changes of photo files: the daily job's (tagpup.jobs.recurring). Reads no row and writes none. Result:
+    `changed` the files removed; details `days`, `bytes`, `left` (entries a removal left: another filesystem), `away`
+    (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of)."""
+    keeping = keeping_of(library)
+    if keeping is None:
+        return Result(attempted=0)
+    with file_changes.exclusively():
+        expired = recycle_bin.expire(keeping)
+    result = Result(attempted=expired.files)
+    result.changed = expired.files
+    result.details.update(days=expired.days, bytes=expired.bytes, left=expired.left, away=expired.away)
     return result
 
 
@@ -1538,14 +1571,14 @@ def _look_of(row):
     return tuple(row.before["stamp"]) if row.before.get("stamp") else None
 
 
-def delete_planned(library, rows, result, fresh=True):
+def delete_planned(library, rows, result, fresh=True, keeping=None):
     """Carry out the Deletes `rows` (plan_deletes), one at a time: each marked `writing` with the stamp of the file at its
     path (its plan's look, else shares.stamp_of now; with no stamp it is taken out, nothing sent and nothing promised, as a
     settle could not tell it from another file put at its path), sent to the Recycle Bin (file_only.send, `fresh` its),
     then forgotten (_forget), its rows removed in the transaction that marks it done. One the Bin step did not send is
     settled by what is at its path (_by_look): gone, forgotten; there, taken out of the change, nothing deleted; on a share
     that does not answer, left `writing` for a settle. `result` is told of each. The caller holds the lock of changes of
-    photo files, and ends the change (end_deletes)."""
+    photo files, and ends the change (end_deletes). `keeping`: keeping_of(library), read once by the caller."""
     for row in rows:
         unsettled = file_changes.unsettled(row.path)
         if unsettled:
@@ -1561,7 +1594,7 @@ def delete_planned(library, rows, result, fresh=True):
             continue
         file_journal.writing(library.path, row.id, stamp if isinstance(stamp, tuple) else None)
         _reached("delete writing")
-        if file_only.send(row.path, row.after.get("for_good", False), result, fresh) is None:
+        if file_only.send(row.path, row.after.get("for_good", False), result, fresh, keeping) is None:
             _by_look(library, row, result, redo=False)
             continue
         _reached("delete sent")
@@ -1579,7 +1612,7 @@ def delete_in_chunks(library, deletes, told):
     summary (LEFT_FOR_THE_NEXT_START), each told DELETED_WHEN_TAGPUP_STARTS, and the next start deletes them (settle_delete).
     The caller holds the lock."""
     change_id, rows = plan_deletes(library, deletes)
-    batch, left = batches.current(), 0
+    batch, left, keeping = batches.current(), 0, keeping_of(library)
     try:
         for n, row in enumerate(rows):
             turn = n and (n % batches.CHUNK == 0 or images.is_clip(rows[n - 1].path) or images.is_clip(row.path))
@@ -1591,7 +1624,7 @@ def delete_in_chunks(library, deletes, told):
                     told(rest, stopped)
                 break
             result = Result(attempted=1)
-            delete_planned(library, [row], result, fresh=False)
+            delete_planned(library, [row], result, fresh=False, keeping=keeping)
             told(row, result)
     finally:
         end_deletes(library, change_id, left)
@@ -1606,7 +1639,7 @@ def _forget(library, row, result):
     result.changed += 1
 
 
-def _by_look(library, row, result, redo):
+def _by_look(library, row, result, redo, keeping=None):
     """Settle the Delete `row`, `writing`, by what is at its path now (shares.stamp_of). Gone: its rows go (_forget).
     On a share that does not answer: left `writing`, never decided on, `result` failed with DELETED_WHEN_THE_SHARE_ANSWERS,
     and False. There: with `redo` (a settle: a stop
@@ -1627,7 +1660,7 @@ def _by_look(library, row, result, redo):
         result.skip(row.path, "another file is at its path")
         return True
     if redo:
-        if file_only.send(row.path, row.after.get("for_good", False), result) is not None:
+        if file_only.send(row.path, row.after.get("for_good", False), result, keeping=keeping) is not None:
             _forget(library, row, result)
             return True
         return _by_look(library, row, result, redo=False)
@@ -1687,16 +1720,17 @@ def settle_delete(library, change):
         file_journal.withdraw(library.path, [row.id for row in planned])
         planned = []
     result, finished, kept = Result(attempted=len(rows)), True, {NOT_FOUND: 0, NO_ANSWER: 0}
+    keeping = keeping_of(library)
     with file_changes.exclusively():
         for row in rows:
             if row.state == "writing":
-                _by_look(library, row, result, redo=True)
+                _by_look(library, row, result, redo=True, keeping=keeping)
         for n, row in enumerate(planned):
             if batches.closing():
                 end_deletes(library, change.id, len(planned) - n)
                 finished = False
                 break
-            _resume(library, row, result, kept)
+            _resume(library, row, result, kept, keeping)
     for why, count in kept.items():
         if count:
             logger.warning("%s: change %d (%s): %d photo(s) it was to delete %s; they were not deleted and keep their rows",
@@ -1714,7 +1748,7 @@ NOT_FOUND = "were not found or could not be read"
 NO_ANSWER = "were on a share that did not answer"
 
 
-def _resume(library, row, result, kept):
+def _resume(library, row, result, kept, keeping=None):
     """Delete the photo of `row`, left `planned` by an update's stop, by one look at its file now: the file its plan looked
     at, deleted (delete_planned, with that look); another file at its path, taken out and skipped in `result`; none there,
     one that cannot be read, or one planned with no look, taken out and counted in kept[NOT_FOUND]; on a share that does not
@@ -1722,7 +1756,7 @@ def _resume(library, row, result, kept):
     out keeps the photo's row and faces."""
     look, now = _look_of(row), shares.stamp_of(row.path)
     if look is not None and now == look:
-        delete_planned(library, [row], result)
+        delete_planned(library, [row], result, keeping=keeping)
         return
     file_journal.withdraw(library.path, [row.id])
     if now is shares.UNANSWERED:

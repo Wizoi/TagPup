@@ -28,7 +28,7 @@ import hashlib
 import json
 import re
 
-from tagpup.core import library, renaming, vocabulary
+from tagpup.core import library, paths, renaming, vocabulary
 from tagpup.core.orientation import ROTATED_ORIENTATION
 
 #: A backslash. Spelled by its code so that no escape in this file can be mangled in
@@ -73,6 +73,11 @@ LIBRARY_NAME = "[A-Za-z0-9_-]+"
 
 #: A whole drive, or a filesystem's root: "D:", "D:/", "D:\\", "/", with blanks around.
 DRIVE_ROOT = "^%ss*(?:[A-Za-z]:[/%s]?|[/%s]{1,2})%ss*$" % (BS, BS * 2, BS * 2, BS)
+#: A folder's path with the TagPup bin's kept folder (paths.DELETED_FOLDER) as one of its parts, in any case: what a
+#: delete keeps there is never a library's folder. Each letter its own class, so both languages read it alike.
+IN_THE_BIN = "(?:^|[/%s])%s(?:[/%s]|$)" % (BS * 2, "".join(
+    "[%s%s]" % (c.lower(), c.upper()) if c.isalpha() else "[.]" if c == "." else c for c in paths.DELETED_FOLDER),
+    BS * 2)
 
 #: What separates the folders of a list of folders: one a line. A folder's name may hold
 #: a comma or a semicolon; none holds a line break.
@@ -279,6 +284,9 @@ KINDS = {
              "message": 'A folder\'s path cannot contain " < > | ? or *: Windows allows none of them in a name.'},
             {"rule": "forbid_pattern", "pattern": DRIVE_ROOT,
              "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."},
+            {"rule": "forbid_pattern", "pattern": IN_THE_BIN,
+             "message": "A folder in %s cannot be one of the library's folders: it holds the photos TagPup deleted."
+                        % paths.DELETED_FOLDER},
         ]},
     ]},
     # Shift Date Taken: minutes, later or earlier.
@@ -335,6 +343,8 @@ SETTING_GROUPS = {
     "renaming": {"title": "Smart Rename", "consequences": []},
     # The record each file write leaves (tagpup.store.write_audit; owner, 2026-11-29).
     "audit": {"title": "Write audit", "consequences": []},
+    # What the TagPup bin keeps of a delete, and for how long (tagpup.files.recycle_bin; owner, 2026-12-30, Q5).
+    "deleted": {"title": "Deleted photos", "consequences": []},
     # What On This Day leaves out (docs/plans/on-this-day.md, cut 4): changed from Today's own Hidden sheet, never the
     # Settings page, each change a History line that undoes.
     "today": {"title": "Hidden from Today", "consequences": [], "settings_page": False},
@@ -430,6 +440,23 @@ SETTINGS = {
          {"rule": "integer", "message": "The write audit's size is a whole number of GB."},
          # A GB holds some ten thousand writes; ten thousand GB is a typo.
          _between("The write audit's size", 1, 10000)]),
+    # The TagPup bin (docs/plans/linux-install.md, "The TagPup bin"): a deleted photo is kept in a folder beside its root
+    # for so many days, up to a share of its disk, and past either it is removed for good.
+    "deleted.keep_days": _setting(
+        "deleted", "Days a deleted photo is kept", "integer", "30",
+        "How many days a photo or video you delete is kept, in the folder %s at the top of its root folder, before "
+        "TagPup removes it for good (checked at each delete and once a day)." % paths.DELETED_FOLDER,
+        [_required("The days a deleted photo is kept"),
+         {"rule": "integer", "message": "The days a deleted photo is kept are a whole number."},
+         _between("The days a deleted photo is kept", 1, 3650)]),
+    "deleted.cap_percent": _setting(
+        "deleted", "Most of a disk kept for deleted photos", "integer", "5",
+        "The most a root folder's kept deleted photos may take, as a percent of its disk, judged for each disk on "
+        "its own. A delete that would pass it asks you whether to delete the photo for good instead; nothing "
+        "kept is removed to make room.",
+        [_required("The share of a disk kept for deleted photos"),
+         {"rule": "integer", "message": "The share of a disk kept for deleted photos is a whole percent."},
+         _between("The share of a disk kept for deleted photos", 1, 50)]),
     # What Today leaves out, each a list on one line, the oldest hidden first (tagpup.services.today.hide). An id or a
     # month-day once: the hide's edit adds none it holds.
     "today.hidden_photos": _setting(

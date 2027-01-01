@@ -29,6 +29,7 @@ from tagpup.core import library as libraries
 from tagpup.files import holding, recycle_bin, shares
 from tagpup.ml import photo_models
 from tagpup.services import gather_import, link_tokens
+from tagpup.services import settings as library_settings
 from tagpup.services.sources import drop
 from tagpup.store import gather, gather_imports, snapshots
 
@@ -59,15 +60,28 @@ class Home(NamedTuple):
 
 class Folder(NamedTuple):
     """A row: its key, its words, `where(home)` the paths it is (a folder or a file each, asked of their owners), and
-    whether it gives a line for each entry at its top."""
+    whether it gives a line for each entry at its top. `per_disk`: `where(home)` gives a list of paths for each disk,
+    and each is a row of its own."""
     key: str
     words: str
     where: object
     lines: bool = False
+    per_disk: bool = False
+
+
+def _kept_by_disk(home):
+    """[[the kept folders on one disk]] of the TagPup bin in the root folders of the home's libraries, each library's
+    read from its settings (tagpup.services.settings.read, which writes nothing), asked of the bin's owner
+    (recycle_bin.deleted_folders: a root that does not answer is left out, never counted as holding none)."""
+    roots = [root for library in home.libraries for root in library_settings.read(library).roots]
+    found = {}
+    for kept in recycle_bin.deleted_folders(roots)[0]:
+        found.setdefault(kept.device, []).append(kept.folder)
+    return list(found.values())
 
 
 #: The folders TagPup fills on its own, in the order shown. The TagPup bin's kept folders (docs/plans/linux-install.md,
-#: B1, on hold) join as one more row here, its `where` asked of the bin's owner.
+#: "The TagPup bin") are a row for each disk one lies on, asked of the bin's owner; none while there is none.
 FOLDERS = (
     Folder("holding", "Gathered photos waiting", lambda home: [gather_import.holding_folder(gather.file_in(home.data))]),
     Folder("incoming", "Uploads under way", lambda home: [drop.incoming_folder(home.data)]),
@@ -80,6 +94,7 @@ FOLDERS = (
     Folder("traces", "Face resolution traces", lambda home: [library.face_trace_file for library in home.libraries]),
     Folder("models", "Models", lambda home: photo_models.model_files()),
     Folder("recycle", "Copies waiting to be recycled", lambda home: [recycle_bin.mirror_root()]),
+    Folder("deleted", "Deleted photos kept for their days", _kept_by_disk, per_disk=True),
 )
 
 _walking = threading.Lock()
@@ -106,7 +121,7 @@ def look(home, again=False):
             return _shown(last)
         started = time.monotonic()
         disks = {}   # one look a volume, so the rows of a disk give one free space
-        rows = [row for row in (_row(home, folder, disks) for folder in FOLDERS) if row is not None]
+        rows = [row for folder in FOLDERS for row in _rows(home, folder, disks) if row is not None]
         ended = time.monotonic()
         _kept[key] = {"_walk": next(_walks), "_ended": ended, "at": dates.recorded(time.time()),
                       "seconds": round(ended - started, 3), "folders": rows}
@@ -125,6 +140,14 @@ def _shown(answer, under_way=False):
         return {"at": None, "seconds": None, "kept": KEEP_SECONDS, "folders": [], "under_way": True, "said": NONE_YET}
     shown = {name: value for name, value in answer.items() if not name.startswith("_")}
     return {**shown, "kept": KEEP_SECONDS, "under_way": under_way, "said": UNDER_WAY if under_way else None}
+
+
+def _rows(home, folder, disks):
+    """The rows of `folder`: one, or for a folder `per_disk` one for each disk its paths are on."""
+    if not folder.per_disk:
+        return [_row(home, folder, disks)]
+    return [_row(home, folder._replace(where=lambda _home, at=where: at, per_disk=False), disks)
+            for where in folder.where(home)]
 
 
 def _row(home, folder, disks):

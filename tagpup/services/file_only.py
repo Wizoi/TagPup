@@ -284,13 +284,13 @@ def delete(photo_path, for_good=False, fresh=True):
     return result
 
 
-def send(photo_path, for_good, result, fresh=True):
-    """recycle_bin.delete_file(photo_path, for_good, fresh) into `result`: what it did in its details (`through_this_pc`,
+def send(photo_path, for_good, result, fresh=True, keeping=None):
+    """recycle_bin.delete_file(photo_path, for_good, fresh, keeping) into `result`: what it did in its details (`through_this_pc`,
     `no_bin_reason`, `copy`, `for_good`, `why_for_good`), and the dict; or None, `result` refused -- a file deleted for good
     only once confirmed, unconfirmed (recycle_bin.NotKept: details `not_kept`, its name, and `bin_full`, 1 when only this PC's Bin is full) -- or failed. The one way a delete of one file is told."""
     clip_makings.stop(photo_path)   # a making of its playable copy lets the file go first (clip_makings, stop)
     try:
-        went = recycle_bin.delete_file(photo_path, for_good=for_good, fresh=fresh)
+        went = recycle_bin.delete_file(photo_path, for_good=for_good, fresh=fresh, keeping=keeping)
     except recycle_bin.NotKept as e:
         result.refuse(str(e))
         result.details["not_kept"] = [os.path.basename(photo_path)]

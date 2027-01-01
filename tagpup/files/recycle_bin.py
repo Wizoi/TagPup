@@ -43,18 +43,22 @@ copy through this PC can take minutes, and a read of the original as it is remov
 and the file there twice. The server's reader of a file a range at a time (/api/video-file, tagpup.services.photos.video)
 refuses one meanwhile; the page cannot know which files a delete holds (a bulk Delete of a Select all names a source).
 """
+import collections
 import contextlib
 import ctypes
+import datetime
 import hashlib
 import os
 import re
 import shutil
+import stat
 import threading
 import time
 import uuid
+from typing import NamedTuple
 
 from tagpup.core import paths
-from tagpup.files import images, lock_owners, names
+from tagpup.files import images, lock_owners, names, shares
 
 #: GetDriveType's answers.
 DRIVE_REMOVABLE, DRIVE_FIXED, DRIVE_REMOTE = 2, 3, 4
@@ -740,6 +744,305 @@ def recycle_through_this_pc(file_path, root=None, for_good=False, fresh=True):
     return target, None
 
 
+# ---- The TagPup bin: a delete off Windows (docs/plans/linux-install.md, "The TagPup bin") -------------------------------
+
+#: Is a delete a rename into the TagPup bin (off Windows), not a send to the Recycle Bin? One switch, read at each delete.
+KEPT = os.name != "nt"
+
+
+class Keeping(NamedTuple):
+    """What a library's delete is kept by: its root folders (native), and its settings deleted.keep_days and
+    deleted.cap_percent (tagpup.services.settings). None where a delete has no library (a Just-look file): asked."""
+    roots: tuple
+    keep_days: int
+    cap_percent: int
+
+
+#: A kept folder of the bin that is there and TagPup's own (deleted_folders): its path, the root it is at the top of or
+#: under, and its filesystem (st_dev).
+Kept = collections.namedtuple("Kept", "folder root device")
+
+#: The day folder's name under a kept folder: the UTC day of the delete.
+DAY_FORMAT = "%Y-%m-%d"
+_DAY_SECONDS = 24 * 3600
+
+#: Why a delete is asked for good rather than kept, after "... deleted for good, not kept in TagPup's bin: ".
+UNDER_NO_ROOT_WHY = "it is in none of the library's root folders, where TagPup keeps what it deletes"
+OVER_CAP_WHY = "what TagPup keeps of deleted photos on its disk would pass %d%% of the disk (%s)"
+LARGER_THAN_CAP_WHY = "it is larger than the %d%% of its disk TagPup keeps of deleted photos (%s)"
+NOT_MOVED_WHY = "TagPup could not move it into its bin: %s"
+#: A kept folder or day folder that is a link, not a folder, or not TagPup's own: the delete is refused, nothing moved.
+NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPup's user and open to no one else): "
+            "nothing was deleted. Move it away by hand, and TagPup makes its own.")
+
+_used_lock = threading.Lock()
+_used = {}   # {paths.key of a kept folder: its bytes, summed once a process (deleted_bytes) and counted on since}
+
+
+def _plain_folder(st):
+    """Is the lstat `st` a folder itself: not a link, not a junction or other reparse point."""
+    return (stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode)
+            and not getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def _ours(st):
+    """Is the lstat `st` a folder of the bin as TagPup makes them: a plain folder and, off Windows, owned by TagPup's user
+    with no right for its group or others (0700). On Windows it inherits its root's rights."""
+    if not _plain_folder(st):
+        return False
+    return os.name == "nt" or (st.st_uid == os.geteuid() and not st.st_mode & 0o077)
+
+
+def _own_folder(folder, device):
+    """Make `folder` (0700) unless it is there, and answer only once it is ours (_ours) on `device`: else OSError NOT_OURS."""
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    st = os.lstat(folder)
+    if not _ours(st) or st.st_dev != device:
+        raise OSError(NOT_OURS % folder)
+
+
+def _mounts_under(root):
+    """The mount points under `root` (Linux's /proc/self/mountinfo, its fifth field with its octal escapes): each the top
+    of a filesystem of its own, a child dataset or a bind mount. [] where there is no such file (Windows)."""
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as table:
+            lines = table.read().splitlines()
+    except OSError:
+        return []
+    found = set()
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) > 4:
+            point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[4])
+            if paths.is_under(point, root):
+                found.add(paths.stored(point))
+    return sorted(found)
+
+
+def _top_of(folder, root):
+    """The highest folder from `folder` up to `root` on `folder`'s own filesystem: the root itself, or the mount point
+    under it of the filesystem `folder` is on. A rename into a kept folder there never crosses a filesystem."""
+    device = os.lstat(folder).st_dev
+    top = folder
+    while paths.key(top) != paths.key(root):
+        parent = os.path.dirname(top)
+        if os.lstat(parent).st_dev != device:
+            break
+        top = parent
+    return top
+
+
+def deleted_folders(roots):
+    """([Kept], [the roots that did not answer]): each kept folder of the bin at a top inside `roots` -- the root itself
+    or a mount point under it (_mounts_under) -- that is there and TagPup's own (_ours) on its top's filesystem. A root
+    is looked at once, bounded (shares.bounded); one that does not answer is said, never taken as holding none. A kept
+    folder of another library's root nested inside one of `roots` is at no top of these, so never one of them."""
+    found, away, seen = [], [], set()
+    for root in roots:
+        root = paths.stored(root)
+        if paths.key(root) in seen:
+            continue
+        seen.add(paths.key(root))
+        state, _answer = shares.bounded(root, lambda there=root: os.lstat(there), shares.LISTING_WAIT)
+        if state != "ok":
+            away.append(root)
+            continue
+        for top in [root] + _mounts_under(root):
+            folder = os.path.join(top, paths.DELETED_FOLDER)
+            try:
+                top_st, st = os.lstat(top), os.lstat(folder)
+            except OSError:
+                continue
+            if _ours(st) and st.st_dev == top_st.st_dev:
+                found.append(Kept(folder, root, st.st_dev))
+    return found, away
+
+
+def _summed(folder, device):
+    """The bytes of the files under `folder`, by listings (shares.listing), each entry's own lstat: no link followed, no
+    other filesystem walked into. Raises OSError for a listing that failed or did not answer."""
+    total, pending = 0, [folder]
+    while pending:
+        listed = shares.listing(pending.pop())
+        if listed is shares.UNANSWERED:
+            raise OSError("its disk did not answer")
+        for entry in listed:
+            st = entry.stat(follow_symlinks=False)
+            if _plain_folder(st):
+                if st.st_dev == device:
+                    pending.append(entry.path)
+            elif stat.S_ISREG(st.st_mode):
+                total += st.st_size
+    return total
+
+
+def deleted_bytes(folder, device):
+    """The bytes the kept folder `folder` holds: summed once a process (_summed) and counted on by what this process
+    keeps and expires since. Only the server deletes a photo, so the count can only be high, which only asks sooner."""
+    key = paths.key(folder)
+    with _used_lock:
+        if key in _used:
+            return _used[key]
+    try:
+        total = _summed(folder, device)
+    except FileNotFoundError:
+        total = 0
+    with _used_lock:
+        return _used.setdefault(key, total)
+
+
+def _counted(folder, change):
+    key = paths.key(folder)
+    with _used_lock:
+        if key in _used:
+            _used[key] = max(0, _used[key] + change)
+
+
+def forget_deleted():
+    """Forget the summed kept folders (a test's; a process sums each once)."""
+    with _used_lock:
+        _used.clear()
+
+
+def _day_of(name):
+    """The UTC midnight (seconds) the day folder `name` is of, or None when it is not a day as DAY_FORMAT writes one."""
+    try:
+        day = datetime.datetime.strptime(name, DAY_FORMAT).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return None
+    return day.timestamp() if day.strftime(DAY_FORMAT) == name else None
+
+
+Expired = collections.namedtuple("Expired", "days files bytes left away")
+
+
+def _remove_tree(folder, device):
+    """Remove `folder` and all below it, bottom up, by listings: a link or junction is removed itself, never followed; a
+    folder on another filesystem is left (and so is `folder`). (files removed, their bytes, entries left)."""
+    files = size = left = 0
+    listed = shares.listing(folder)
+    if listed is shares.UNANSWERED:
+        raise OSError("its disk did not answer")
+    for entry in listed:
+        st = entry.stat(follow_symlinks=False)
+        if _plain_folder(st):
+            if st.st_dev != device:
+                left += 1
+                continue
+            more = _remove_tree(entry.path, device)
+            files, size, left = files + more[0], size + more[1], left + more[2]
+        elif stat.S_ISDIR(st.st_mode):
+            os.rmdir(entry.path)          # a junction: the link goes, what it points at stays
+        else:
+            os.unlink(entry.path)         # a file, or a link (never what it points at)
+            files += 1
+            size += st.st_size if stat.S_ISREG(st.st_mode) else 0
+    if not left:
+        os.rmdir(folder)
+    return files, size, left
+
+
+def _expire_kept(kept, keep_days, now):
+    """Remove for good each day folder directly in `kept` (a Kept) past `keep_days`: its name a day (DAY_FORMAT) whose
+    end is `keep_days` days before `now` or more, AND its own modified time as old; a plain folder of TagPup's own
+    (_ours, lstat) on the kept folder's filesystem. Anything else in it is left. (days, files, bytes, left)."""
+    cutoff = now - keep_days * _DAY_SECONDS
+    days = files = size = left = 0
+    listed = shares.listing(kept.folder)
+    if listed is shares.UNANSWERED:
+        raise OSError("its disk did not answer")
+    for entry in listed:
+        day = _day_of(entry.name)
+        if day is None or day + _DAY_SECONDS > cutoff:
+            continue
+        st = entry.stat(follow_symlinks=False)
+        if not _ours(st) or st.st_dev != kept.device or st.st_mtime > cutoff:
+            continue
+        removed = _remove_tree(entry.path, kept.device)
+        days += not removed[2]
+        files, size, left = files + removed[0], size + removed[1], left + removed[2]
+    _counted(kept.folder, -size)
+    return days, files, size, left
+
+
+def expire(keeping, now=None):
+    """Remove for good what the kept folders of `keeping`'s roots hold past its keep_days (_expire_kept): the daily job's
+    and each delete's. A root that does not answer, or a kept folder that cannot be listed, is skipped and counted in
+    `away`, never taken as empty. The caller holds the lock of changes of photo files (file_changes.exclusively). Expired."""
+    now = time.time() if now is None else now
+    found, away = deleted_folders(keeping.roots)
+    days = files = size = left = 0
+    missed = len(away)
+    for kept in found:
+        try:
+            counts = _expire_kept(kept, keeping.keep_days, now)
+        except OSError:
+            missed += 1
+            continue
+        days, files, size, left = days + counts[0], files + counts[1], size + counts[2], left + counts[3]
+    return Expired(days, files, size, left, missed)
+
+
+def _kept_not_kept(source, why):
+    return "%s would be deleted for good, not kept in TagPup's bin: %s. Nothing was deleted." % (
+        os.path.basename(source), why)
+
+
+def _delete_kept(source, size, for_good, keeping):
+    """Delete the file `source` of `size` bytes into the TagPup bin: renamed (names.move, never a copy) to
+    <top>/DELETED_FOLDER/<UTC day>/<its path below the top>, the top the highest folder of its root on its own
+    filesystem (_top_of), a second of one name on one day named by _free_name. First what is past the age there goes
+    (_expire_kept). Asked, NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
+    `keeping`'s roots (or there is no `keeping`), when it is larger than the cap (deleted.cap_percent of its disk), when the
+    kept folder's bytes with it would pass the cap, and when its volume will not move it (names.MoveRefused). A kept or
+    day folder that is a link or not TagPup's own refuses it (NOT_OURS)."""
+    def for_good_or_asked(why, full=False):
+        if not for_good:
+            raise NotKept(_kept_not_kept(source, why), full=full)
+        _remove_for_good(source)
+        return {"through_this_pc": False, "reason": None, "copy": None, "for_good": True, "why_for_good": why}
+
+    rooted = [paths.stored(root) for root in (keeping.roots if keeping else ()) if paths.is_under(source, root)]
+    if not rooted:
+        return for_good_or_asked(UNDER_NO_ROOT_WHY)
+    root = max(rooted, key=len)
+    top = _top_of(os.path.dirname(source), root)
+    device = os.lstat(top).st_dev
+    kept = Kept(os.path.join(top, paths.DELETED_FOLDER), root, device)
+    now = time.time()
+    if os.path.lexists(kept.folder):
+        if not _ours(os.lstat(kept.folder)):
+            raise OSError(NOT_OURS % kept.folder)
+        _expire_kept(kept, keeping.keep_days, now)
+    cap = shutil.disk_usage(top).total * keeping.cap_percent // 100
+    if size > cap:
+        return for_good_or_asked(LARGER_THAN_CAP_WHY % (keeping.cap_percent, _mb(cap)))
+    if deleted_bytes(kept.folder, device) + size > cap:
+        return for_good_or_asked(OVER_CAP_WHY % (keeping.cap_percent, _mb(cap)), full=True)
+    _own_folder(kept.folder, device)
+    day = os.path.join(kept.folder, time.strftime(DAY_FORMAT, time.gmtime(now)))
+    _own_folder(day, device)
+    target = os.path.join(day, os.path.relpath(source, top))
+    os.makedirs(os.path.dirname(target), 0o700, exist_ok=True)
+    while True:
+        target = _free_name(target)
+        try:
+            names.move(source, target)
+            break
+        except FileExistsError:
+            continue           # another delete took the name between the look and the move: the next one
+        except names.MoveRefused as refusal:
+            return for_good_or_asked(NOT_MOVED_WHY % refusal.strerror)
+        except OSError as e:
+            raise OSError("It could not be moved into TagPup's bin (%s): it is still where it was, and nothing was "
+                          "deleted." % lock_owners.explain(e, source, e.strerror or str(e))) from None
+    _counted(kept.folder, size)
+    return {"through_this_pc": False, "reason": None, "copy": None, "for_good": False, "why_for_good": None}
+
+
 _under_delete_lock = threading.Lock()
 _under_delete = {}      # {paths.key of a file: how many deletes of it are under way (two pages may delete one file at once)}
 
@@ -767,7 +1070,7 @@ def being_deleted(file_path):
         return key in _under_delete
 
 
-def delete_file(file_path, for_good=False, fresh=True):
+def delete_file(file_path, for_good=False, fresh=True, keeping=None):
     """Delete a photo or clip FILE the one way every delete of one takes (#694): to its own Recycle Bin, or -- where its place has none
     -- through this PC (recycle_through_this_pc). {"through_this_pc": bool, "reason": why its place has no Bin or None, "copy":
     where the copy was put, or None, "for_good": bool, "why_for_good": the phrase of why it was deleted for good, or None}.
@@ -775,9 +1078,11 @@ def delete_file(file_path, for_good=False, fresh=True):
     `for_good` (the owner was told and confirmed), else NotKept, nothing touched: a clip over MOST_CLIP_BYTES on any drive
     (too_large_to_copy: removed where it is, no copy made, no Bin asked), and a file its own drive's Bin would not keep
     (keeps_up_to). The file is under delete (being_deleted) until this returns or raises: the panel's delete and each of a bulk
-    Delete's alike. `fresh`: a Bin that looks full is asked again first (_one_not_kept); a bulk Delete's file says False."""
+    Delete's alike. `fresh`: a Bin that looks full is asked again first (_one_not_kept); a bulk Delete's file says False.
+    Off Windows (KEPT) it is renamed into the TagPup bin instead, by `keeping` (a Keeping: the library's roots and its
+    two settings; None asks): _delete_kept."""
     with _deleting(file_path):
-        return _delete_file(file_path, for_good, fresh)
+        return _delete_file(file_path, for_good, fresh, keeping)
 
 
 #: Why a file was deleted for good, as the reply says it after "Deleted for good, as you confirmed: ".
@@ -788,11 +1093,17 @@ BIN_FULL_WHY = ("this PC's Recycle Bin, which keeps the copies of files from pla
 COPY_NOT_KEPT = ("this PC's Recycle Bin, which keeps the copies of files from places with no Recycle Bin, would not keep its copy")
 
 
-def _delete_file(file_path, for_good, fresh):
+def _delete_file(file_path, for_good, fresh, keeping):
     why, long = _judged(file_path)
     if why:
         raise ValueError(why)
     source = paths.stored(file_path)
+    if KEPT:
+        try:
+            size = os.lstat(source).st_size
+        except OSError as e:
+            raise OSError("Could not look at the file (%s). Nothing was deleted." % (e.strerror or e)) from None
+        return _delete_kept(source, size, for_good, keeping)
     if images.is_clip(long):
         # A clip over MOST_CLIP_BYTES is weighed before its place: on a share it would be a copy of gigabytes through this PC.
         try:
