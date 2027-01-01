@@ -9,7 +9,10 @@ to the dropped release's own install_app.py --service, which writes the host and
 version; run again it repairs from the newest release, the same drop kept; a uv.exe planted in the tools folder is replaced, never run; a changed release, a refused attestation or
 a changed uv zip stops it before any of the release runs; an older attested build served under the newest release's
 name is refused; two runs at once drop one release, whole; on the prerelease channel it takes the greatest version's
-tag.
+tag. The drop is unpacked by .NET's zip reader: a verified release whose zip holds an entry outside the folder it is
+unpacked into (`..\\x`) or naming a stream (`a:b`) is refused whole, nothing of it unpacked. Windows Server 2016's
+PowerShell offers SSL 3 and TLS 1.0 unless told: every download offers TLS 1.2 alone (set once, assigned, at the
+script's top, no certificate callback), and a server refusing it is a sentence naming TLS 1.2, never a stack.
 
 I83: the release is verified against the attestation's bundle published beside it, the installer's gh and
 release.attestation_command asked alike; a -Release zip without its bundle stops before anything is put in the tools
@@ -26,11 +29,14 @@ The installer, its release and its stand-ins are server_installer's (`Installer`
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import unittest.mock
+import zipfile
 from xml.etree import ElementTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -60,6 +66,63 @@ from tagpup.core import processes  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
 from tagpup.deploy import environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
+
+
+def refusing_tls(test):
+    """A server on a port of its own that reads each ClientHello and answers TLS's fatal protocol_version alert, as one
+    taking none of the versions offered does: (its port, the hellos it read)."""
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(0.5)
+    hellos, done = [], threading.Event()
+
+    def serve():
+        deadline = time.monotonic() + RUN_SECONDS
+        while not done.is_set() and time.monotonic() < deadline:
+            try:
+                connection, _ = server.accept()
+            except OSError:   # no one asked in half a second, or the socket closed
+                continue
+            with connection:
+                try:
+                    connection.settimeout(5)
+                    hello = b""
+                    while len(hello) < 5 or len(hello) < 5 + int.from_bytes(hello[3:5], "big"):
+                        more = connection.recv(65536)
+                        if not more:
+                            break
+                        hello += more
+                    hellos.append(hello)
+                    connection.sendall(b"\x15\x03\x03\x00\x02\x02\x46")
+                except OSError:
+                    pass
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+
+    def close():
+        done.set()
+        server.close()
+        thread.join(timeout=30)
+    test.addCleanup(close)
+    return server.getsockname()[1], hellos
+
+
+def offered(hello):
+    """A ClientHello record's (client_version, its supported_versions extension or None): a client of TLS 1.2 alone
+    says 0x0303 and offers no supported_versions, the list by which a client offers 1.3 beside older ones (RFC 8446,
+    4.2.1)."""
+    body = hello[9:]   # the record's header (5) and the handshake's (4)
+    at = 2 + 32   # client_version, random
+    at += 1 + body[at]   # session id
+    at += 2 + int.from_bytes(body[at:at + 2], "big")   # cipher suites
+    at += 1 + body[at]   # compression methods
+    end, at = at + 2 + int.from_bytes(body[at:at + 2], "big"), at + 2
+    versions = None
+    while at < end:
+        kind, size = int.from_bytes(body[at:at + 2], "big"), int.from_bytes(body[at + 2:at + 4], "big")
+        if kind == 43:
+            versions = body[at + 4:at + 4 + size]
+        at += 4 + size
+    return body[:2], versions
 
 
 class TheInstallRunsOnce(Installer):
@@ -289,6 +352,68 @@ class TheInstallRunsOnce(Installer):
         self.assertEqual(0, code, said)
         self.assertIn("port         %d  (TagPup %s answers: the host takes %s from the drop at its next start only when "
                       "it is newer" % (server.port, OLDER, self.version), said)
+
+    def test_a_release_holding_an_entry_outside_its_folder_is_refused_whole_nothing_unpacked(self):
+        """A verified release (its SHA-256 and attestation pass) whose zip holds `..\\x`, a path out of the folder it
+        is unpacked into, and `a:b`, NTFS's alternate data stream of a file `a`: refused whole in a sentence naming
+        both, every name judged before anything is written; nothing dropped and none of it run."""
+        self.machine()
+        evil = os.path.join(self.root, "evil")
+        os.makedirs(evil)
+        given = os.path.join(evil, os.path.basename(self.zip))
+        with zipfile.ZipFile(self.zip) as source, zipfile.ZipFile(given, "w") as archive:
+            for info in source.infolist():
+                archive.writestr(info, source.read(info))
+            for name in ("..\\x", "a:b"):
+                planted = zipfile.ZipInfo("planted")
+                planted.filename = name   # as stored: ZipInfo("..\\x") would read its backslash as "/"
+                archive.writestr(planted, b"planted")
+        with open(os.path.join(evil, release.SUMS), "w", encoding="utf-8") as handle:
+            handle.write("%s  %s\n" % (release.sha256(given), os.path.basename(given)))
+        shutil.copy(self.bundle, evil)
+        code, said = self.run_installer("-Release", given, "-WinSW", self.winsw, "-Port", str(free_port()))
+        self.assertEqual(1, code, said)
+        self.assertRegex(said, r"(Nothing|No version) was installed: %s could not be put \(release %s\): its zip holds "
+                         r"entries outside the folder it is unpacked into, so none of it is: \.\.[\\/]x, a:b"
+                         % (re.escape(self.drop()), re.escape(self.version)))
+        self.assertEqual({}, tree(os.path.join(self.tools, deploy.DROP)), "nothing of it dropped")
+        self.assertEqual([], [path for path in tree(self.tools) if os.path.basename(path) in ("x", "a")])
+        self.assertFalse(self.ran_python(), "none of the release's code ran")
+
+    def test_every_download_offers_tls_1_2_alone_and_a_server_refusing_it_is_a_sentence(self):
+        """The line that sets TLS 1.2 alone, assigned, is the first statement after the parameters, before anything is
+        asked of the network, and no certificate callback is anywhere. A server refusing the TLS offered (the fatal
+        protocol_version alert) stops the run before anything is downloaded, in a sentence naming TLS 1.2, no stack;
+        the ClientHello it read offered TLS 1.2 alone."""
+        with open(self.attached, encoding="utf-8") as handle:
+            script = handle.read()
+        self.assertEqual(1, script.count("SecurityProtocol ="), "assigned once, never OR-ed after")
+        self.assertNotIn("CertificateValidationCallback", script)
+        after = script[re.search(r"^param\(\r?$.*?^\)\r?$", script, re.M | re.S).end():]
+        self.assertEqual("[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12",
+                         [line for line in after.splitlines() if line.strip() and not line.startswith("#")][0],
+                         "the first statement after the parameters")
+
+        port, hellos = refusing_tls(self)
+        url = "https://127.0.0.1:%d/gh.zip" % port
+        with open(self.installer, encoding="utf-8") as handle:
+            script = handle.read()
+        pinned = re.compile(r'^\$GhZip = "file:///[^"]+"$', re.M)
+        self.assertEqual(1, len(pinned.findall(script)), "the tests' installer names gh's zip once")
+        refused = os.path.join(self.root, "refused", "Install-TagPup.ps1")
+        os.makedirs(os.path.dirname(refused))
+        with open(refused, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(pinned.sub(lambda _: '$GhZip = "%s"' % url, script))
+        code, said = self.run_installer(command=self.command(*self.given(), installer=refused))
+        self.assertEqual(1, code, said)
+        self.assertRegex(said, r"(Nothing|No version) was installed: gh %s could not be downloaded \(%s\): no TLS 1\.2 "
+                         r"connection could be made, and TLS 1\.2 is the one protocol this installer speaks"
+                         % (re.escape(GH_VERSION), re.escape(url)))
+        self.assertNotIn("CategoryInfo", said, "a sentence, not PowerShell's error record")
+        self.assertTrue(hellos, "the download reached the server")
+        for hello in hellos:
+            self.assertEqual((b"\x03\x03", None), offered(hello), "TLS 1.2 alone: no 1.3, 1.1 or 1.0 offered")
+        self.assertFalse(os.path.exists(os.path.join(self.tools, "gh")), "nothing of gh put")
 
 
 @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true", "the real gh and GitHub's network: GitHub's runs alone")

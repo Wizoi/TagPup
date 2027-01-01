@@ -120,7 +120,9 @@ elif args[:1] == ["attestation"] and given["attest"]:
 '''
 FFMPEG = "import os, sys\nopen(os.environ['TEST_RAN_LOG'], 'a').write(sys.argv[0] + chr(10))\nprint('ffmpeg a-stand-in')\n"
 #: The service manager as the installer runs it (sc.exe), on the service the test's TEST_SC holds (None: none
-#: registered), answering as sc.exe does: qc's and qprivs' lines, 1060 for a service there is not.
+#: registered), answering as sc.exe does: qc's and qprivs' lines, 1060 for a service there is not. Its state (1 STOPPED,
+#: until started) is TEST_SC's too: a start answers START_PENDING for `pending` queries, then `starts_to` (4 RUNNING; 1,
+#: a host that ended at once); a start of one running, 1056.
 SC = '''import json, os, sys
 args = sys.argv[1:]
 given = json.load(open(os.environ["TEST_SC"], encoding="utf-8"))
@@ -157,6 +159,19 @@ elif verb == "failure":
     service["failure"] = pairs
 elif verb == "config":
     service["start"] = {"delayed-auto": 2, "auto": 2, "demand": 3}[pairs["start"]]
+elif verb == "start":
+    if given.get("state", 1) == 4:
+        print("[SC] StartService FAILED 1056:" + chr(10) + chr(10) + "An instance of the service is already running.")
+        sys.exit(1056)
+    given["state"] = 2 if given.get("pending") else given["starts_to"]
+    print("SERVICE_NAME: " + args[1] + chr(10) + "        STATE              : 2  START_PENDING")
+elif verb == "query":
+    state = given.get("state", 1)
+    print("SERVICE_NAME: " + args[1] + chr(10) + "        TYPE               : 10  WIN32_OWN_PROCESS")
+    print("        STATE              : %d  %s" % (state, {1: "STOPPED", 2: "START_PENDING", 4: "RUNNING"}[state]))
+    if state == 2:
+        given["pending"] -= 1
+        given["state"] = 2 if given["pending"] > 0 else given["starts_to"]
 with open(os.environ["TEST_SC"], "w", encoding="utf-8") as handle:
     json.dump(given, handle)
 '''
@@ -532,11 +547,12 @@ class Installer(unittest.TestCase):
             json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
                        "attest": attest}, handle)
 
-    def sc(self, refuse=None, **service):
-        """The service the stand-in service manager holds: none, or one of `service` over the installer's own; the
-        verb it refuses, `refuse`."""
+    def sc(self, refuse=None, state=1, starts_to=4, pending=0, **service):
+        """The service the stand-in service manager holds: none, or one of `service` over the installer's own, in
+        `state` (1 STOPPED, 4 RUNNING); the verb it refuses, `refuse`; the state a start leads to, `starts_to`, after
+        `pending` queries answered START_PENDING."""
         with open(self.sc_json, "w", encoding="utf-8") as handle:
-            json.dump({"log": self.sc_log, "refuse": refuse,
+            json.dump({"log": self.sc_log, "refuse": refuse, "state": state, "starts_to": starts_to, "pending": pending,
                        "service": dict(self.registered(), **service) if service else None}, handle)
 
     def refuse(self, verb):
@@ -558,9 +574,24 @@ class Installer(unittest.TestCase):
         with open(self.sc_json, encoding="utf-8") as handle:
             return json.load(handle)["service"]
 
+    def state(self):
+        """The service's state as the stand-in service manager holds it (1 STOPPED, 4 RUNNING)."""
+        with open(self.sc_json, encoding="utf-8") as handle:
+            return json.load(handle).get("state", 1)
+
+    def log_folder(self):
+        """WinSW's log folder, as install_app.py's XML names it (logpath) and the installer names it to the owner."""
+        return os.path.join(self.app, install_app.SERVICE)
+
     def machine(self):
         """The rest of the server: the Python uv puts in the tools folder."""
         standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
+
+    def copy_machine_json(self):
+        """The owner's copy of this machine's machine.json into the home, the last file: the installer looks only at
+        whether it is there, and opens nothing of it."""
+        with open(os.path.join(self.tagpup_home, "machine.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
 
     def command(self, *args, repo=REPO, home=None, installer=None):
         return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", installer or self.installer,
