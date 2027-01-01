@@ -188,12 +188,37 @@ def read(path, work, timeout=None):
     def checked(cursor):
         _check_version(_version(cursor))
         return work(cursor)
+    return _reading(path, checked, timeout)
+
+
+def _reading(path, work, timeout=None):
     try:
-        return db.read_with_connection(path, checked, timeout=timeout)
+        return db.read_with_connection(path, work, timeout=timeout)
     except Unavailable:
         raise
     except sqlite3.DatabaseError as error:
         raise _unavailable(error) from error
+
+
+def _not_made(conn, version):
+    """Is the file not made yet: of version 0 with no tables, as SQLite leaves a file whose first write failed? What
+    write(make=True) makes whole, and to anyone() a file nobody has an account in."""
+    return version == 0 and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+
+
+def anyone(path):
+    """Has anyone an account at `path`? False when the file is not there, not made yet (_not_made) or holds nobody:
+    all a claim that failed in its write can leave. Unavailable when it cannot be read, or is of another version."""
+    if not is_there(path):
+        return False
+
+    def asked(cursor):
+        version = _version(cursor)
+        if _not_made(cursor, version):
+            return False
+        _check_version(version)
+        return count_people(cursor) > 0
+    return _reading(path, asked)
 
 
 def write(path, work, make=False):
@@ -208,7 +233,7 @@ def write(path, work, make=False):
     def run(conn):
         db.begin(conn, immediate=True)
         version = _version(conn)
-        if version == 0 and make and not conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+        if make and _not_made(conn, version):
             for statement in _TABLES:
                 conn.execute(statement)
             version = _upgraded(conn, 1)

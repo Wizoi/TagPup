@@ -8,8 +8,9 @@ accounts file is there (auth.SETTING_UP); every other route is 503, and with tha
 public door and a server outside a container never take a claim; the local door makes the first admin as before. Two
 claims at once make one admin, the loser told 404 as a route not there; a wrong code is counted before any password is
 hashed, the tenth ends the code, and the right one after it is refused in the one sentence a wrong, an expired, a
-replaced and a never printed code all get. A home that holds a library or someone's account prints no code, and
-says why.
+replaced and a never printed code all get. A claim that fails in its write, after the file was made, leaves nobody
+with an account, and the next start prints a new code that makes the admin. A home that holds a library or someone's
+account prints no code, and says why.
 
 Each test in a home of its own, through Flask's test client; fictional names and example.org only.
 """
@@ -20,6 +21,7 @@ import io
 import logging
 import os
 import re
+import sqlite3
 import sys
 import unittest
 from unittest import mock
@@ -183,6 +185,35 @@ class TheOwnerClaimsTheFirstAdmin(AContainersFirstStart):
         fresh = self.start()
         self.assertNotEqual(code, fresh, "a restart is the way on")
         self.assertEqual(200, self.claim(fresh).status_code)
+
+    def test_a_code_that_ends_while_its_claim_hashes_leaves_nobody_and_the_next_start_prints_one_that_works(self):
+        code = self.start()
+        real, clock, ended = accounts.hash_password, accounts._tick, []
+        later = clock() + accounts.SETUP_CODE_LIFETIME.total_seconds() + 1
+
+        def hashing(password, cost=None):
+            ended.append(True)   # the code's hour ends between the claim's check and its write, which makes the tables
+            return real(password, cost)
+        with mock.patch.object(accounts, "hash_password", side_effect=hashing),                 mock.patch.object(accounts, "_tick", side_effect=lambda: later if ended else clock()):
+            self.assert_refused(self.claim(code))
+        self.assertTrue(accounts.is_there(self.accounts), "the write made the file before it refused")
+        self.assertFalse(accounts.has_people(self.accounts))
+        fresh = self.start()
+        self.assertIsNotNone(fresh, "nobody has an account: the restart the refusal names prints a new code")
+        self.assertEqual(200, self.claim(fresh).status_code)
+        self.assertEqual(["warden"], [person["login"] for person in accounts.people(self.accounts)])
+
+    def test_a_claim_whose_write_fails_leaves_a_file_not_made_and_the_next_start_prints_one_that_works(self):
+        code = self.start()
+        with mock.patch.object(accounts.store, "add_person", side_effect=sqlite3.OperationalError("disk I/O error")):
+            self.assertEqual(503, self.claim(code).status_code)
+        self.assertTrue(accounts.is_there(self.accounts), "SQLite made the file; its tables went with the write")
+        self.assertFalse(accounts.has_people(self.accounts))
+        fresh = self.start()
+        self.assertIsNotNone(fresh, "a commit that fails leaves no admin: the next start mints another")
+        self.assertEqual(200, self.private.test_client().get("/signin", base_url=PRIVATE_URL).status_code)
+        self.assertEqual(200, self.claim(fresh).status_code)
+        self.assertEqual(["warden"], [person["login"] for person in accounts.people(self.accounts)])
 
     def test_a_code_past_its_time_replaced_by_a_restart_or_never_printed_is_refused_in_one_sentence(self):
         first = self.start()

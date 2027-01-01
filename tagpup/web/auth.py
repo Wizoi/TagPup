@@ -407,7 +407,7 @@ def open_accounts():
         logger.info("The accounts file was upgraded from version %d.", was)
 
 
-#: What the remote door answers in a container while its home has no accounts file yet (Door._remote): the claim of the
+#: What the remote door answers in a container while nobody in its home has an account (Door._remote): the claim of the
 #: first admin by the setup code and the sign-in page it is made on, with the files that page loads. Everything else is
 #: 503 until the admin is made (docs/plans/linux-install.md, "The setup code").
 SETTING_UP = frozenset({("/api/accounts/first-admin", "POST"),
@@ -542,7 +542,7 @@ class Door:
         place = accounts_file()
         try:
             if (serving.in_a_container() and not self.capped and not named and (rule, method) in SETTING_UP
-                    and not accounts.is_there(place)):
+                    and not accounts.has_people(place)):
                 # A container's first start: its first admin claimed by the setup code, on the sign-in page (SETTING_UP),
                 # a cookie of a home before or not; the public door never (capped).
                 who = None

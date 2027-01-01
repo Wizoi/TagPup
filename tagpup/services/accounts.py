@@ -433,10 +433,9 @@ def upgrade(path):
 
 
 def has_people(path):
-    """Has anyone an account? False only when the file is not there yet; Unavailable when it cannot be read."""
-    if not store.is_there(path):
-        return False
-    return store.read(path, store.count_people) > 0
+    """Has anyone an account? False when the file is not there, not made yet or holds nobody (store.anyone); Unavailable
+    when it cannot be read. The one question a first admin is made by: the claim's route and the setup code's mint."""
+    return store.anyone(path)
 
 
 def people(path):
@@ -793,12 +792,14 @@ SETUP_CODE_ATTEMPTS = 10
 #: alike, so a stranger learns nothing of the house; what to do, no length and no count (contract row 115).
 SETUP_CODE_REFUSED = "That setup code does not work. Restart TagPup for a new one: it prints it in its log."
 #: Why a server printed none, in its log: nothing of a code in it.
-NO_CODE_ACCOUNTS = "No setup code: this home has an accounts file, so the admin signs in as before."
+NO_CODE_ACCOUNTS = "No setup code: someone has an account in this home, so the admin signs in as before."
 NO_CODE_LIBRARY = ("No setup code: this home holds a library, so the first admin is made on this PC itself "
                    "(docker exec).")
 NO_CODE_DOOR = ("No setup code: TAGPUP_REMOTE_HOSTS names no private address to claim it at, so the first admin is "
                 "made on this PC itself (docker exec).")
 NO_CODE_UNREAD = "No setup code: the home's data folder could not be read (%s)."
+NO_CODE_ACCOUNTS_UNREAD = ("No setup code: the home's accounts file could not be read (%s), so the first admin is made "
+                           "on this PC itself (docker exec).")
 
 
 def _digest(code):
@@ -858,14 +859,18 @@ _SETUP = _SetupCode()
 def mint_setup_code(data_folder, door_address):
     """As a server starts: a new setup code for the first admin, (the code, None), or (None, why not: a sentence, or
     None outside a container). Minted only in a container (serving.in_a_container), with a private address to claim it
-    at (`door_address`), in a home with no accounts file and no library; it replaces the one before, works
+    at (`door_address`), in a home where nobody has an account (has_people: a claim whose write failed leaves a file
+    with nobody in it, and the next start mints another) and no library; it replaces the one before, works
     SETUP_CODE_LIFETIME, once. Only its digest is kept, in this process's memory."""
     if not serving.in_a_container():
         return None, None
     if door_address is None:
         return None, NO_CODE_DOOR
-    if is_there(file_in(data_folder)):
-        return None, NO_CODE_ACCOUNTS
+    try:
+        if has_people(file_in(data_folder)):
+            return None, NO_CODE_ACCOUNTS
+    except Unavailable as error:
+        return None, NO_CODE_ACCOUNTS_UNREAD % error   # another version's file (an older release installed), or not one
     try:
         names = os.listdir(data_folder)   # unbounded: the home's data folder, not a photo's
     except FileNotFoundError:

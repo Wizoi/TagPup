@@ -186,8 +186,9 @@ No new route and no second maker: `POST /api/accounts/first-admin` gains the cod
 the one maker.
 - Minted only in a container (a variable named in `core/serving.py`, set by L7's host for the container alone; WinSW's
   stdout is a log file, so Windows and a domain controller mint none: there the local door makes the first admin),
-  only in a home with no accounts file and no library; otherwise a sentence, and the first admin only at the local
-  door (`docker exec`).
+  only in a home where nobody has an account (`has_people`: no accounts file, or one a claim that failed in its
+  write left with nobody, so the next start mints another) and no library; otherwise a sentence, and the first
+  admin only at the local door (`docker exec`).
 - The remote doors answer 503 while no accounts file exists (`auth.Door._remote`, before any route's need). S1 adds
   one arm there, before the `is_there` raise: only `POST /api/accounts/first-admin` exactly, the sign-in page and its
   assets, at a door that is not capped, with the container's variable set; everything else stays 503. Tests: with the
