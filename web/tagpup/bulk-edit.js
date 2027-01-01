@@ -215,16 +215,14 @@ function folderMayDelete(picked) {
 }
 
 /**
- * Delete the selection of a library view (#674): the photos' files go to the Recycle Bin -- on a share or a drive with none, through
- * this PC's (#694) -- or, a clip over 2 GiB on any drive and a file its drive's Bin would not keep, are deleted for good once
- * confirmed; their rows leave the library, each as the folder view's Delete does it (the server's photos.delete), in one request
+ * Delete the selection of a library view (#674): the photos' files are kept in TagPup's bin -- or, a file the bin would not keep,
+ * are deleted for good once confirmed; their rows leave the library, each as the folder view's Delete does it (the server's photos.delete), in one request
  * (bulk-run.js), one edit at a time (bulkBusy, lockBulkControls). The selection is read first (a limit is said, nothing asked); then
- * the server is asked where the files would go (POST /api/library/selection/delete-check, one answer a folder); then the question
+ * the server is asked what would become of the files (POST /api/library/selection/delete-check, one answer a folder); then the question
  * names the server's count of the photos, how long it takes and whether any are deleted for good. What is sent is what was asked: the
  * selection as read, the answer's `token` -- the server refuses the request, nothing deleted, when the selection no longer resolves to
- * exactly those photos (#691) -- and `for_good` only when a second question named the files that are deleted for good (a clip over 2 GiB, a file
- * its drive's Recycle Bin would not keep) and the owner pressed OK (DECISIONS 2026-11-08; the token is of that answer). Files from folders with no Recycle Bin go through
- * this PC's (#694), and the question says so and where they restore to. A clip the panel plays that is being deleted is stopped first
+ * exactly those photos (#691) -- and `for_good` only when a second question named the files that are deleted for good (those
+ * TagPup's bin would not keep) and the owner pressed OK (DECISIONS 2026-11-08; the token is of that answer). A clip the panel plays that is being deleted is stopped first
  * (the server reads it a range at a time, and a range read as its file is deleted leaves the file there), and plays again if it
  * stayed; a clip opened while the delete is out is asked of the server, which refuses the one whose file it is deleting
  * (/api/video-file, 409: media.js says its sentence). Rapid clicks ask once (heldBulk); while a delete or an edit of
@@ -262,12 +260,6 @@ async function deleteAsked() {
         return false;
     }
     setStatus('ready', 'Ready');
-    // Copies from places with no Recycle Bin that this PC has not room for: said, and nothing asked (#694).
-    if (where.no_room) {
-        setStatus('error', where.no_room, { transient: false });
-        await tellOwner(where.no_room);
-        return false;
-    }
     // The server's count of the photos, which the token is of: the question names exactly what would be deleted.
     const count = Number.isFinite(where.total) ? where.total : picked.count;
     if (count === 0) {
@@ -276,7 +268,7 @@ async function deleteAsked() {
         return false;
     }
     if (!(await askYes(deleteQuestion(where, count, picked.kinds, inFolder ? picked.count : null)))) return false;
-    // Files whose drive's Recycle Bin would not keep them are named, and deleted for good only on OK; the token is of that
+    // Files TagPup's bin would not keep are named, and deleted for good only on OK; the token is of that
     // answer, so a start that did not ask is refused by the server.
     const forGood = (where.for_good && where.for_good.count) || 0;
     if (forGood && !(await askYes(forGoodQuestion(where.for_good.names, forGood, where.bin_full)))) return false;

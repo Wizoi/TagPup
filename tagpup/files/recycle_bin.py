@@ -174,13 +174,28 @@ def _tops(root, others=()):
         paths.key(point) == paths.key(other) or paths.is_under(point, other) for other in nested)]
 
 
-def _top_of(folder, root, others=()):
-    """The top a photo in `folder` is kept at: the deepest of `root`'s tops (_tops) holding `folder` -- the very tops
+def _holds(folder, inner):
+    return paths.key(folder) == paths.key(inner) or paths.is_under(inner, folder)
+
+
+def _root_of(folder, keeping):
+    """The root of `keeping` (a Keeping, or None) a file in `folder` is kept by: the deepest holding it; None when none
+    does (a Just-look file, or no library), which is asked (UNDER_NO_ROOT_WHY)."""
+    rooted = [paths.stored(root) for root in (keeping.roots if keeping else ()) if _holds(root, folder)]
+    return max(rooted, key=len) if rooted else None
+
+
+def _top_of(folder, tops):
+    """The top a photo in `folder` is kept at: the deepest of its root's tops (_tops) holding `folder` -- the very tops
     deleted_folders looks at, so what a delete keeps the daily job expires and the storage view counts. A rename that
     would still cross a filesystem the table names no mount of (a btrfs subvolume) is refused EXDEV by the system, and
     asked (names.MoveRefused)."""
-    return max((top for top in _tops(root, others) if paths.key(top) == paths.key(folder) or paths.is_under(folder, top)),
-               key=len)
+    return max((top for top in tops if _holds(top, folder)), key=len)
+
+
+def _cap(top, keeping):
+    """The bytes a kept folder at `top` may hold: keeping.cap_percent of the disk `top` is on."""
+    return shutil.disk_usage(top).total * keeping.cap_percent // 100
 
 
 def _device(top):
@@ -345,6 +360,36 @@ def expire(keeping, now=None):
     return Expired(days, files, size, left, missed)
 
 
+#: Where a delete from one folder is kept (deleted_places): its kept folder, the bytes that may hold (_cap), and the bytes
+#: it holds (deleted_bytes).
+Place = collections.namedtuple("Place", "folder cap used")
+
+
+def deleted_places(keeping, folders):
+    """{paths.key of each of `folders` (native): the Place a delete of a file in it is kept at, or None when it is under
+    none of `keeping`'s roots (asked, UNDER_NO_ROOT_WHY)} by the rule _delete_kept keeps one by (_root_of, _top_of,
+    _cap, deleted_bytes), for a question that weighs many files before they go (tagpup.services.selection). Each root's
+    tops are asked once, each top's disk once. A folder whose disk cannot be asked is left out: the delete of each of
+    its files asks again. Nothing is expired here: what the delete expires first only makes room, which only asks less."""
+    found, tops, places = {}, {}, {}
+    for folder in folders:
+        root = _root_of(folder, keeping)
+        if root is None:
+            found[paths.key(folder)] = None
+            continue
+        try:
+            if paths.key(root) not in tops:
+                tops[paths.key(root)] = _tops(root, keeping.others)
+            top = _top_of(folder, tops[paths.key(root)])
+            if paths.key(top) not in places:
+                kept_folder = os.path.join(top, paths.DELETED_FOLDER)
+                places[paths.key(top)] = Place(kept_folder, _cap(top, keeping), deleted_bytes(kept_folder, _device(top)))
+        except OSError:
+            continue
+        found[paths.key(folder)] = places[paths.key(top)]
+    return found
+
+
 def _kept_not_kept(source, why):
     return "%s would be deleted for good, not kept in TagPup's bin: %s. Nothing was deleted." % (
         os.path.basename(source), why)
@@ -366,11 +411,10 @@ def _delete_kept(source, size, for_good, keeping):
         _remove_for_good(source)
         return {"for_good": True, "why_for_good": why, "keep_days": None}
 
-    rooted = [paths.stored(root) for root in (keeping.roots if keeping else ()) if paths.is_under(source, root)]
-    if not rooted:
+    root = _root_of(os.path.dirname(source), keeping)
+    if root is None:
         return for_good_or_asked(UNDER_NO_ROOT_WHY)
-    root = max(rooted, key=len)
-    top = _top_of(os.path.dirname(source), root, keeping.others)
+    top = _top_of(os.path.dirname(source), _tops(root, keeping.others))
     device = _device(top)
     kept = Kept(os.path.join(top, paths.DELETED_FOLDER), root, device)
     now = time.time()
@@ -378,7 +422,7 @@ def _delete_kept(source, size, for_good, keeping):
         if not _ours(os.lstat(kept.folder)):
             raise OSError(NOT_OURS % kept.folder)
         _expire_kept(kept, keeping.keep_days, now)
-    cap = shutil.disk_usage(top).total * keeping.cap_percent // 100
+    cap = _cap(top, keeping)
     if size > cap:
         return for_good_or_asked(LARGER_THAN_CAP_WHY % (keeping.cap_percent, _mb(cap)))
     if deleted_bytes(kept.folder, device) + size > cap:

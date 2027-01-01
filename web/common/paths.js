@@ -43,15 +43,6 @@ export function folderOf(p) {
     return at < 0 ? '' : text.slice(0, at);
 }
 
-/**
- * Is `p` spelled as a network share (\\\\server\\share\\..., or //server/share/...)? Windows has no
- * Recycle Bin there: a delete goes through this PC's (#694). (A mapped drive letter is not told by its
- * spelling; the server says it in the folder's membership, `permanent_delete`.)
- */
-export function isUnc(p) {
-    return /^[\\/]{2}[^\\/]/.test(String(p || '').trim());
-}
-
 /** Whether two spellings name the same file or folder. */
 export function samePath(a, b) {
     if (!a || !b) return false;

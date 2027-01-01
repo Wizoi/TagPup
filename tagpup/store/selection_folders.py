@@ -1,6 +1,6 @@
 """The folders a selection of photos is in (docs/ARCHITECTURE.md, "The owner's first review of the library views"): what the
-selection panel of a library view offers to open in Organize (#675), and where a Delete of the selection would send its files
-(#674). A selection is the library views' own (tagpup.store.library_view: a list of ids, or a source less the excluded ids).
+selection panel of a library view offers to open in Organize (#675), and which files of a Delete of the selection TagPup's
+bin would not keep (#674). A selection is the library views' own (tagpup.store.library_view: a list of ids, or a source less the excluded ids).
 
 One grouped read of `photo_folder` over the selection -- each photo is in exactly one folder -- and the folders' rows by key
 for the few that are wanted. Never a list of paths of the photos: a Select all of 68,000 photos is 2,672 folder ids on
@@ -41,42 +41,28 @@ def described(conn, folder_ids):
     return found
 
 
-#: A clip over the limit given (tagpup.files.recycle_bin.too_large_to_copy's rule, in SQL): deleted for good once confirmed,
-#: never copied nor sent to a Bin.
-_CLIP_OVER = "(p.kind = ? AND p.size > ?)"
+def files_in(conn, folder_ids, larger_than, most_named, ids):
+    """([the ids of the photos and clips of the selection `ids` in `folder_ids` -- every one, or those larger than
+    `larger_than` bytes, photos.size as the index last read them --], the stored paths of the first `most_named` of them by
+    path): the files a Delete deletes for good once confirmed, under no root or larger than their kept folder's cap
+    (tagpup.services.selection._for_good). Two reads over the folders given."""
+    if larger_than is None:
+        return _files(conn, folder_ids, "1", (), most_named, ids, None, ())
+    return _files(conn, folder_ids, "p.size > ?", (larger_than,), most_named, ids, None, ())
 
 
-def larger_than(conn, folder_ids, size, most_clip_bytes, most_named, ids=None, source=None, excluded=()):
-    """([the ids of the photos and clips of the selection in `folder_ids` larger than `size` bytes -- photos.size, as the
-    index last read them --], the stored paths of the first `most_named` of them by path): the files a Bin that keeps files
-    of up to `size` would not keep (tagpup.services.selection.deleted_for_good; a `size` of 0, a Bin set to delete at once,
-    keeps none, an empty file not either: recycle_bin.would_keep's rule). A clip over `most_clip_bytes` is clips_over's,
-    not among them. Two reads over the folders given, which are the few whose largest file is over `size`."""
-    return _files(conn, folder_ids, "(? <= 0 OR p.size > ?) AND NOT " + _CLIP_OVER,
-                  (size, size, library_view.VIDEO, most_clip_bytes), most_named, ids, source, excluded)
-
-
-def clips_over(conn, folder_ids, most_clip_bytes, most_named, ids=None, source=None, excluded=()):
-    """([the ids of the clips of the selection in `folder_ids` over `most_clip_bytes` -- photos.size, as the index last read
-    them --], the stored paths of the first `most_named` of them by path): the clips a Delete deletes for good once confirmed,
-    on any drive (tagpup.files.recycle_bin.too_large_to_copy). Two reads over the folders given, which are the few holding one
-    (bytes_by_folder)."""
-    return _files(conn, folder_ids, _CLIP_OVER, (library_view.VIDEO, most_clip_bytes), most_named, ids, source, excluded)
-
-
-def sizes_in(conn, folder_ids, most_clip_bytes, ids):
-    """{photo id: (photos.size, as the index last read it, its stored path, its folder id)} of the photos and clips of the
-    selection `ids` in `folder_ids` -- a clip over `most_clip_bytes` left out, clips_over's --: the files of one Recycle Bin
-    that a Delete's question weighs one after another when the Bin would not take them all at once
-    (tagpup.services.selection._not_binned). One read over the folders given; ids, sizes and paths."""
+def sizes_in(conn, folder_ids, ids):
+    """{photo id: (photos.size, as the index last read it, or 0, its stored path)} of the photos and clips of the selection
+    `ids` in `folder_ids`: the files of one kept folder that a Delete's question weighs one after another when the bin
+    would not take them all at once (tagpup.services.selection._for_good). One read over the folders given; ids, sizes
+    and paths."""
     selected, params = library_view.selected_sql(conn, ids, None, ())
     if selected is None or not folder_ids:
         return {}
     marks = ",".join("?" * len(folder_ids))
-    return {photo_id: (size, path, folder_id) for photo_id, size, path, folder_id in conn.execute(
-        "SELECT p.id, p.size, p.path, pf.folder_id FROM photo_folder pf JOIN photos p ON p.id = pf.photo_id"
-        " WHERE pf.folder_id IN (%s) AND pf.photo_id IN (%s) AND NOT %s" % (marks, selected, _CLIP_OVER),
-        tuple(folder_ids) + tuple(params) + (library_view.VIDEO, most_clip_bytes))}
+    return {photo_id: (size or 0, path) for photo_id, size, path in conn.execute(
+        "SELECT p.id, p.size, p.path FROM photo_folder pf JOIN photos p ON p.id = pf.photo_id"
+        " WHERE pf.folder_id IN (%s) AND pf.photo_id IN (%s)" % (marks, selected), tuple(folder_ids) + tuple(params))}
 
 
 def _files(conn, folder_ids, condition, condition_args, most_named, ids, source, excluded):
@@ -92,18 +78,13 @@ def _files(conn, folder_ids, condition, condition_args, most_named, ids, source,
     return found, named
 
 
-def bytes_by_folder(conn, most_clip_bytes, ids=None, source=None, excluded=()):
-    """{folder id: (the bytes -- photos.size, as the index last read them -- of the photos and clips of the selection it holds,
-    the largest of them, how many clips over `most_clip_bytes` it holds)}: what copies of them would take on this PC (a delete
-    from a place with no Recycle Bin goes through this PC's, #694, #703). One grouped read. A clip over `most_clip_bytes`
-    (tagpup.files.recycle_bin.too_large_to_copy) is deleted for good, not copied: counted apart, its size in neither of the
-    first two."""
-    selected, params = library_view.selected_sql(conn, ids, source, excluded)
+def bytes_by_folder(conn, ids):
+    """{folder id: (the bytes -- photos.size, as the index last read them -- of the photos and clips of the selection `ids`
+    it holds, the largest of them)}: what a Delete would keep in each folder's kept folder (tagpup.services.selection).
+    One grouped read."""
+    selected, params = library_view.selected_sql(conn, ids, None, ())
     if selected is None:
         return {}
-    over = (library_view.VIDEO, most_clip_bytes)
-    return {folder_id: (total, largest, clips) for folder_id, total, largest, clips in conn.execute(
-        "SELECT pf.folder_id, COALESCE(SUM(CASE WHEN {0} THEN 0 ELSE p.size END), 0),"
-        " COALESCE(MAX(CASE WHEN {0} THEN 0 ELSE p.size END), 0), COALESCE(SUM({0}), 0) FROM photo_folder pf JOIN photos p"
-        " ON p.id = pf.photo_id WHERE pf.photo_id IN ({1}) GROUP BY pf.folder_id".format(_CLIP_OVER, selected),
-        over * 3 + tuple(params))}
+    return {folder_id: (total, largest) for folder_id, total, largest in conn.execute(
+        "SELECT pf.folder_id, COALESCE(SUM(p.size), 0), COALESCE(MAX(p.size), 0) FROM photo_folder pf JOIN photos p"
+        " ON p.id = pf.photo_id WHERE pf.photo_id IN (%s) GROUP BY pf.folder_id" % selected, tuple(params))}

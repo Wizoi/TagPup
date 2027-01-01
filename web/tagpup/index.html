@@ -148,7 +148,7 @@
                                 <button id="btn-clip-shrink" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Convert this clip to a smaller MP4">Make smaller (MP4)</button>
                                 <span id="clip-convert-note" class="clip-convert-note hidden" role="status"></span>
                                 <button id="btn-clip-convert-cancel" data-needs="admin" class="btn btn-secondary btn-sm hidden" title="Stop this conversion: the clip is left as it is">Cancel</button>
-                                <button id="btn-delete-photo" data-deletes data-needs="admin" class="btn btn-danger btn-sm" title="Delete (Move to Recycle Bin)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg> Delete</button>
+                                <button id="btn-delete-photo" data-deletes data-needs="admin" class="btn btn-danger btn-sm" title="Delete (kept in TagPup's bin)"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg> Delete</button>
                             </div>
                         </div>
                         <!-- This photo's file is gone: it is shown as the library holds it, and cannot be edited (web/tagpup/stale.js). -->
@@ -358,7 +358,7 @@
                                         <span id="selected-thumbnails-count" class="selected-count-label">Select all</span>
                                     </label>
                                     <!-- Delete the selected photos, files and rows (web/tagpup/bulk-edit.js, #674): shown while something is selected; inert in a folder looked at without adding it (bulk-run.js paintDeleteSelection). -->
-                                    <button id="btn-delete-selection" type="button" data-needs="admin" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files go to the Recycle Bin (for good where there is none, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
+                                    <button id="btn-delete-selection" type="button" data-needs="admin" class="btn btn-danger btn-sm btn-icon hidden" aria-label="Delete" title="Delete the selected photos: their files are kept in TagPup's bin (for good where it would not keep one, and you are asked first) and their rows leave the library"><svg class="icon" aria-hidden="true"><use href="common/icons/icons.svg#trash"/></svg></button>
                                     <!-- In a narrow window only (style.css): the Selection Details panel is collapsed behind this, and opened lies over the grid (web/tagpup/details-panel.js, #720). -->
                                     <!-- A gathering's Keep, Reject and Undo of the candidates selected, shown only while one is (verbs.js; web/tagpup/gathering-decide.js). -->
                                     <span id="gather-decide-row" class="gather-decide-row hidden" role="group" aria-label="Decide">
