@@ -557,9 +557,10 @@ def end_session_named(conn, person_id, rowid, created_at):
                         (rowid, person_id, created_at)).rowcount
 
 
-def sessions_by_door(conn, now):
-    """{door: how many sessions opened there have not expired at `now`}, for the doors that have any."""
-    return dict(conn.execute("SELECT door, COUNT(*) FROM sessions WHERE expires_at > ? GROUP BY door", (now,)))
+def open_sessions(conn, now):
+    """(door, person_id, last_seen_at, created_at, keep) of every session whose stored end is after `now`."""
+    return conn.execute("SELECT door, person_id, last_seen_at, created_at, keep FROM sessions WHERE expires_at > ?",
+                        (now,)).fetchall()
 
 
 def end_sessions_at(conn, door):

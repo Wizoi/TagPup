@@ -5,7 +5,8 @@ next request reads it: the reply, a new session's end and the cookie of one that
 address the admin is asked to confirm first, then the change is taken; the public address's capped admin, a proxy on
 this PC and another address are refused, and every value's max + 1 and min - 1. A hand-edited file is ignored entry by
 entry, a file turned unreadable keeps the values last read and tells the phone once, a lowered length ends an open
-session at its next request and shortens an outstanding invite, a phone link keeps its end, and a change after the
+session at its next request and shortens an outstanding invite, one nobody uses again is no longer listed or counted
+as signed in, a phone link keeps its end, and a change after the
 alerts' budget is spent still tells the phone. Each test in a home of its own, through Flask's test client. Fictional
 names only.
 """
@@ -217,6 +218,18 @@ class ALoweredLengthReachesWhatIsOpen(AHome):
             late = accounts.accept_invite(self.accounts, invites[1], PASSWORD, "test")
             self.assertFalse(late.ok, "made three days ago: past today's two days, though its stored end is seven")
         self.assertEqual(link_end, self.phone_link_end(), "a phone link keeps the end it was made with")
+
+    def test_a_session_a_lowered_length_ended_is_no_longer_listed_nor_counted_though_nobody_used_it_again(self):
+        with at(0):
+            admin = self.signed_in(self.private, "warden")
+            person_id = accounts.session(self.accounts, admin.get_cookie(auth.COOKIE, domain=HOST).value).id
+        with at(HOUR + 60):
+            self.assertEqual(1, len(accounts.sessions_of(self.accounts, person_id)), "inside the twelve hours")
+            counted = sum(accounts.signed_in_by_door(self.accounts).values())
+            self.assertEqual(200, self.here("short_session", HOUR).status_code)
+            self.assertEqual([], accounts.sessions_of(self.accounts, person_id),
+                             "its last sight + the new hour is past, though its stored end is hours away")
+            self.assertEqual(counted - 1, sum(accounts.signed_in_by_door(self.accounts).values()))
 
     def phone_link_end(self):
         return accounts_store.read(self.accounts, lambda cur: cur.execute(

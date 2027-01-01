@@ -355,7 +355,20 @@ def signed_in_by_door(path):
     account), Unavailable when it cannot be read within OWNER_READ_WAIT."""
     if not store.is_there(path):
         return {}
-    return store.read(path, lambda cur: store.sessions_by_door(cur, _text(_now())), timeout=OWNER_READ_WAIT)
+    return store.read(path, _signed_in_by_door, timeout=OWNER_READ_WAIT)
+
+
+def _signed_in_by_door(cur):
+    """signed_in_by_door's count of `cur`'s file: a session counts while it has not ended by its stored end nor by
+    today's lengths (_ends), so one a lowered length ended is not counted though nobody used it since."""
+    now, lengths, people, counted = _now(), security_settings.read(db.file_of(cur)).values, {}, {}
+    for door, person_id, seen, created, keep in store.open_sessions(cur, _text(now)):
+        if person_id not in people:
+            people[person_id] = _person(cur, store.person(cur, person_id=person_id))
+        person = people[person_id]
+        if person is not None and now < _ends(lengths, _instant(seen), _instant(created), person, keep):
+            counted[door] = counted.get(door, 0) + 1
+    return counted
 
 
 #: The events of the public address's switch (tagpup.services.public_door), by the admin of `by` or this PC.
@@ -1092,10 +1105,17 @@ def sign_out_everywhere(path, person_id, by=None, address=None, asker=None):
 
 
 def _sessions(cur, person_id, token_hash, now):
-    """The person's sessions that have not expired at `now`, as sessions_of gives them."""
+    """The person's sessions that have not ended at `now`, as sessions_of gives them: past neither their stored end nor
+    where today's lengths end them (_ends), so one a lowered length ended is not listed though nobody used it since.
+    None for a person turned off, whose sessions their turning off ended."""
+    person = _person(cur, store.person(cur, person_id=person_id))
+    if person is None:
+        return []
+    lengths = security_settings.read(db.file_of(cur)).values
     return [{"id": row[0], "created_at": row[1], "last_seen_at": row[2], "expires_at": row[3], "keep": bool(row[4]),
              "door": row[5], "user_agent": row[6], "address": row[7], "yours": bool(row[8])}
-            for row in store.sessions_of(cur, person_id, token_hash, _text(now))]
+            for row in store.sessions_of(cur, person_id, token_hash, _text(now))
+            if now < _ends(lengths, _instant(row[2]), _instant(row[1]), person, row[4])]
 
 
 def sessions_of(path, person_id, token=None):
@@ -1419,18 +1439,17 @@ def _lifetime(lengths, person, keep):
     return lengths["short_session"]
 
 
-def _ends(path, seen, created, person, keep):
+def _ends(lengths, seen, created, person, keep):
     """Where a session last seen at `seen` and opened at `created` ends by today's lengths (security_settings): its
     sliding lifetime on from `seen`, never past most_session from `created`. The one rule of a session's end: written
     when it is opened or seen (_expiry) and asked again at each use (session), so a lowered length ends what is open at
     its next request and a raised one reaches it at its next touch."""
-    lengths = security_settings.read(path).values
     return min(seen + _lifetime(lengths, person, keep), created + lengths["most_session"])
 
 
 def _expiry(path, now, created, person, keep):
     """The stored end of a session seen at `now` (_ends)."""
-    return _text(_ends(path, now, created, person, keep))
+    return _text(_ends(security_settings.read(path).values, now, created, person, keep))
 
 
 class _Shut(NamedTuple):
@@ -1499,7 +1518,8 @@ def session(path, token):
         if row is None or now >= _instant(row[2]):
             return None, None
         person = _person(cur, store.person(cur, person_id=row[0]))
-        if person is None or now >= _ends(path, _instant(row[1]), _instant(row[4]), person, row[3]):
+        if person is None or now >= _ends(security_settings.read(path).values, _instant(row[1]), _instant(row[4]),
+                                          person, row[3]):
             return None, None
         return person, row
     person, row = store.read(path, look)
