@@ -4,12 +4,15 @@ I133; docs/plans/security-page.md, SP3b).
 The values a visitor could read a number of (an invite's and a phone link's lifetime, how long a device stays signed
 in, how many wrong passwords or passcodes lock it, how long a sign-in is kept) are the admin's, shown on Admin >
 Security and changed there: a page or a reply that typed one would say a number the server no longer keeps. So the
-sign-in pages at both remote doors (the private address and the public one) and every reply a visitor meets on them
--- a wrong password until the login is locked, an invite unknown or past its end, a phone link unknown, the providers
-offered, a public link's passcode and a drop link's guessed until the guesser is locked out -- say what to do.
+sign-in pages at both remote doors (the private address and the public one), a public link's page and a drop link's,
+the sentences typed in the scripts each of those pages runs (its module and every module it imports, as the door
+serves them), and every reply a visitor meets on them -- a wrong password until the login is locked, an invite
+unknown or past its end, a phone link unknown, the providers offered, a public link's passcode and a drop link's
+guessed until the guesser is locked out -- say what to do.
 
-What stays: a form's rule said from its constant (a password's shortest length, a drop's largest file) is what to do,
-not how long; "Try again in a minute" (accounts.PROVIDER_AWAY) is advice, no value kept.
+What stays: a form's rule of a count of characters or bytes (a password's shortest, accounts.MIN_PASSWORD, fixed and
+typed in the form as what to do; a drop's largest file, said from its reply) is what to do, not how long, and these
+patterns read no count of characters; "Try again in a minute" (accounts.PROVIDER_AWAY) is advice, no value kept.
 
 Each in a home of its own through Flask's test client; rows as the real writers make them; fictional names only.
 """
@@ -19,6 +22,7 @@ import os
 import re
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -74,6 +78,52 @@ def visible(page):
     return " ".join(" ".join(reader.text).split())
 
 
+#: A module's source a page runs (`<script src>`) and what it imports ('./x.js', '../common/y.js').
+_SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']([^"']+)["']""", re.IGNORECASE)
+_IMPORT = re.compile(r"""\b(?:from|import)\s*["'](\.{1,2}/[^"']+)["']""")
+
+
+def literals(source):
+    """The string literals of a script, its comments skipped: the words a page's code can put on screen. A reading of
+    the characters, not a parser: a regular expression holding a quote is read as the start of a string, which can only
+    add words to check."""
+    found, at = [], 0
+    while at < len(source):
+        if source.startswith("//", at):
+            ends = source.find("\n", at)
+            at = len(source) if ends < 0 else ends
+        elif source.startswith("/*", at):
+            ends = source.find("*/", at + 2)
+            at = len(source) if ends < 0 else ends + 2
+        elif source[at] in "'\"`":
+            quote, end, said = source[at], at + 1, []
+            while end < len(source) and source[end] != quote:
+                said.append(source[end:end + 2] if source[end] == "\\" else source[end])
+                end += 2 if source[end] == "\\" else 1
+            found.append("".join(said))
+            at = end + 1
+        else:
+            at += 1
+    return found
+
+
+def scripts_said(client, rule, page):
+    """Each sentence (a literal holding a space) typed in the modules `page`, served at `rule`, runs: its scripts and,
+    through them, every module they import, each asked of the door as a browser would."""
+    pending, read, said = [urllib.parse.urljoin(rule, src) for src in _SCRIPT.findall(page)], set(), []
+    while pending:
+        module = pending.pop()
+        if module in read:
+            continue
+        read.add(module)
+        served = client.get(module, base_url=REMOTE)
+        assert served.status_code == 200, (module, served.status_code)
+        source = served.get_data(as_text=True)
+        said.extend((module, each) for each in literals(source) if " " in each)
+        pending.extend(urllib.parse.urljoin(module, name) for name in _IMPORT.findall(source))
+    return said
+
+
 def sentences(answer):
     """Each string of a JSON answer holding a space (a sentence, not a key or a token), or its text."""
     found, pending = [], [answer.get_json(silent=True)]
@@ -110,15 +160,23 @@ class AVisitorNotSignedIn(links.PublicLinks):
         self.assertTrue(self.told, "the visitor was told something")
         self.assertEqual([], [each for each in said if each[2]], "what to do, never how long or how many")
 
+    def read_page(self, client, rule, headers=None):
+        """A page a visitor opens: its visible words, then the sentences of the scripts it runs, none stating a number."""
+        page = client.get(rule, base_url=REMOTE, headers=headers)
+        self.assertEqual(200, page.status_code)
+        text = visible(page.get_data(as_text=True))
+        self.assertGreater(len(text), 40, "the page's own words were read")
+        self.assertEqual([], stated(text), text)
+        typed = scripts_said(client, rule, page.get_data(as_text=True))
+        if _SCRIPT.search(page.get_data(as_text=True)):   # about, privacy, terms and help run none
+            self.assertGreater(len(typed), 3, "its scripts' sentences were read")
+        self.assertEqual([], [(module, each) for module, each in typed if stated(each)])
+
     def test_the_sign_in_pages_at_either_remote_door_say_what_to_do_never_how_long(self):
         for door, client in self.doors.items():
             for rule in PAGES:
                 with self.subTest(door=door, page=rule):
-                    page = client.get(rule, base_url=REMOTE)
-                    self.assertEqual(200, page.status_code)
-                    text = visible(page.get_data(as_text=True))
-                    self.assertGreater(len(text), 40, "the page's own words were read")
-                    self.assertEqual([], stated(text), text)
+                    self.read_page(client, rule)
 
     def test_a_wrong_password_until_the_login_locks_and_an_invite_or_phone_link_gone_say_no_number(self):
         for door, client in self.doors.items():
@@ -142,6 +200,8 @@ class AVisitorNotSignedIn(links.PublicLinks):
 
     def test_a_public_links_passcode_and_a_drop_links_guessed_until_locked_say_no_number(self):
         _token, made = self.link(passcode="gull point")
+        with self.subTest(page="a public link's"):
+            self.read_page(self.public, made["path"], headers=GUESSER)
         self.met("a public link", self.open(made["path"] + "/data", headers=GUESSER))
         refused = [self.met("a public link", self.public.post(
             made["path"] + "/passcode", base_url=REMOTE, headers=GUESSER, json={"passcode": "gull pond"})).status_code
@@ -156,6 +216,8 @@ class AVisitorNotSignedIn(links.PublicLinks):
                                   json={"gathering": gathering, "closes_at": closes})
         self.assertEqual(200, dropped.status_code, dropped.get_data(as_text=True))
         base = "/s/%s/drop/" % dropped.get_json()["token"]
+        with self.subTest(page="a drop link's"):
+            self.read_page(self.public, base.rstrip("/"), headers=GUESSER)
         self.met("a drop link", self.public.get(base + "data", base_url=REMOTE, headers=GUESSER))
         self.met("a drop link", self.public.post(base + "guest", base_url=REMOTE, headers=GUESSER,
                                                  json={"name": "Marta Quillfeather"}))
