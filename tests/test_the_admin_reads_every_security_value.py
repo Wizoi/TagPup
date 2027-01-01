@@ -21,7 +21,8 @@ import own_home  # noqa: E402
 
 from tagpup.core import durations  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, link_tokens, photos, security_values, share_links, usage  # noqa: E402
+from tagpup.services import accounts, link_tokens, photos, security_settings, security_values, share_links  # noqa: E402
+from tagpup.services import usage  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.web import activity_routes, auth, security  # noqa: E402
@@ -90,7 +91,9 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
         self.assertIn("no-store", here.headers["Cache-Control"])
         said = here.get_json()
         self.assertEqual(GROUPS, tuple(group["id"] for group in said["groups"]))
-        self.assertEqual((None, [], False), (said["file"], said["ignored"], said["may_edit"]), "nothing is changed here yet")
+        file = security_settings.beside(self.accounts)
+        self.assertEqual((file, [], None, True), (said["file"], said["ignored"], said["unreadable"], said["may_edit"]),
+                         "this PC's own browser is told the file's whole path, and may change a value")
         every = [value for group in said["groups"] for value in group["values"]]
         self.assertEqual(len(every), len(values_of(said)), "each key once")
         self.assertGreater(len(every), 100, "every inventoried value")
@@ -98,7 +101,8 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
             with self.subTest(value=value["key"]):
                 self.assertEqual(value["default"], value["value"])
                 self.assertIn(value["unit"], security_values.UNITS)
-                self.assertEqual(("code", None), (value["set_in"], value["editable"]))
+                self.assertEqual("code", value["set_in"], "no value is set in the file yet")
+                self.assertEqual(value["key"] in security_settings.EDITABLE, value["editable"] is not None)
                 self.assertTrue(value["label"])
                 self.assertEqual(value["unit"] in (security_values.SECONDS, security_values.DAYS, security_values.LIMIT),
                                  value["said"] is not None, "a length and a limit are said in words, a number is not")
@@ -108,9 +112,13 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
                          values["account_limit"]["default"])
         self.assertEqual("%d in %s, then refused for %s" % (limit.failures, durations.said(limit.window),
                                                           durations.said(limit.lock)), values["account_limit"]["said"])
-        self.assertEqual(accounts.SHORT_SESSION.total_seconds(), values["short_session"]["default"])
-        self.assertEqual(durations.said(accounts.SHORT_SESSION), values["short_session"]["said"])
-        self.assertEqual(accounts.MOST_SESSION.days, values["most_session"]["default"])
+        self.assertEqual(security_settings.SHORT_SESSION.total_seconds(), values["short_session"]["default"])
+        self.assertEqual(durations.said(security_settings.SHORT_SESSION), values["short_session"]["said"])
+        self.assertEqual(security_settings.MOST_SESSION.days, values["most_session"]["default"])
+        self.assertEqual({"min": 3600, "max": security_settings.SHORT_SESSION.total_seconds(), "step": 3600},
+                         values["short_session"]["editable"])
+        self.assertEqual({"min": 7, "max": security_settings.MOST_SESSION.days, "step": 1},
+                         values["most_session"]["editable"])
         self.assertEqual(list(share_links.EXPIRY_DAYS), values["link_lifetimes"]["default"])
         self.assertEqual(link_tokens.SHARER_DAYS, values["sharer_days"]["default"])
         self.assertEqual((usage.MOST_FULL, usage.MOST_VIEWS, usage.MOST_LOUD),
@@ -125,16 +133,18 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
         there = admin.get(SECURITY, base_url=REMOTE, headers=SIGNED)
         self.assertEqual(200, there.status_code, there.get_data(as_text=True))
         self.assertIn("no-store", there.headers["Cache-Control"])
-        self.assertEqual(said, there.get_json(), "the private address's admin reads what this PC does")
+        there = there.get_json()
+        self.assertEqual(os.path.basename(file), there.pop("file"), "a remote admin is told the file's name, not its path")
+        self.assertEqual(dict(said, file=None), dict(there, file=None), "the private address's admin reads what this PC does")
 
     def test_a_constant_changed_is_the_next_replys_never_a_copy_taken_at_import(self):
-        with mock.patch.object(accounts, "INVITE_LIFETIME", datetime.timedelta(days=3)), \
+        with mock.patch.object(security_settings, "INVITE_LIFETIME", datetime.timedelta(days=3)), \
                 mock.patch.object(web, "THREADS", 12):
             values = values_of(self.read_here().get_json())
         self.assertEqual((3, "3 days", 12), (values["invite_lifetime"]["default"], values["invite_lifetime"]["said"],
                                              values["threads"]["default"]))
         values = values_of(self.read_here().get_json())
-        self.assertEqual((accounts.INVITE_LIFETIME.days, web.THREADS),
+        self.assertEqual((security_settings.INVITE_LIFETIME.days, web.THREADS),
                          (values["invite_lifetime"]["default"], values["threads"]["default"]))
 
 
@@ -159,10 +169,10 @@ class OthersAreRefused(AHomeWithThreeDoors):
 
 class TheCatalogueNamesRealConstants(AHomeWithThreeDoors):
     def test_a_constant_renamed_or_removed_fails_the_read_and_none_is_typed_twice(self):
-        for module, name in ((accounts, "SHORT_SESSION"), (share_links, "PASSCODE_TRIES"), (web, "THREADS")):
+        for module, name in ((security_settings, "SHORT_SESSION"), (share_links, "PASSCODE_TRIES"), (web, "THREADS")):
             with self.subTest(constant=name), gone(module, name):
-                with self.assertRaises(AttributeError):
-                    security_values.answer(activity_routes._held())
+                with self.assertRaises((AttributeError, KeyError)):
+                    security_values.answer(activity_routes._held(), self.accounts, False, None)
         self.read_here()
         with open(security_values.__file__, encoding="utf-8") as handle:
             tree = ast.parse(handle.read())

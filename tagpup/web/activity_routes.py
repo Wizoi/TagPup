@@ -50,6 +50,9 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/security: every security value, grouped by what it protects, each with its default
   (tagpup.services.security_values, docs/plans/security-page.md), the values held in tagpup/web, tagpup.logs and
   tagpup.jobs given to it as a `Held` read from their constants at each ask; never kept by a browser (no-store).
+  POST /api/activity/security/set {"key", "value"}: one editable value changed, in its unit
+  (accounts.change_security_value), gated as the public address's switch (_may_switch; the owner's answer Q3): at this
+  PC its own browser's alone, at the private address the admin's, who confirms first (accounts.unconfirmed).
 - GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
   Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
 - GET /api/activity/changes?by=&what=&days=&limit=: every library's History as one list (activity.changes), each line
@@ -86,7 +89,7 @@ from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts, activity, alerts, batches, home_status, public_door, resource_health, storage
 from tagpup.services import indexing
-from tagpup.services import job_runs, security_values, usage
+from tagpup.services import job_runs, security_settings, security_values, usage
 from tagpup.services import journal
 from tagpup.web import accounts_routes, auth, history_routes, share_routes
 from tagpup.web import lifecycle as lifecycles
@@ -454,9 +457,10 @@ def _public_address_said(data, **more):
 
 
 def _may_switch():
-    """May this request close or open the public address? At this PC, its own browser's alone (security.own_browser): a
-    proxy on this PC reaches the local door from this PC's address. At the private address the Door let only the admin
-    in (auth.NEEDS). Status is told too (_here), and draws no button that would be refused."""
+    """May this request close or open the public address, or change a security value (the owner's answer Q3, one gate
+    for both)? At this PC, its own browser's alone (security.own_browser): a proxy on this PC reaches the local door from
+    this PC's address. At the private address the Door let only the admin in (auth.NEEDS). Status and Admin > Security
+    are told too (_here, may_edit), and draw no control that would be refused."""
     return security.door() != security.LOCAL_DOOR or security.own_browser()
 
 
@@ -640,12 +644,50 @@ def _held():
         public_seconds=resource_watch.PUBLIC_SECONDS, public_timeout=resource_watch.PUBLIC_TIMEOUT)
 
 
-@routes.get("/api/activity/security")
-def security_values_now():
-    """Every security value with its default, the admin's (auth.NEEDS); a browser keeps no copy of it."""
-    answer = jsonify(security_values.answer(_held()))
+def _security_answer(**more):
+    """The security values now (security_values.answer), the file named by its whole path at this PC alone: a remote
+    admin is told its name; a browser keeps no copy."""
+    place = accounts.file_in(tagpup_config.data_dir())
+    file = security_settings.beside(place)
+    shown = file if security.door() == security.LOCAL_DOOR else os.path.basename(file)
+    answer = jsonify(dict(security_values.answer(_held(), place, _may_switch(), shown), **more))
     answer.headers.update(NO_CACHE)
     return answer
+
+
+@routes.get("/api/activity/security")
+def security_values_now():
+    """Every security value with its default, the admin's (auth.NEEDS): _security_answer's."""
+    return _security_answer()
+
+
+@routes.post("/api/activity/security/set")
+def set_security_value():
+    """{"key", "value"}: that value changed, `value` in its unit (accounts.change_security_value): _security_answer's
+    with `changed` and `told` (whether the phone was told: phone alerts set and the alert queued); refused with why (400,
+    a confirm 409 with its ways); a request that may not change one 403 THIS_PC_ONLY's sentence (_may_switch)."""
+    if not _may_switch():
+        return responses.error(403, security.this_pc_only(request.path))
+    body = request.get_json(silent=True)
+    body = body if isinstance(body, dict) else {}
+    key = body.get("key") if isinstance(body.get("key"), str) else ""
+    length = security_values.length_of(key, body.get("value"))
+    if length is None:
+        return responses.error(400, "That is no value of a security setting that may be changed.")
+    data = tagpup_config.data_dir()
+    try:
+        result = accounts.change_security_value(accounts.file_in(data), key, length, auth.person(),
+                                                auth.client_address(request.environ))
+    except Unavailable as e:
+        logger.warning("A security value: %s", e)
+        return responses.of(e)
+    if result.refused:
+        return responses.refused(result)
+    try:
+        told = bool(result.details["told"]) and alerts.shown(data) == alerts.SET
+    except Unavailable:   # the phone alerts file unreadable: the value is changed, the phone was not told
+        told = False
+    return _security_answer(changed=result.changed, told=told)
 
 
 # ---- The Admin overview ---------------------------------------------------------------------

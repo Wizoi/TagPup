@@ -590,9 +590,9 @@ def replace_invites(conn, person_id, token_hash, at, expires_at, purpose):
 
 
 def invite(conn, token_hash, purpose):
-    """(person_id, expires_at, used_at) of a link of `purpose`, or None."""
-    return conn.execute("SELECT person_id, expires_at, used_at FROM invites WHERE token_hash = ? AND purpose = ?",
-                        (token_hash, purpose)).fetchone()
+    """(person_id, expires_at, used_at, created_at) of a link of `purpose`, or None."""
+    return conn.execute("SELECT person_id, expires_at, used_at, created_at FROM invites WHERE token_hash = ? AND "
+                        "purpose = ?", (token_hash, purpose)).fetchone()
 
 
 def use_invite(conn, token_hash, at, purpose):

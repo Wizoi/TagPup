@@ -104,7 +104,7 @@ _tell = [None]
 
 def beside(accounts_file):
     """The security file of the home whose accounts file is `accounts_file`."""
-    return os.path.join(os.path.dirname(os.path.abspath(accounts_file)), FILE)
+    return os.path.normcase(os.path.join(os.path.dirname(os.path.abspath(accounts_file)), FILE))
 
 
 def when_unreadable(tell):
@@ -192,7 +192,7 @@ def _troubled(file, stamp, why):
 def _now(file):
     """The entries of `file` in force: read again when its stamp changed, else as last read."""
     try:
-        status = os.stat(file)
+        status = os.stat(file)   # unbounded: the home's own settings file, not a photo
     except FileNotFoundError:
         stamp = None
     except OSError as e:
