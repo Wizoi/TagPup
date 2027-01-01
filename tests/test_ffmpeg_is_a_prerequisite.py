@@ -7,8 +7,8 @@ ffmpeg leaves the old server running and says why. The CLI's `index`, `thumbs wa
 `embed-photos --apply` say the same sentence and write nothing; a sync's dry run needs none. An install says it, and installs. With ffmpeg there, each
 starts as it did.
 
-The sentence names the platform's fix: winget on Windows, the system's package manager on Linux. A program's file
-(no .exe off Windows), a lock's name (linux-<variant>.txt) and an environment's Python (bin/python) are spelled by
+The sentence names the platform's fix: winget on Windows; on Linux, where the install is the container, pulling the
+image again and recreating the container. A program's file (no .exe off Windows), a lock's name (linux-<variant>.txt) and an environment's Python (bin/python) are spelled by
 tagpup.deploy, which finds gh and uv in PATH's absolute folders on either platform.
 """
 import hashlib
