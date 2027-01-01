@@ -53,10 +53,13 @@ import not_elevated  # noqa: E402
 
 LOCK_A = "flask==3.0.0 --hash=sha256:00\n"
 LOCK_B = "flask==3.0.1 --hash=sha256:11\n"
-#: A token's facts (its user SID, Administrators enabled in it): an account of this machine, not elevated, the
-#: account a desktop sandbox installs as; and the service's own virtual account.
+#: A token's facts (account.WindowsFacts): an account of this machine, not elevated, the account a desktop sandbox
+#: installs as; the service's own virtual account; and on a domain controller, the gMSA the owner made by the guide.
 OWNER = not_elevated.FACTS
 SERVICE = (host.service_sid("TagPup"), False)
+DOMAIN = "S-1-5-21-4444444444-5555555555-6666666666-"
+GMSA = account.WindowsFacts(DOMAIN + "1105", False, ((DOMAIN + "515", "Domain Computers"), ("S-1-5-6", "SERVICE")),
+                            ("SeChangeNotifyPrivilege",), True)
 #: The four releases: (the second of the commit's minute, its cu121 lock). Their versions sort in this order.
 RELEASES = ((11, LOCK_A), (12, LOCK_B), (13, LOCK_B), (14, LOCK_B))
 
@@ -301,6 +304,29 @@ class AServerInstalledFromARelease(unittest.TestCase):
         for who, facts in (("the service's own account", SERVICE), ("a window not elevated", OWNER)):
             with self.subTest(who):
                 self.assertIsNone(installs.refusal(facts))
+
+    def test_on_a_domain_controller_the_gmsa_installs_and_an_account_in_a_group_that_administers_it_does_not(self):
+        """I86 on a domain controller (owner, Q2: "A"): the host starts the drop's install as the gMSA the XML names,
+        which installs; the same account in Domain Admins, or a domain user's window holding a user's privileges,
+        installs nothing, the sentence naming the group or right and its command."""
+        self.install(1)
+        with mock.patch.object(account, "token_facts", return_value=GMSA), \
+                mock.patch.object(install_app.launches, "hand_over", self.hand_over):
+            code, printed = self.main("--release", self.releases[2][1], "--to", self.app, "--home", self.home.root,
+                                      "--apply", "--local-build")
+        self.assertEqual(0, code, printed)
+        self.assertEqual(self.releases[2][0], install_app.read_current(self.app))
+        in_admins = GMSA._replace(groups=GMSA.groups + ((DOMAIN + "512", "Domain Admins"),))
+        with mock.patch.object(account, "token_facts", return_value=in_admins):
+            code, printed = self.main("--release", self.releases[3][1], "--to", self.app, "--home", self.home.root,
+                                      "--apply", "--local-build")
+        self.assertEqual(1, code, printed)
+        self.assertIn("Nothing was installed: this install runs as the account %s on a domain controller" % GMSA.user,
+                      printed)
+        self.assertIn("Remove-ADGroupMember -Identity 'Domain Admins' -Members '%s'" % GMSA.user, printed)
+        self.assertEqual(self.releases[2][0], install_app.read_current(self.app), "nothing installed")
+        user = OWNER._replace(controller=True, privileges=("SeChangeNotifyPrivilege", "SeIncreaseWorkingSetPrivilege"))
+        self.assertIn("it holds SeIncreaseWorkingSetPrivilege", installs.refusal(user))
 
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:

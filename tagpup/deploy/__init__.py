@@ -27,6 +27,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 import urllib.parse
 from collections import namedtuple
 
@@ -172,6 +173,17 @@ def ready(folder):
             return handle.read().strip() == os.path.basename(folder)
     except FileNotFoundError:
         return False
+
+
+#: sys.getwindowsversion()'s product_type of a domain controller (VER_NT_DOMAIN_CONTROLLER).
+DOMAIN_CONTROLLER = 2
+
+
+def domain_controller():
+    """Is this machine a Windows domain controller: its product type, as Windows tells Python, VER_NT_DOMAIN_CONTROLLER.
+    False off Windows. Read by the account judge (tagpup.deploy.account.token_facts) and by `machine`."""
+    version = getattr(sys, "getwindowsversion", None)
+    return version is not None and version().product_type == DOMAIN_CONTROLLER
 
 
 def machine(home):

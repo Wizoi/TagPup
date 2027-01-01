@@ -303,15 +303,14 @@ def bootstrap(here, argv, facts=None):
     """START's, from the host folder `here` of the tools folder (the module's doc): the code folder of the host to run
     -- the installed folder's when its CODE names a newer version than `here`'s, else `here`'s own -- or None, refused
     by the account judge (tagpup.deploy.account) and said, nothing in the installed folder opened and no program
-    started. `facts`: on Windows the token's (its user SID, whether Administrators is enabled in it), else the
+    started. `facts`: on Windows the token's (account.WindowsFacts), else the
     process's (account.PosixFacts, the installed folder and the home judged), read by the judge (`token_facts`,
     `posix_facts`) unless a test gives them: GitHub's runner is an elevated administrator."""
     hear_the_stop()
     args = _arguments(argv)
     if account.WINDOWS:
-        user, administrator = account.token_facts() if facts is None else facts
         marked = os.path.isfile(os.path.join(os.path.dirname(here), SERVICE, NO_SERVICE))  # unbounded: the tools folder
-        why = account.refusal(user, administrator, args.service_sid, marked)
+        why = account.refusal(account.token_facts() if facts is None else facts, args.service_sid, marked)
     else:
         why = account.posix_refusal(account.posix_facts((args.installed, args.home)) if facts is None else facts)
     if why is not None:
