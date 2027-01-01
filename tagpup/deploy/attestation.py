@@ -153,7 +153,9 @@ def _linked(info):
 
 def without_bytecode(folder):
     """Remove every BYTECODE folder under the version folder `folder`, before it is checked (the module's 3): (how
-    many were removed, why one could not be, or None). A link is never followed: rmtree refuses one, and so the check."""
+    many were removed, why one could not be, or None). A link is never followed: rmtree refuses one, and so the check.
+    One that may not be removed was written by another user (`docker exec -u root`): the sentence names the command that
+    removes them, as nothing else in a container does once the host has stopped."""
     removed = 0
     for top, dirs, _files in os.walk(folder):   # unbounded: the installed folder's own version, no link followed
         if BYTECODE in dirs:
@@ -161,8 +163,13 @@ def without_bytecode(folder):
             try:
                 shutil.rmtree(os.path.join(top, BYTECODE))
             except OSError as e:
-                return removed, "its %s could not be removed (%s)" % (os.path.relpath(
+                why = "its %s could not be removed (%s)" % (os.path.relpath(
                     os.path.join(top, BYTECODE), folder).replace(os.sep, "/"), type(e).__name__)
+                if isinstance(e, PermissionError):
+                    why += (": a Python run as another user wrote it (docker exec -u root); remove it (docker exec -u "
+                            "root <TagPup's container> find %s -name %s -exec rm -rf {} +), then restart the "
+                            "container" % (folder, BYTECODE))
+                return removed, why
             removed += 1
     return removed, None
 

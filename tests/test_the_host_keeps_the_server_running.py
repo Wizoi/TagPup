@@ -916,6 +916,29 @@ class TheHost(unittest.TestCase):
         self.assertEqual([], [each for each in written if os.path.exists(os.path.dirname(each))])
         self.assertEqual([V1], self.checks())
 
+    def test_in_a_container_bytecode_another_user_wrote_stops_it_saying_how_to_remove_it(self):
+        """The owner ran the CLI by `docker exec -u root`: the bytecode is root's, which TagPup's uid cannot remove.
+        No version before it is kept: the host stops, and what it says names the command that removes it."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        code = os.path.join(self.installed, deploy.VERSIONS, V1)
+        py_compile.compile(os.path.join(code, "tagpup", "core", "serving.py"), doraise=True)
+        remove = shutil.rmtree
+
+        def roots(path, *args, **kwargs):   # Windows has no directory of another user's to make here
+            if os.path.basename(path) == "__pycache__":
+                raise PermissionError(13, "Permission denied")
+            return remove(path, *args, **kwargs)
+
+        with mock.patch.object(attestation.shutil, "rmtree", roots):
+            self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True,
+                                          image=self.image()).run())
+        self.assertIn("its tagpup/core/__pycache__ could not be removed (PermissionError): a Python run as another user "
+                      "wrote it (docker exec -u root); remove it (docker exec -u root <TagPup's container> find %s "
+                      "-name __pycache__ -exec rm -rf {} +), then restart the container" % code, self.state()["stopped"])
+        self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
+
     def test_in_a_container_an_image_of_the_release_rolled_back_from_installs_it_though_the_gate_would_leave_it(self):
         """The update to V2 did not come up and was rolled back to V1; the owner pulls the image published for V2. V1 is
         below that image's floor, so the image's release is installed and started, never left for the gate."""
