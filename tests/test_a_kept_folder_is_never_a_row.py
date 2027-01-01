@@ -13,15 +13,23 @@ first cut refused only a root saved in the settings, and an Add of a kept day fo
 second asked at each of those entries and missed a gathering's folder, whose import would have filed the guests' photos
 in the bin, removed for good with the day folder: a folder in the bin is now never the library's in the one place every
 row's folder is judged (store.folders.holds), so no entry makes a row there. (The doctor's count of a row an older
-TagPup made in one: tests/test_doctor.py.)
+TagPup made in one: tests/test_doctor.py.) The inner root a dataset of its own (a mount point of the outer's), the two
+libraries keeping deletes for different days: the outer library's daily job expires its own top's kept folder alone, by
+its own days, and its delete of a photo under the inner mount asks "delete for good?", as a rename across the mount is
+refused (EXDEV).
 
 Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
 the inner root's bin for its row of it moved there, and listed four folders to review; the Folders tab listed them.
+And on the kept arm's second cut: a mount point at the inner root was a top of the outer library too, so its daily job
+removed the inner library's deletes by the outer's 7 days, not the inner's 365, and its delete under the mount was kept
+in the inner library's kept folder (test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder).
 """
+import errno
 import io
 import os
 import sys
 import unittest
+import time
 import zipfile
 from unittest import mock
 
@@ -31,7 +39,7 @@ from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound, Refused  # noqa: E402
-from tagpup.files import field_values, images, recycle_bin, shares  # noqa: E402
+from tagpup.files import field_values, images, names, recycle_bin, shares  # noqa: E402
 from tagpup.services import gather_import, gatherings, libraries  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
@@ -42,6 +50,7 @@ from tagpup.store import photos as store_photos  # noqa: E402
 
 APPLIANCE = ("@eaDir", "#recycle", ".zfs")
 LOCAL = "http://localhost:8090"
+DAY = 24 * 3600
 
 
 class TwoLibrariesOnOneFolder(unittest.TestCase):
@@ -180,11 +189,57 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         self.outer.conn.rollback()
         self.assertEqual(rows, self.outer.rows("SELECT COUNT(*) FROM photos"))
 
+    def inner_a_dataset_of_its_own(self):
+        """This process's mount table naming the inner root a mount point (a child dataset), as Linux writes it
+        (test_a_deleted_photo_is_kept_for_its_days.py's `mounted`), and a rename across it refused as the system refuses
+        one (EXDEV): a move from one side of the mount to the other."""
+        table = os.path.join(self.home.root, "mountinfo")
+        spelled = os.path.realpath(self.nested).replace(os.sep, "/").replace(" ", chr(92) + "040")
+        with open(table, "w", encoding="utf-8") as out:
+            out.write("22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n")
+            out.write("40 22 0:40 / %s rw,relatime shared:2 - zfs tank/inner rw\n" % spelled)
+        moved = names.move
+
+        def across_the_mount(source, target):
+            if paths.is_under(source, self.nested) != paths.is_under(target, self.nested):
+                raise names.MoveRefused(errno.EXDEV, "the rename would cross a filesystem", source)
+            return moved(source, target)
+        for patcher in (mock.patch.object(recycle_bin, "MOUNT_TABLE", table),
+                        mock.patch.object(names, "move", across_the_mount)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder(self):
-        found, away = recycle_bin.deleted_folders([self.root])
-        self.assertEqual(([paths.key(self.kept[0])], []), ([paths.key(kept.folder) for kept in found], away))
-        found, _away = recycle_bin.deleted_folders([self.nested])
-        self.assertEqual([paths.key(self.kept[1])], [paths.key(kept.folder) for kept in found])
+        for vl, days in ((self.outer, "7"), (self.inner, "365")):
+            result = library_settings.change(vl.library, {"deleted.keep_days": days})
+            self.assertTrue(result.ok, result.message())
+        self.inner_a_dataset_of_its_own()
+        inners_day = os.path.join(self.kept[1], os.listdir(self.kept[1])[0])
+        # The outer library's delete of its photo under the inner mount: kept at its own top, a rename the mount
+        # refuses, so asked; never kept in the inner library's kept folder, to go by the inner's days.
+        under_the_mount = os.path.join(self.nested, "2026 Harbour", "IMG_0003.jpg")
+        asked = photo_actions.delete(self.outer.library, under_the_mount, field_values.opened())
+        self.assertFalse(asked.ok)
+        self.assertIn(recycle_bin.NOT_MOVED_WHY.split(":")[0], asked.message())
+        self.assertEqual(["IMG_0003.jpg"], asked.details["not_kept"])
+        self.assertTrue(os.path.isfile(under_the_mount), "nothing touched")
+        confirmed = photo_actions.delete(self.outer.library, under_the_mount, field_values.opened(), for_good=True)
+        self.assertTrue(confirmed.ok, confirmed.message())
+        self.assertFalse(os.path.exists(under_the_mount))
+        self.assertEqual(["IMG_0004.jpg"], [name for _folder, _dirs, files in os.walk(self.kept[1]) for name in files],
+                         "the inner library's kept folder holds its own delete alone")
+        # A month on, the outer library's daily run removes its own delete by its 7 days; the inner's stays for 365.
+        month = time.time() + 30 * DAY
+        self.assertEqual(1, recycle_bin.expire(photo_actions.keeping_of(self.outer.library), now=month).files)
+        self.assertEqual([], os.listdir(self.kept[0]))
+        self.assertTrue(os.path.isdir(inners_day), "never expired by the outer library's days")
+        self.assertEqual(0, recycle_bin.expire(photo_actions.keeping_of(self.inner.library), now=month).files)
+        self.assertEqual(1, recycle_bin.expire(photo_actions.keeping_of(self.inner.library), now=month + 365 * DAY).files)
+        # What each library counts against its cap and the storage view: its own top's kept folder alone.
+        for vl, kept in ((self.outer, self.kept[0]), (self.inner, self.kept[1])):
+            keeping = photo_actions.keeping_of(vl.library)
+            found, away = recycle_bin.deleted_folders(keeping.roots, keeping.others)
+            self.assertEqual(([paths.key(kept)], []), ([paths.key(each.folder) for each in found], away))
 
     def test_a_root_at_or_under_a_kept_folder_is_refused(self):
         for root in (self.kept[0], os.path.join(self.kept[0], "2027-01-01")):

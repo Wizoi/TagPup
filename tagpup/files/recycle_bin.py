@@ -753,10 +753,13 @@ KEPT = os.name != "nt"
 
 class Keeping(NamedTuple):
     """What a library's delete is kept by: its root folders (native), and its settings deleted.keep_days and
-    deleted.cap_percent (tagpup.services.settings). None where a delete has no library (a Just-look file): asked."""
+    deleted.cap_percent (tagpup.services.settings); `others`, the root folders of the home's other libraries
+    (tagpup.services.photos.kept_roots), whose nested roots' mounts are never this library's tops (_tops). None where a
+    delete has no library (a Just-look file): asked."""
     roots: tuple
     keep_days: int
     cap_percent: int
+    others: tuple = ()
 
 
 #: A kept folder of the bin that is there and TagPup's own (deleted_folders): its path, the root it is at the top of or
@@ -833,13 +836,25 @@ def _mounts_under(root):
     return sorted(found)
 
 
-def _top_of(folder, root):
-    """The top a photo in `folder` is kept at: the deepest mount point under `root` (_mounts_under) holding `folder`, else
-    the root itself -- the very tops deleted_folders looks at, so what a delete keeps the daily job expires and the
-    storage view counts. A rename that would still cross a filesystem the table names no mount of (a btrfs subvolume)
-    is refused EXDEV by the system, and asked (names.MoveRefused)."""
-    holding = [top for top in _mounts_under(root) if paths.key(top) == paths.key(folder) or paths.is_under(folder, top)]
-    return max(holding, key=len) if holding else paths.stored(root)
+def _tops(root, others=()):
+    """The tops of `root`: the root itself, and each mount point under it (_mounts_under) but one at or under another
+    library's root nested in it (`others`: a child dataset the inner library is rooted at, say), which is that
+    library's top, its kept folder kept by that library's days. The one rule of a root's tops, read by a delete
+    (_top_of) and by the daily job and the storage view (deleted_folders). A delete of this library's photo below such a
+    mount is kept at a top above it, a rename the system refuses across the mount (EXDEV), so it is asked
+    (names.MoveRefused)."""
+    nested = [other for other in others if paths.is_under(other, root)]
+    return [paths.stored(root)] + [point for point in _mounts_under(root) if not any(
+        paths.key(point) == paths.key(other) or paths.is_under(point, other) for other in nested)]
+
+
+def _top_of(folder, root, others=()):
+    """The top a photo in `folder` is kept at: the deepest of `root`'s tops (_tops) holding `folder` -- the very tops
+    deleted_folders looks at, so what a delete keeps the daily job expires and the storage view counts. A rename that
+    would still cross a filesystem the table names no mount of (a btrfs subvolume) is refused EXDEV by the system, and
+    asked (names.MoveRefused)."""
+    return max((top for top in _tops(root, others) if paths.key(top) == paths.key(folder) or paths.is_under(folder, top)),
+               key=len)
 
 
 def _device(top):
@@ -848,12 +863,13 @@ def _device(top):
     return os.stat(top).st_dev
 
 
-def deleted_folders(roots):
-    """([Kept], [the roots that did not answer]): each kept folder of the bin at a top inside `roots` -- the root itself
-    or a mount point under it (_mounts_under) -- that is there and TagPup's own (_ours) on its top's filesystem. A root
-    is looked at once, bounded (shares.bounded); one that does not answer is said, never taken as holding none. A kept
-    folder of another library's root nested inside one of `roots` is at no top of these, so never one of them. A kept
-    folder two of `roots` reach (a root and a mount point under it that is a root too) is given once."""
+def deleted_folders(roots, others=()):
+    """([Kept], [the roots that did not answer]): each kept folder of the bin at a top of `roots` (_tops: the root itself
+    or a mount point under it but one at or under a root of `others`, the home's other libraries) that is there and
+    TagPup's own (_ours) on its top's filesystem. A root is looked at once, bounded (shares.bounded); one that does not
+    answer is said, never taken as holding none. A kept folder of another library's root nested inside one of `roots`
+    is at no top of these, a mount or not, so never one of them. A kept folder two of `roots` reach (a root and a mount
+    point under it that is a root too) is given once."""
     found, away, seen = [], [], set()
     for root in roots:
         root = paths.stored(root)
@@ -864,7 +880,7 @@ def deleted_folders(roots):
         if state != "ok":
             away.append(root)
             continue
-        for top in [root] + _mounts_under(root):
+        for top in _tops(root, others):
             folder = os.path.join(top, paths.DELETED_FOLDER)
             if paths.key(folder) in seen:
                 continue
@@ -990,7 +1006,7 @@ def expire(keeping, now=None):
     and each delete's. A root that does not answer, or a kept folder that cannot be listed, is skipped and counted in
     `away`, never taken as empty. The caller holds the lock of changes of photo files (file_changes.exclusively). Expired."""
     now = time.time() if now is None else now
-    found, away = deleted_folders(keeping.roots)
+    found, away = deleted_folders(keeping.roots, keeping.others)
     days = files = size = left = 0
     missed = len(away)
     for kept in found:
@@ -1028,7 +1044,7 @@ def _delete_kept(source, size, for_good, keeping):
     if not rooted:
         return for_good_or_asked(UNDER_NO_ROOT_WHY)
     root = max(rooted, key=len)
-    top = _top_of(os.path.dirname(source), root)
+    top = _top_of(os.path.dirname(source), root, keeping.others)
     device = _device(top)
     kept = Kept(os.path.join(top, paths.DELETED_FOLDER), root, device)
     now = time.time()

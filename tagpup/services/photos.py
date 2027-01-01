@@ -11,6 +11,7 @@ import zipfile
 import re
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
+from tagpup.core import library as core_library
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, thumbs, video_frames
 from tagpup.services import batches, clip_makings, file_changes, file_only, libraries, rotation, thumbnails
@@ -1490,12 +1491,39 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
 
 def keeping_of(library):
     """What a delete of `library`'s photo is kept by off Windows (recycle_bin.Keeping): its root folders and its settings
-    deleted.keep_days and deleted.cap_percent, read once a Delete, a bulk Delete or a settle; None on Windows, whose
-    deletes go to the Recycle Bin (recycle_bin.KEPT)."""
+    deleted.keep_days and deleted.cap_percent, and the root folders of the home's other libraries (kept_roots), read
+    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted); None on Windows, whose deletes go to the
+    Recycle Bin (recycle_bin.KEPT). A library beside it that cannot be read fails the delete, never taken as rooted
+    nowhere: its nested root's kept folder would be kept in and expired by this library's days."""
     if not recycle_bin.KEPT:
         return None
     held = library_settings.read(library)
-    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent)
+    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent,
+                               kept_roots(_beside(library)))
+
+
+def kept_roots(libraries):
+    """The root folders of `libraries`, each library's read from its settings (settings.read, which writes nothing): the
+    one reader of the roots the TagPup bin keeps deletes at, a delete's other libraries (keeping_of) and the storage
+    view's (tagpup.services.storage). A library whose roots this machine does not place (paths.UnmappedRoot: brought
+    here before the Roots dialog placed them) has no folder here to keep a delete in, so none."""
+    roots = []
+    for library in libraries:
+        try:
+            roots += library_settings.read(library).roots
+        except paths.UnmappedRoot:
+            continue
+    return tuple(roots)
+
+
+def _beside(library):
+    """The home's other libraries: each library file of `library`'s data folder in its mode (test libraries beside a test
+    library), as the picker offers them (core.library.picker_names)."""
+    test_mode = core_library.is_test_library(library.path)
+    files = os.listdir(library.folder)   # unbounded: the home's data folder, not a photo's
+    found = (core_library.Library(os.path.join(library.folder, core_library.for_mode(name + ".db", test_mode)))
+             for name in core_library.picker_names(files, test_mode))
+    return [other for other in found if other != library]
 
 
 def expire_deleted(library):
