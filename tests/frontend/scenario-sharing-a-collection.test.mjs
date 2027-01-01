@@ -3,7 +3,7 @@
  * web/workbench/sharing.js). A collection's Share opens Share with family (scenario-sharing-a-collection-with-family), whose
  * Public link... opens the sheet: its options, Make link (rapid clicks make one link), the
  * address the server gave with Copy and its QR code (none for a path with no public name), and again when the sheet
- * is opened later; Never asks once more; a collection deleted meanwhile is said in the
+ * is opened later; the lifetimes offered, and the one chosen, are the collection's reply's (I133); Never asks once more; a collection deleted meanwhile is said in the
  * server's sentence. A collection with a live link shows it, Update link and Revoke; one opened that holds photos its link
  * does not says how many, with Update link (rapid clicks one update). A viewer is told to ask the admin and nothing is
  * sent. Admin's Sharing lists what everyone shares, by kind and maker: a link revoked and a guest's drop link closed, each
@@ -21,7 +21,10 @@ afterEach(() => closeAllApps());
 const KEPT = [{ id: 1, name: "Harbour summer", count: 2, cover: null, holding: 0 }];
 const LINK = { id: 9, made_at: "2026-12-12T09:00:00+00:00", expires_at: "2027-01-11T09:00:00+00:00", title: "Harbour",
                passcode: true, show_name: false, updated_at: null, count: 2, new: 3 };
-const opened = (link) => ({ id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7, 8], removable: [7, 8], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [], link });
+/** The lifetimes a link may be given and its default, as share_links.lifetimes gives the admin them. */
+const LIFETIMES = { days: [1, 7, 30, null], default: 30 };
+const opened = (link, lifetimes = LIFETIMES) => ({ id: 1, name: "Harbour summer", ids: [7, 8], total: 2, held: [7, 8], removable: [7, 8], role: "owner", owner: "Ada Warden", members: 0, favorites: false, added_by: {}, folders: [], link,
+  link_limits: null, link_lifetimes: lifetimes });
 const MADE = { id: 9, token: "t", path: "/s/t", address: "https://photos.example.org/s/t", note: null, count: 2,
                expires_at: "2027-01-11T09:00:00+00:00", passcode: false };
 
@@ -136,6 +139,27 @@ describe("Share publicly, a collection's sheet", () => {
     answers.answer = true;
     await ctx.press(ctx.inSheet("Make link"));
     assert.equal(ctx.server.lastBody("/api/shares/make").days, null);
+  });
+
+  test("the sheet offers the lifetimes the server takes, its default chosen; a changed default is chosen at the next read", async (t) => {
+    const ctx = await collectionsPage(t);
+    await ctx.sharePublicly();
+    const choices = () => [...ctx.sheet().querySelectorAll("select option")].map((o) => [o.value, o.textContent, o.selected]);
+    assert.deepEqual(choices(), [["1", "1 day", false], ["7", "7 days", false], ["30", "30 days", true], ["never", "Never", false]]);
+    await ctx.press(ctx.inSheet("Close"));
+    ctx.server.first("/api/collections/photos", () => opened(null, { days: [1, 7, 30, null], default: 7 }));
+    await ctx.sharePublicly();
+    assert.deepEqual(choices().filter(([, , chosen]) => chosen), [["7", "7 days", true]], "the server's default now");
+    await ctx.press(ctx.inSheet("Make link"));
+    assert.equal(ctx.server.lastBody("/api/shares/make").days, 7);
+  });
+
+  test("a reply that offers no lifetimes (sharing turned off since the page opened) says whom to ask and offers no Make link", async (t) => {
+    const ctx = await collectionsPage(t);
+    ctx.server.first("/api/collections/photos", () => opened(null, null));
+    await ctx.sharePublicly();
+    assert.match(ctx.sheet().textContent, /Ask the admin to share this/);
+    assert.equal(ctx.inSheet("Make link"), undefined);
   });
 
   test("a collection deleted while its sheet is open: Make link says the server's sentence", async (t) => {

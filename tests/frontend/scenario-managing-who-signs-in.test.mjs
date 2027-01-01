@@ -57,7 +57,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, m
                                                            { at: "2026-12-09T08:00:00Z", person_id: 2, kind: "invited", address: null,
                                                             detail: "by person 1, 0 sessions ended" }] })
     .on("/api/accounts/add", added || { success: true, changed: 1, person_id: 3,
-                                        link: "https://photos.example.org/welcome#tok", expires_at: "x", note: null })
+                                        link: "https://photos.example.org/welcome#tok", expires_at: "2026-12-19T08:00:00Z", note: null })
     .on("/api/accounts/sessions", { success: true, sessions: SESSIONS, passkeys: PASSKEYS })
     .on("/api/shares", { success: true, shares: [
       { id: 1, collection: "Harvest", title: null, count: 12, made_by: "wren", expires_at: null, live: true },
@@ -69,7 +69,7 @@ async function usersPage(t, { people = [ADA, WREN], firstAdmin = false, added, m
     .on("/api/accounts/grant", about({}, { grants: [{ library: "cedar-yard.db", role: "contributor", name: "cedar-yard" }] }))
     .on("/api/accounts/may-share", mayShare || about())
     .on("/api/accounts/admin", admin || about({}, { admin: true }))
-    .on("/api/accounts/invite", about({ link: "https://photos.example.org/welcome#again", note: null }))
+    .on("/api/accounts/invite", about({ link: "https://photos.example.org/welcome#again", expires_at: "2026-12-20T09:30:00Z", note: null }))
     .on("/api/accounts/sign-in-providers", PROVIDERS)
     .on("/api/accounts/first-admin", { success: true, changed: 1, person_id: 1 })
     .on("/api/accounts", () => ({ success: true, people: firstAdmin ? [] : people, libraries, you: null,
@@ -262,7 +262,8 @@ describe("People: people", () => {
     click(ctx.window, ctx.button("New invite link"));
     await flush(ctx.window, 8);
     assert.equal(details.querySelector(".users-link input").value, "https://photos.example.org/welcome#again");
-    assert.match(details.querySelector(".users-link").textContent, /valid 7 days/);
+    assert.match(details.querySelector(".users-link").textContent, /It works once, until 2026-12-20 09:30 UTC, and is shown only now/,
+                 "its end, as the reply says it (I133)");
     const dialogs = answerDialogs(ctx, true);
     click(ctx.window, ctx.button("Clear email"));
     await flush(ctx.window, 8);
@@ -515,6 +516,7 @@ describe("New person", () => {
     assert.deepEqual(body.grants, {});
     const link = ctx.flow().querySelector(".users-link");
     assert.equal(link.querySelector("input").value, "https://photos.example.org/welcome#tok");
+    assert.match(link.textContent, /until 2026-12-19 08:00 UTC/, "the new person's link ends when its reply says");
     click(ctx.window, ctx.button("Copy link", ".users-flow"));
     await flush(ctx.window, 4);
     assert.deepEqual(copied, ["https://photos.example.org/welcome#tok"]);

@@ -10,7 +10,8 @@
  * away (Disable, asked first) or Remove (POST /api/accounts/remove-request, asked first); with two or more waiting,
  * Turn away all waiting (POST /api/accounts/turn-away-waiting, asked first), which sends the newest `asked` listed so a
  * request that came after the list was read stays. Those turned away are listed next, with Let in (it undoes the turn
- * away) and Remove. A request unanswered for a week, or turned away a week ago, is no longer listed (the server's).
+ * away) and Remove. A request unanswered, or turned away, longer than the server keeps one (accounts.ASKING_KEPT) is
+ * no longer listed (the server's). An invite's link says when it ends, the `expires_at` of the reply that made it.
  *
  * People: a row each -- what they may see, how they sign in, last seen, their state -- narrowed by the filters above it;
  * a row opens the person's own page (person.js), where everything about them is changed; Turn on is on the row of one
@@ -31,6 +32,7 @@ import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { utc } from './common/devices.js';
 import { doorName, inTodaysWords } from './common/doors.js';
+import { until } from './common/durations.js';
 import { askAgainIfAsked } from './common/poll.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
@@ -130,7 +132,7 @@ export function linkBox(answer, who, tell = say) {
         }, () => tell('Press Ctrl+C to copy the selected link.'));
     }, 'btn-primary');
     return buildElement('div', { className: 'users-link' }, [
-        buildElement('p', { text: `The invite link for ${who}: send it to them. It works once, is valid 7 days, and is shown only now.` }),
+        buildElement('p', { text: `The invite link for ${who}: send it to them. It works once, ${until(answer.expires_at)}, and is shown only now.` }),
         buildElement('div', { className: 'users-link-row' }, [input, copy]),
         answer.note ? buildElement('p', { className: 'users-note', text: answer.note }) : null]);
 }

@@ -4,7 +4,7 @@
  *
  * Ways to sign in: passwords, passkeys (how many people hold one), and Continue with Google, its client's id and secret
  * set here (the secret write-only: the server says only whether one is set), with the redirect addresses. Saved or
- * removed at the remote door more than 10 minutes after the admin signed in, it asks them to confirm it's them first
+ * removed at the remote door longer after the admin signed in than accounts.RECENT_SIGN_IN, it asks them to confirm it's them first
  * (web/common/confirm.js). Then the apps photos are gathered from (connected.js), the
  * doors as the installer set them, read only, and the sign-in events: narrowed by person, kind, door and time, the older
  * ones asked for a page at a time. A door chosen lists only the events that hold it, and says since when they do.
@@ -171,7 +171,7 @@ function showSignin(main) {
         section('Ways to sign in', 'ways', parts.ways),
         connectedSection(),
         section('Addresses', 'doors', parts.doors),
-        section('Sign-in events', 'events', muted('Sign-ins, invites, roles and passkeys, kept a year. Changes to a library are in ',
+        section('Sign-in events', 'events', muted('Sign-ins, invites, roles and passkeys, kept as long as Security says. Changes to a library are in ',
             buildElement('a', { text: 'Activity', attrs: { href: adminAddress('activity', 'changes') } }), '.'), parts.events),
         parts.status]));
     readWays(at);
