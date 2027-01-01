@@ -645,9 +645,10 @@ def _hash(path):
 
 
 def _free_name(target):
-    """`target`, or `name (2).jpg` and so on when a copy of that name is in the mirror already (an earlier one, restored)."""
+    """`target`, or `name (2).jpg` and so on when a copy of that name is in the mirror already (an earlier one, restored),
+    or in the TagPup bin's day folder. A link there is a name taken, whether or not what it points at is."""
     first, n = target, 1
-    while os.path.exists(target):
+    while os.path.lexists(target):
         n += 1
         target = names.numbered(first, n)
     return target
@@ -785,6 +786,11 @@ def _plain_folder(st):
             and not getattr(st, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def _lstat(entry):
+    """The lstat of a listing's entry, its filesystem (st_dev) with it: a DirEntry's own stat gives st_dev 0 on Windows."""
+    return os.lstat(entry.path)
+
+
 def _ours(st):
     """Is the lstat `st` a folder of the bin as TagPup makes them: a plain folder and, off Windows, owned by TagPup's user
     with no right for its group or others (0700). On Windows it inherits its root's rights."""
@@ -870,7 +876,7 @@ def _summed(folder, device):
         if listed is shares.UNANSWERED:
             raise OSError("its disk did not answer")
         for entry in listed:
-            st = entry.stat(follow_symlinks=False)
+            st = _lstat(entry)
             if _plain_folder(st):
                 if st.st_dev == device:
                     pending.append(entry.path)
@@ -927,7 +933,7 @@ def _remove_tree(folder, device):
     if listed is shares.UNANSWERED:
         raise OSError("its disk did not answer")
     for entry in listed:
-        st = entry.stat(follow_symlinks=False)
+        st = _lstat(entry)
         if _plain_folder(st):
             if st.st_dev != device:
                 left += 1
@@ -958,7 +964,7 @@ def _expire_kept(kept, keep_days, now):
         day = _day_of(entry.name)
         if day is None or day + _DAY_SECONDS > cutoff:
             continue
-        st = entry.stat(follow_symlinks=False)
+        st = _lstat(entry)
         if not _ours(st) or st.st_dev != kept.device or st.st_mtime > cutoff:
             continue
         removed = _remove_tree(entry.path, kept.device)
@@ -1025,10 +1031,16 @@ def _delete_kept(source, size, for_good, keeping):
     _own_folder(kept.folder, device)
     day = os.path.join(kept.folder, time.strftime(DAY_FORMAT, time.gmtime(now)))
     _own_folder(day, device)
-    target = os.path.join(day, os.path.relpath(source, top))
-    os.makedirs(os.path.dirname(target), 0o700, exist_ok=True)
+    wanted = os.path.join(day, os.path.relpath(source, top))
+    os.makedirs(os.path.dirname(wanted), 0o700, exist_ok=True)
+    part = os.path.dirname(wanted)
+    while paths.key(part) != paths.key(day):    # a link planted in the day folder is never moved through
+        st = os.lstat(part)
+        if not _plain_folder(st) or st.st_dev != device:
+            raise OSError(NOT_OURS % part)
+        part = os.path.dirname(part)
     while True:
-        target = _free_name(target)
+        target = _free_name(wanted)
         try:
             names.move(source, target)
             break
