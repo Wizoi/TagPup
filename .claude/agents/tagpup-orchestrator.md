@@ -79,7 +79,9 @@ runs as the saved workflow `.claude/workflows/tagpup-stage.js`, which the main s
    planning run that launches no sweep (a later stage of a swept plan, a findings batch) asks each touched domain's
    owner for its pick in a foreground call; the stage end adds the test files the stage's merges added or changed. `featureEnd` is true when
    the stage merges the last unit of its plan, or when the main session says the feature ends there: only that stage
-   end runs the whole suite and starts the release. Then tell the main session "stage planned: <args file>" and end.
+   end runs the whole suite and starts the release. `linuxRun` is true when the stage merges Linux-only code
+   (`test_on_linux_*`): its end then starts GitHub's `linux` tier and waits on it, and a release waits on it too
+   (DECISIONS 2027-01-01). Then tell the main session "stage planned: <args file>" and end.
 2. **The workflow** (run by the main session) takes each unit through build, reviews, fix, quick review and merge on
    its own, with no barrier between units; a unit starts only when the units it depends on have merged; merges go one
    at a time, each as its unit passes; when the last has merged it runs the stage's one test run. It returns a table.

@@ -18,7 +18,9 @@ export const meta = {
 //         agent types beside tagpup-reviewer (the owners of the domains the unit touches); `dependsOn` lists unit ids,
 //         overlapping files included; `endTests` the test files (tests/*.py, tests/frontend/*.test.mjs) the owners named
 //         at planning as the ones the stage's units can affect; `featureEnd` true when the stage merges its feature's last
-//         unit: only then does its end run the whole suite and start the release (owner, 2026-12-31).
+//         unit: only then does its end run the whole suite and start the release (owner, 2026-12-31); `linuxRun`
+//         true when the stage merges Linux-only code: its end starts GitHub's `linux` tier on the merged trunk and
+//         waits on it, and a release starts only once that run is green too (DECISIONS 2027-01-01).
 
 // A path given as args failed at `A.units.map` with nothing said (2026-12-29): the script cannot read a file.
 if (typeof args === 'string') throw new Error('tagpup-stage: args must be the JSON object in the args file, not its path: ' + args)
@@ -30,6 +32,9 @@ if (!Array.isArray(PICKED) || PICKED.some(f => typeof f !== 'string' || !(f.ends
 }
 if (!A.featureEnd && !PICKED.length) {
   throw new Error('tagpup-stage: a stage that does not end its feature needs endTests, the test files its owners named at planning (owner, 2026-12-31)')
+}
+if (A.linuxRun !== undefined && typeof A.linuxRun !== 'boolean') {
+  throw new Error('tagpup-stage: linuxRun is true or false: ' + JSON.stringify(A.linuxRun))
 }
 const REPO = A.repo
 const TIMES = 'Run `date +%T` when you start and when you finish; give them as started and ended.'
@@ -273,11 +278,21 @@ the stage's merges added or changed (\`git diff --name-only --diff-filter=AMR <t
 and drop each named file that no longer exists. Then, as one line:
 \`${PY} tools/run_tests.py --with-guards <the pick>\` (the runner takes the page tests' names too). Give its summary line
 and its time. After a fix, this command again, not only the file that failed.`
+// The Linux-only tests run on GitHub alone (no session runs Linux): a stage that merged Linux code waits on that one
+// short run, after its local run is green (owner, 2027-01-01, DECISIONS "THE LINUX-ONLY TESTS GATE A FEATURE'S RELEASE").
+const LINUX = A.linuxRun
+  ? `Once that local run is green on main's tip, start GitHub's Linux-only tests on the same sha: \`gh workflow run
+tests.yml --ref main -f tier=linux\`, find its run id (\`gh run list --workflow tests.yml --limit 5 --json
+databaseId,headSha,event,status\`, the workflow_dispatch run on that sha), and wait for it to finish (\`gh run watch <id>
+--exit-status\` in the background, or a loop with a deadline, each call under 10 minutes). Give its run id and conclusion.
+A red Linux run is fixed like a red local file: name the merge, fix it as a commit with its test, push, then the local
+run again and this Linux run again, both on the new sha. `
+  : ''
 const RELEASE = A.featureEnd
-  ? `Last, once a whole run is green on main's tip (a fix commit means a new whole run first: the release is of the sha a
+  ? `Last, once a whole run is green on main's tip${A.linuxRun ? ' AND the Linux run above is green on that same sha' : ''}
+(a fix commit means a new whole run first: the release is of the sha a
 whole run passed on, never of a fix it did not run on): \`gh workflow run release.yml --ref main -f commit=<that full
-sha>\` (a green whole run here is what lets a release be made; no GitHub run of the suite gates it; the workflow refuses
-a main whose tip has moved past that sha). Give its run id; do not wait for it: the closing run reads its conclusion.`
+sha>\` (a green whole run here is what lets a release be made; ${A.linuxRun ? 'the Linux-only run is the one GitHub run that gates it' : 'no GitHub run of the suite gates it'}; the workflow refuses a main whose tip has moved past that sha). Give its run id; do not wait for it: the closing run reads its conclusion.`
   : `Start no release: one is made only after the whole run at a feature's end.`
 let end = null
 if (mergedShas.length) {
@@ -291,7 +306,7 @@ call under 10 minutes; a wait that runs out is followed by another wait, never b
 fails is run again alone by the runner; if it still fails, \`git bisect\` it over the stage's merge commits above to name the
 merge that broke it, fix it as a commit of its own (a test with it), push, and run again what failed (a picked stage end: its whole command). A file that fails
 only for a count it remembers (tests removed on purpose by a merged unit) is re-run once with --accept-fewer, saying so.
-${RELEASE}
+${LINUX}${RELEASE}
 Quote \`tools/add_findings.py --open\`. ${TIMES}`,
     { label: 'stage-end tests', phase: 'Stage end', schema: END, agentType: 'tagpup-worker' })
 }
