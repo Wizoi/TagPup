@@ -1235,7 +1235,7 @@ _SCENARIO_FILES = {
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "F20": "test_a_folder_made_for_the_library",
     "F21": "test_the_folders_to_review_have_one_source",
-    "F27": "test_on_linux_every_module_imports",
+    "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
         "test_a_clip_patched_in_place test_an_adobe_clip_packet_edited_and_read_back "
@@ -1682,7 +1682,7 @@ _SIZES = {
         "test_iptc_block_edits_what_it_owns test_keyword_fields test_layers test_library_registry_race "
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
-        "test_on_linux_every_module_imports "
+        "test_on_linux_a_photo_rewritten_keeps_its_mode test_on_linux_every_module_imports "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "

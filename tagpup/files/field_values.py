@@ -76,6 +76,7 @@ DocumentID) is written by one write alone, the index's bake's (Fields.write's `m
 import contextlib
 import logging
 import os
+import stat
 import zlib
 
 from tagpup.core import dates, fields, paths
@@ -829,6 +830,20 @@ def _bytes_at(handle, spans):
     return b"".join(found)
 
 
+def _given_the_photos_mode(photo_path, scratch):
+    """Off Windows: the new file at `scratch` takes the photo's group and mode, its setuid and setgid left out, before it
+    is moved over the photo, so the owner's file-share user, of the photo's group, reads and writes it as before. Its
+    owner is TagPup's user, which only root could change (no CAP_CHOWN). Raises the OSError of the photo's look or of
+    the change (a group TagPup's user is not in), which refuses the write."""
+    was = os.stat(photo_path)  # unbounded: its picture check read it just now, bounded; the move that follows is one rename
+    handle = os.open(scratch, os.O_RDONLY)
+    try:
+        os.fchown(handle, -1, was.st_gid)
+        os.fchmod(handle, stat.S_IMODE(was.st_mode) & ~(stat.S_ISUID | stat.S_ISGID))
+    finally:
+        os.close(handle)
+
+
 def _landed(photo_path, scratch, seen=None, held=None):
     """Move the new file the library's rewrite wrote at `scratch` over the photo, once its picture is
     the photo's (_same_picture),
@@ -838,8 +853,9 @@ def _landed(photo_path, scratch, seen=None, held=None):
     `seen`, a Seen, is given what the check read once the photo is the new file (_same_picture). `held`, the library's
     rewrite's: the photo's bytes before its picture as it read them; a photo another process wrote since is not written
     over (CHANGED_MEANWHILE), the new file removed.
-    A move that fails (a photo marked read-only, one open in another program) leaves the photo untouched -- os.replace is
-    one rename -- so the write removes its own new file, which would otherwise make the next write of the photo wait out
+    Off Windows the new file first takes the photo's group and mode (_given_the_photos_mode).
+    A move that fails (a photo marked read-only, one open in another program; off Windows, a photo whose look or mode
+    fails) leaves the photo untouched -- os.replace is one rename -- so the write removes its own new file, which would otherwise make the next write of the photo wait out
     the scratch rules and fail the same way, and raises an OSError of the same winerror (lock_owners.explain still names
     a holder) saying NOT_MOVED, no path in it. A kill between the new file and the move still leaves it to the rules."""
     # The check's own Seen: one a check that did not answer in time fills later is no write's.
@@ -859,6 +875,8 @@ def _landed(photo_path, scratch, seen=None, held=None):
             logger.warning("The new file of a write whose picture changed could not be removed; it is left: %s", e)
         raise PictureChanged("its write changed the picture's bytes; the new file was discarded and the photo is as it was")
     try:
+        if os.name != "nt":
+            _given_the_photos_mode(photo_path, scratch)
         os.replace(scratch, photo_path)
     except OSError as e:
         try:
