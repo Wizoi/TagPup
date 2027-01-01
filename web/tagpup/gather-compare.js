@@ -22,7 +22,8 @@ import { state } from './state.js';
 import { BATCH, idsRequest } from './library-source.js';
 import { cardsWhose, isCandidate } from './gathering-view.js';
 import { DECISION_SAID, glyphOf, sentSaid } from './decision-mark.js';
-import { clockSaid, fileSizeSaid } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { clockSaid } from './format.js';
 
 const NO_ANSWER = 'The server did not answer.';
 
@@ -58,7 +59,7 @@ function secondsOf(card) {
 function fieldsOf(card) {
     const m = TAKEN_DIGITS.exec(String(card.taken || ''));
     return [['Taken', m ? clockSaid(m[4], m[5], m[6]) : 'No date taken'],
-        ['Size', [fileSizeSaid(card.size), card.width && card.height ? `${card.width} x ${card.height}` : ''].filter(Boolean).join(', ')],
+        ['Size', [sizeSaid(card.size), card.width && card.height ? `${card.width} x ${card.height}` : ''].filter(Boolean).join(', ')],
         ['From', card.added_by ? sentSaid(card) : `${SOURCE_SAID[card.source].name}${card.contributor ? ` (${card.contributor})` : ''}`],
         ['Kind', card.media === 'video' ? 'Video' : 'Photo']];
 }

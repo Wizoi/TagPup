@@ -1,7 +1,8 @@
 // A library's snapshots, in its row opened (libraries.js): each by kind, with when it was taken, its age and size, of
 // /api/activity/snapshots. Read-only: restoring one is the CLI's.
 import { buildElement } from './common/dom.js';
-import { bytes, duration } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { duration } from './format.js';
 import { none } from './view.js';
 
 function age(seconds) {
@@ -18,7 +19,7 @@ export function snapshotsOf(library) {
             buildElement('td', { text: snapshot.kind }),
             buildElement('td', { text: snapshot.taken }),
             buildElement('td', { text: age(snapshot.age_seconds) }),
-            buildElement('td', { text: bytes(snapshot.bytes) }),
+            buildElement('td', { text: sizeSaid(snapshot.bytes) }),
         ]))),
     ])];
 }

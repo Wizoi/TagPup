@@ -26,6 +26,7 @@
  * under the public door's Content-Security-Policy (auth.HARDENING). Text goes in as text, never as markup.
  */
 import { buildElement } from '../common/dom.js';
+import { sizeSaid } from '../common/sizes.js';
 
 /** The first wait before a request that was not answered (or answered 503) is made again, and the longest. */
 export const AGAIN_MS = 2000;
@@ -57,15 +58,6 @@ export function addressesOf(pathname) {
         chunk: (upload, offset) => `${base}/chunk?upload=${encodeURIComponent(upload)}`
             + (offset === undefined ? '' : `&offset=${offset}`),
     };
-}
-
-/** "820 KB", "3.4 MB", "1.2 GB": a file's size as a guest reads it. */
-export function sizeSaid(bytes) {
-    const units = [['GB', 1e9], ['MB', 1e6], ['KB', 1e3]];
-    for (const [unit, size] of units) {
-        if (bytes >= size) return `${(bytes / size).toFixed(bytes >= 10 * size ? 0 : 1)} ${unit}`;
-    }
-    return `${bytes} bytes`;
 }
 
 /** What the page says once nothing is under way: the names sent, and those not, by name. */

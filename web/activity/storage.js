@@ -13,7 +13,8 @@ import { buildElement } from './common/dom.js';
 import { viewAddress } from './common/library.js';
 import { pageAddress } from './common/rail.js';
 import { state } from './state.js';
-import { bytes, count } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { count } from './format.js';
 import { badge, cell, fill, none, rowsTable } from './view.js';
 
 const STORAGE = '/api/activity/storage';
@@ -77,7 +78,7 @@ function amount(folder, text) {
 
 function disk(folder) {
     if (folder.free === null || folder.total === null) return 'not read';
-    return `${bytes(folder.free)} free of ${bytes(folder.total)}`;
+    return `${sizeSaid(folder.free)} free of ${sizeSaid(folder.total)}`;
 }
 
 /** Why a row's numbers are "at least", and what was not counted. */
@@ -93,13 +94,13 @@ function lines(folder) {
     if (!folder.lines || !folder.lines.length) return null;
     return buildElement('ul', { className: 'storage-lines' }, folder.lines.map((line) => buildElement('li', {}, [
         buildElement('span', { className: 'path', text: line.name }),
-        ` ${bytes(line.bytes)}, ${count(line.files, 'file')}`])));
+        ` ${sizeSaid(line.bytes)}, ${count(line.files, 'file')}`])));
 }
 
 /** One gathering a held file waits for: a link to it in its library, or its library gone, and its files. */
 function gathering(line) {
     const name = `Gathering ${line.gathering}`;
-    const facts = `${count(line.files, 'file')}, ${bytes(line.bytes)}` + (line.shared ? `, ${line.shared.toLocaleString('en-US')} also in another gathering` : '');
+    const facts = `${count(line.files, 'file')}, ${sizeSaid(line.bytes)}` + (line.shared ? `, ${line.shared.toLocaleString('en-US')} also in another gathering` : '');
     if (!line.library) {
         return buildElement('li', {}, [name, ' ', badge('library gone', 'bad'), ` ${facts}. ${line.said || ''}`]);
     }
@@ -113,7 +114,7 @@ function held(folder) {
     const gatherings = folder.gatherings || [];
     const unwanted = folder.unwanted && folder.unwanted.files ? folder.unwanted : null;
     const parts = [];
-    if (folder.arriving) parts.push(buildElement('p', { className: 'about', text: `${bytes(folder.arriving)} arriving now.` }));
+    if (folder.arriving) parts.push(buildElement('p', { className: 'about', text: `${sizeSaid(folder.arriving)} arriving now.` }));
     if (!gatherings.length && !unwanted) return parts;
     const open = state.storageOpen;
     const button = buildElement('button', {
@@ -128,7 +129,7 @@ function held(folder) {
     parts.push(button);
     if (open) {
         const items = gatherings.map(gathering);
-        if (unwanted) items.push(buildElement('li', { text: `${count(unwanted.files, 'file')}, ${bytes(unwanted.bytes)}: ${unwanted.said}` }));
+        if (unwanted) items.push(buildElement('li', { text: `${count(unwanted.files, 'file')}, ${sizeSaid(unwanted.bytes)}: ${unwanted.said}` }));
         parts.push(buildElement('ul', { className: 'storage-lines storage-gatherings' }, items));
     }
     return parts;
@@ -146,7 +147,7 @@ function row(folder) {
     ];
     return buildElement('tr', { data: { folder: folder.key } }, [
         cell('Folder', ...about),
-        cell('Size', unsaid(folder) || amount(folder, bytes(folder.bytes))),
+        cell('Size', unsaid(folder) || amount(folder, sizeSaid(folder.bytes))),
         cell('Files', unsaid(folder) ? '' : amount(folder, Number(folder.files).toLocaleString('en-US'))),
         cell('Oldest', folder.oldest && !unsaid(folder) ? folder.oldest.slice(0, 16) : ''),
         cell('Its disk', disk(folder)),

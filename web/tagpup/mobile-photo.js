@@ -31,7 +31,8 @@ import { closeImageZoom, openImageZoom } from './common/image-zoom.js';
 import { folderOf } from './common/paths.js';
 import { SWIPE_MIN_PX, enableSwipeNavigation } from './common/swipe.js';
 import { PeopleDirectory, leafOf, rootOf, sortedTags } from './common/vocabulary.js';
-import { fileSizeSaid, whenSaid } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { whenSaid } from './format.js';
 import { locationOf, locationSaid, mapLink } from './common/photo-location.js';
 import { keepCards } from './library-source.js';
 import { state } from './mobile-state.js';
@@ -250,7 +251,7 @@ function drawFacts() {
     const path = (record && record.path) || (card && card.path) || '';
     const media = (record && record.media) || (card && card.media);
     const more = [['photo-name', card ? card.name : ''], ['photo-folder', folderOf(path)],
-        ['photo-kind', media === 'video' ? 'Clip' : ''], ['photo-size', record ? fileSizeSaid(record.size) : ''],
+        ['photo-kind', media === 'video' ? 'Clip' : ''], ['photo-size', record ? sizeSaid(record.size) : ''],
         ['photo-camera', record && record.camera], ['photo-lens', record && record.lens]];
     for (const [each, text] of more) {
         byId(each).textContent = text || '';

@@ -1,6 +1,6 @@
 """The admin opens Status > Libraries in a real browser, in a home of two libraries while an index writes one of them
 (I107; docs/plans/storage-view.md, SV1): each row's Database says what its file takes with its `-wal`, its Photos the
-count and their size as indexed, and below the rows what the libraries, their photos and the snapshots take together;
+count and their size as indexed (in units of 1,024, as every page says a size: #6562), and below the rows what the libraries, their photos and the snapshots take together;
 the row written, opened, says how much of it is its write-ahead log, every page of which a checkpoint has
 written into the file without shrinking it. At 1440x900 and at 390x844, within the
 window, with no error on the page. What jsdom cannot see: the column's width beside the others, the phone's blocks.
@@ -57,7 +57,7 @@ class TheLibrariesSizes(StatusInABrowser):
     def assertBytes(self, said, count):
         """`said` ("1.2 MB", "350 KB") is `count` bytes, as near as its digits go."""
         value, unit = said.split()
-        self.assertAlmostEqual(float(value), count / {"KB": 1e3, "MB": 1e6}[unit], delta=0.051 if "." in value else 0.51)
+        self.assertAlmostEqual(float(value), count / {"KB": 1024, "MB": 1024 ** 2}[unit], delta=0.051 if "." in value else 0.51)
 
     def test_each_row_says_its_file_and_its_photos_and_the_line_below_the_rows_all_of_them(self):
         database = {name: db.on_disk(self.home.library(name + ".db")) for name in PHOTOS}
@@ -69,12 +69,12 @@ class TheLibrariesSizes(StatusInABrowser):
                 # The snapshots are asked beside the libraries: the line settled once they have answered.
                 page.locator("#libraries-body p.total").get_by_text(re.compile(r"snapshots \d")).wait_for(timeout=SETTLED_MS)
                 library, meadow = self.cells(page, "library"), self.cells(page, "meadow")
-                self.assertIn("2 \u00b7 4.0 MB as indexed", library[1])
-                self.assertIn("1 \u00b7 7.0 MB as indexed", meadow[1])
+                self.assertIn("2 \u00b7 3.8 MB as indexed", library[1])
+                self.assertIn("1 \u00b7 6.7 MB as indexed", meadow[1])
                 for cells, (size, wal) in ((library, database["library"]), (meadow, database["meadow"])):
                     self.assertBytes(cells[2], size + wal)
                 total = page.locator("#libraries-body p.total").inner_text()
-                self.assertRegex(total, r"^Libraries \d+(\.\d)? [KM]B, their photos 11 MB as indexed, snapshots 0 bytes$")
+                self.assertRegex(total, r"^Libraries \d+(\.\d)? [KM]B, their photos 10\.5 MB as indexed, snapshots 0 bytes$")
                 self.assertBytes(total.split(",")[0][len("Libraries "):], sum(map(sum, database.values())))
                 for each in PHOTOS:
                     page.locator('tr.library-row[data-library="%s"] button.open-library' % each).click()

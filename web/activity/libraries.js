@@ -9,7 +9,8 @@
 import { api } from './common/api.js';
 import { buildElement } from './common/dom.js';
 import { answerOf, askAgain, askAgainIfAsked } from './common/poll.js';
-import { ago, bytes, count } from './format.js';
+import { sizeSaid } from './common/sizes.js';
+import { ago, count } from './format.js';
 import { snapshotsOf } from './snapshots.js';
 import { state } from './state.js';
 import { notAnswering, syncOf } from './sync.js';
@@ -75,7 +76,7 @@ const onDisk = row => (!row.database.error ? row.database.bytes + row.database.w
 function summed(values) {
     const read = values.filter(value => typeof value === 'number');
     if (!read.length) return 'not read';
-    const said = bytes(read.reduce((all, value) => all + value, 0));
+    const said = sizeSaid(read.reduce((all, value) => all + value, 0));
     return read.length < values.length ? `at least ${said}` : said;
 }
 
@@ -83,13 +84,13 @@ function summed(values) {
 function photosCell(row) {
     if (row.photos === undefined) return [notRead()];
     return [row.photos.toLocaleString('en-US'),
-            buildElement('span', { className: 'detail', text: ` \u00b7 ${bytes(row.photos_bytes)} as indexed` })];
+            buildElement('span', { className: 'detail', text: ` \u00b7 ${sizeSaid(row.photos_bytes)} as indexed` })];
 }
 
 function databaseCell(row) {
     const size = onDisk(row);
     if (size === undefined) return [buildElement('span', { className: 'detail', text: 'not read', title: row.database.error })];
-    return [bytes(size)];
+    return [sizeSaid(size)];
 }
 
 function stepCell(row) {
@@ -151,7 +152,7 @@ function part(key, title, beside, content) {
 function databasePart(row) {
     if (!(onDisk(row) !== undefined && row.database.wal_bytes > 0)) return null;
     return part('database', 'Database', [], [
-        buildElement('p', { text: `${bytes(onDisk(row))}, of it ${bytes(row.database.wal_bytes)} in its write-ahead log` })]);
+        buildElement('p', { text: `${sizeSaid(onDisk(row))}, of it ${sizeSaid(row.database.wal_bytes)} in its write-ahead log` })]);
 }
 
 function needsPart(row) {
@@ -255,7 +256,7 @@ function detailRow(row) {
             part('sync', 'Sync', state.runControls ? state.runControls('sync', row.name) : [],
                  sync ? syncOf(sync) : [none('Not read yet.')]),
             reviewPart(row),
-            part('snapshots', 'Snapshots', read ? [buildElement('span', { className: 'detail', text: bytes(snapshots.bytes) })] : [],
+            part('snapshots', 'Snapshots', read ? [buildElement('span', { className: 'detail', text: sizeSaid(snapshots.bytes) })] : [],
                  snapshots ? snapshotsOf(snapshots) : [none('Not read yet.')]),
         ]),
     ]);
@@ -353,7 +354,7 @@ export function renderLibraries() {
 function totalOf(rows) {
     const photos = summed(rows.map(row => row.photos_bytes));
     return `Libraries ${summed(rows.map(onDisk))}, their photos ${photos}${photos === 'not read' ? '' : ' as indexed'}, `
-        + `snapshots ${state.snapshots ? bytes(state.snapshots.bytes) : 'not read yet'}`;
+        + `snapshots ${state.snapshots ? sizeSaid(state.snapshots.bytes) : 'not read yet'}`;
 }
 
 function draw() {
