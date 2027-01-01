@@ -174,7 +174,9 @@ reviewed once by each owner: it adds no debt, or it is refused.
   corrupt data), `wrong` (a wrong result the owner sees), `low`. Only `data` and `wrong` block a merge; a merge or phase-end report quotes `tools/add_findings.py --open`.
 - **One destructive migration in flight at a time**: none new until the last has run on every live library; an additive one that declares its older writer (`schema.Migration`, `tests/test_migrations.py`) rides in any release.
 - **A feature's brief states its live count** (under about 20, a one-off script) **and its plan `Unit:`, which the owner decided** (`plan-first.mjs`).
-- **Each branch removes at least as many concepts, shims or tests as it adds**, or says why.
+- **Each branch removes at least as many concepts, shims or tests as it adds**, or says why: a merge adding a test file
+  net carries `Tests added: <reason>` or `Lifted: <file>`, given by the worker who wrote the tests
+  (`.claude/hooks/merge-budget.mjs`, #6307, #6312).
 - **Test files are named for what they test, never for a review round** (a `..._followup` is renamed when touched).
 - **A special case needs a real instance** (owner, 2026-10-11). Every fallback, compatibility arm, defensive branch and
   'what if' path cites a live count above zero (counted this session, read-only) or the user action, through the real

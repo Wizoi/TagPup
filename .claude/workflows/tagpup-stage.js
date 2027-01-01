@@ -42,6 +42,7 @@ const BUILD = {
     status: STATUS, base_sha: { type: 'string' }, head_sha: { type: 'string' },
     files: { type: 'array', items: { type: 'string' } },
     proof: { type: 'string', description: 'what you ran and what it printed (tests, screenshots read), not a claim' },
+    merge_lines: { type: 'string', description: 'the merge message lines .claude/hooks/merge-budget.mjs asks of your branch, one a line: `Tests added: <why no test file there could hold it>` when it adds a test file net, or `Lifted: <file>` for a test file it had and changed instead; empty when it adds none' },
     notes: { type: 'string' }, ...TIMED,
   },
   required: ['status', 'base_sha', 'head_sha', 'proof', 'started', 'ended'],
@@ -58,7 +59,11 @@ const REVIEW = {
 }
 const FIX = {
   type: 'object',
-  properties: { status: STATUS, head_sha: { type: 'string' }, proof: { type: 'string' }, notes: { type: 'string' }, ...TIMED },
+  properties: {
+    status: STATUS, head_sha: { type: 'string' }, proof: { type: 'string' },
+    merge_lines: { type: 'string', description: 'the merge message lines .claude/hooks/merge-budget.mjs asks of your branch, one a line: `Tests added: <why no test file there could hold it>` when it adds a test file net, or `Lifted: <file>` for a test file it had and changed instead; empty when it adds none' },
+    notes: { type: 'string' }, ...TIMED,
+  },
   required: ['status', 'head_sha', 'proof', 'started', 'ended'],
 }
 const MERGE = {
@@ -136,20 +141,30 @@ in docs/findings_pending/${u.branch}.md fixed, with a test that fails without it
 Rows as in a review, Found column \`<today> tagpup-quick-reviewer on ${u.id}\`. ${TIMES}`
 }
 
-function mergePrompt(u) {
-  return `Merge branch ${u.branch} (unit ${u.id} of ${A.stage}, plan ${A.plan}) in the merge worktree ${A.mergeWorktree}, never
-the main checkout. \`git fetch -q origin && git merge --ff-only origin/main\`, then \`git merge --no-ff ${u.branch}\`:
+// The merge takes the unit's reviewed head by its sha, never the branch's name: four fix rounds committed on a detached
+// head in their worktrees were left off the branch and never merged (DN6, DV8, DV4 twice; 2026-12-31).
+const mergeLines = s => [s.b, s.f, s.r, s.l].filter(Boolean).map(x => (x.merge_lines || '').trim()).filter(Boolean).join('\n')
+function mergePrompt(u, s) {
+  const lines = mergeLines(s)
+  return `Merge unit ${u.id} of ${A.stage} (plan ${A.plan}, branch ${u.branch}) in the merge worktree ${A.mergeWorktree}, never
+the main checkout. Its reviewed head is ${s.head}: merge that commit, not the branch's name, which may not hold the last fix
+round. \`git fetch -q origin && git merge --ff-only origin/main\`, then \`git merge --no-ff --no-commit ${s.head}\`:
 resolve conflicts by keeping both units' intent and read the result. Number and close the branch's findings in the merge
-commit itself (tools/add_findings.py --take docs/findings_pending/${u.branch}.md, then --archive). The message names the
-plan, \`Unit: ${u.id}\` and the findings closed. Stage by path. No test run: the stage ends with one. Push origin main;
+commit itself (tools/add_findings.py --take docs/findings_pending/${u.branch}.md, then --archive). The message's first line
+is \`Merge ${u.branch}: <what it does>\`; it names the plan, \`Unit: ${u.id}\` and the findings closed, and carries these
+lines the unit's workers gave for .claude/hooks/merge-budget.mjs, as given:
+${lines || '(none given)'}
+Never write such a line yourself: if the hook refuses the merge for one the workers did not give, abort the merge and
+answer merged false with the refusal in notes. After the commit, \`git merge-base --is-ancestor ${s.head} HEAD\` must
+succeed, else answer merged false. Stage by path. No test run: the stage ends with one. Push origin main;
 then, if \`git -C ${REPO} status --porcelain\` shows no tracked change, \`git -C ${REPO} merge --ff-only origin/main\`.
 If the push is refused because main moved, fetch, merge again, push again. ${TIMES}`
 }
 
 const merged = {}           // unit id -> promise of its merge result (null when it never merged)
 let chain = Promise.resolve()
-function mergeInTurn(u) {
-  const turn = chain.then(() => agent(mergePrompt(u), {
+function mergeInTurn(u, s) {
+  const turn = chain.then(() => agent(mergePrompt(u, s), {
     label: `merge:${u.id}`, phase: 'Units', schema: MERGE, agentType: 'tagpup-worker-small',
   }))
   chain = turn.catch(() => null)
@@ -211,9 +226,10 @@ const results = await pipeline(order,
       label: `qr:${u.id}`, phase: 'Units', schema: REVIEW, agentType: 'tagpup-quick-reviewer',
     })
     let head = f.head_sha
+    let r, l
     if (q && serious(q.rows).length) {
       // A third repair does worse than a fresh start: a new worker on a stronger model, briefed from the plan and rows.
-      const r = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker') +
+      r = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker') +
         `\nYou are a fresh worker: read the plan ${A.plan} Unit ${u.id}, the brief ${u.brief} and the rows; the earlier fix did not hold.`,
         { label: `restart:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker', model: 'fable' })
       if (r && r.status === 'HANDED_OFF') return { ...s, f, q, r, state: handedOff('fresh fix worker', r) }
@@ -226,16 +242,18 @@ const results = await pipeline(order,
       head = r.head_sha
       q = q2
     } else if (q && q.rows.length) {
-      const l = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker-small'), {
+      l = await untilNotHandedOff(u, fixPrompt(u, q.rows, 'tagpup-worker-small'), {
         label: `lows:${u.id}`, phase: 'Units', schema: FIX, agentType: 'tagpup-worker-small',
       })
-      if (l && l.status === 'DONE') head = l.head_sha
+      // A lows round that committed and said concerns is still the head to merge: dropping it lost a round (2026-12-31).
+      if (l && (l.status === 'DONE' || l.status === 'DONE_WITH_CONCERNS')) head = l.head_sha
     }
-    return { ...s, f, q, head }
+    return { ...s, f, q, r, l, head }
   }),
   safe(async (s) => {
     if (s.state) { settle[s.u.id](null); return s }
-    const m = await mergeInTurn(s.u)
+    if (!s.head) { settle[s.u.id](null); return { ...s, state: 'not merged: no reviewed head sha' } }
+    const m = await mergeInTurn(s.u, s)
     settle[s.u.id](m)
     return { ...s, m, state: m && m.merged ? `merged ${m.sha}` : 'merge failed' }
   }),

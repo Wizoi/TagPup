@@ -129,7 +129,10 @@ folder, Read it, and say what you saw.
 
 Report: a first line `DONE`, `DONE_WITH_CONCERNS: <which>`, `NEEDS_CONTEXT: <the question>`,
 `BLOCKED: <why>` or `HANDED_OFF` (stopped at the commit point, above); then your commits, the decisions you made, the exact output of each run
-(not "tests pass"), the screenshots you read, anything left undone and why. Every number you
+(not "tests pass"), the screenshots you read, anything left undone and why. When your branch adds a test file net,
+give the merge message's line for `.claude/hooks/merge-budget.mjs` yourself, since you wrote the tests: `Tests added: <why
+no test file there could hold it>`, or `Lifted: <file>` for each test file you lifted instead (#6313); the stage's merge
+copies it and never writes one of its own. Every number you
 report about the live libraries is one you counted yourself this task. Keep it to what the
 main session needs to review and commit.
 
