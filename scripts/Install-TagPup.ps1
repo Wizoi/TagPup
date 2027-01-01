@@ -39,7 +39,7 @@ every update. The run
      (-Release, -Ffmpeg) may be in a folder another account writes and be changed between two reads: each is copied
      first into this run's own folder, which only administrators may change, and only the copy is read after;
   5. drops it for the host: <Tools>\drop\<tag> (tagpup.deploy.DROP) holds the zip, its SHA256SUMS, its bundle and the
-     code it unpacked, made anew as a program's folder is (kept when it holds those bytes alone); every other drop, and
+     code it unpacked (Expand-Drop: .NET's zip reader, a zip with an entry outside that folder refused whole), made anew as a program's folder is (kept when it holds those bytes alone); every other drop, and
      what a run ended part way left there, is removed. The service only reads it;
   6. hands over to the dropped release's own scripts/install_app.py --service, which writes in <Tools> alone: the
      host's start.py and files, WinSW's exe and XML naming -Repo, -Channel, -Port, the home and the app folder (named
@@ -48,17 +48,21 @@ every update. The run
      Then, but with -NoService, the service is registered through the service manager (Register-TheService, sc.exe;
      WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's
      exe quoted its program, on demand until its privilege, SeChangeNotifyPrivilege alone, is set and the account,
-     the program and the privilege are read back; only then automatic, and its restart on failure set last. It is not
-     started: the owner starts it once the home holds machine.json. Every run reads them first, before <Tools> is set,
-     and stops when they are not as set, nothing written; one a run ended part way (without its restart on failure) is
-     completed; one set otherwise since (disabled, or on demand) is left as it is, said;
+     the program and the privilege are read back; only then automatic, and its restart on failure set last. Every run
+     reads them first, before <Tools> is set, and stops when they are not as set, nothing written; one a run ended part
+     way (without its restart on failure) is completed; one set otherwise since (disabled, or on demand) is left as it
+     is, said, and not started. One left automatic is started (Start-TheService) and its state read back until the
+     service manager says RUNNING; one that does not reach it stops the run, naming `sc.exe query TagPup` and WinSW's
+     log. A home made by this run holds no machine.json, and its host would stop at once: that service is not started,
+     said, and the owner starts it (or runs this again) once the home holds machine.json;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
      environment is missing; a running server's own update check takes a newer release of the channel as it comes.
 
 Run again, it repairs: gh, ffmpeg, uv, Python, the newest release's drop (kept when it is the same) and the service's
-files again, the home, the app folder and the service read and left as they are, the server left running. Every program it runs is its own download, verified, in <Tools>: none is run from
+files again, the home, the app folder and the service read and left as they are, the service started when it is not
+running, the server left running when it is. Every program it runs is its own download, verified, in <Tools>: none is run from
 a folder the service's account (or any other) may write, nor from the folder it was started in, and its children find
 programs in <Tools>' folders and System32 alone. Two runs at once take turns on <Tools> (the second waits, said).
 -WhatIf prints each step and changes nothing: it runs no program and downloads nothing.
@@ -95,6 +99,10 @@ param(
     # written beside the service's XML. It makes no home, registers nothing and grants no right.
     [switch]$NoService
 )
+# TLS 1.2 alone, before anything is asked of the network: Windows PowerShell 5.1 on Windows Server 2016's .NET Framework
+# 4.6.2 offers SSL 3 and TLS 1.0 alone unless told, which GitHub refuses. Assigned, never OR-ed with what the machine
+# offers; no certificate is judged here (no validation callback): Windows' own check stands.
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 Set-StrictMode -Version 3
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Windows PowerShell's progress bar slows a download many times over
@@ -249,7 +257,7 @@ function Put-Drop([string]$zip, [string]$tag) {
         foreach ($name in @('SHA256SUMS', $Bundle)) {
             Copy-Item -LiteralPath (Join-Path (Split-Path $zip) $name) -Destination (Join-Path $into $name)
         }
-        Expand-Archive -LiteralPath (Join-Path $into $leaf) -DestinationPath (Join-Path $into $DropCode)
+        Expand-Drop (Join-Path $into $leaf) (Join-Path $into $DropCode)
     }
     Get-ChildItem -LiteralPath $drops -Force | Where-Object { $_.Name -cne $tag } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
@@ -257,6 +265,33 @@ function Put-Drop([string]$zip, [string]$tag) {
     Say "drop         $folder  (release $tag, its SHA256SUMS and $Bundle, and the code it unpacked: $said)"
     if ($left) { Say "             could not remove $($left -join ', ') from ${drops}: in use; the next run removes it" }
     return $folder
+}
+
+# A verified release's zip unpacked into `into` by .NET's zip reader (never Expand-Archive): every entry's name judged
+# before anything is written, and the zip refused whole, nothing written, when one names a stream (`:`, which NTFS reads
+# as a file's alternate data stream) or resolves to a full path outside `into`, as tagpup.deploy.release refuses a
+# member when the host takes the drop.
+function Expand-Drop([string]$zip, [string]$into) {
+    $root = [IO.Path]::GetFullPath($into).TrimEnd('\') + '\'
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $refused, $files = @(), @()
+        foreach ($entry in $archive.Entries) {
+            $to = $null
+            if (-not $entry.FullName.Contains(':')) {
+                try { $to = [IO.Path]::GetFullPath([IO.Path]::Combine($root, $entry.FullName)) } catch { }   # a name no path holds
+            }
+            if ($to -and $to.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $files += , @($entry, $to) }
+            else { $refused += $entry.FullName }
+        }
+        if ($refused) {
+            throw "its zip holds entries outside the folder it is unpacked into, so none of it is: $(@($refused | Select-Object -First 5) -join ', ')"
+        }
+        foreach ($pair in $files) {
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($pair[1])) | Out-Null
+            if (-not $pair[1].EndsWith('\')) { [IO.Compression.ZipFileExtensions]::ExtractToFile($pair[0], $pair[1]) }   # else a folder's entry
+        }
+    } finally { $archive.Dispose() }
 }
 
 # The first line of a verified zip's VERSION.txt, read from the zip: the version it is ('' when it has none).
@@ -320,7 +355,15 @@ function Get-Pinned([string]$name, [string]$version, [string]$url, [string]$sha2
         Copy-Given $given $zip | Out-Null
     } else {
         try { Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $zip }
-        catch { Stop-Install "$name $version could not be downloaded ($url): $($_.Exception.Message)" }
+        catch {
+            $why = $_.Exception.Message
+            if ($_.Exception -is [Net.WebException] -and $_.Exception.Status -eq [Net.WebExceptionStatus]::SecureChannelFailure) {
+                $why = ("no TLS 1.2 connection could be made, and TLS 1.2 is the one protocol this installer speaks: it may " +
+                        "be turned off for this machine's client (HKLM\SYSTEM\CurrentControlSet\Control\" +
+                        "SecurityProviders\SCHANNEL\Protocols\TLS 1.2\Client), or refused by a proxy on the way")
+            }
+            Stop-Install "$name $version could not be downloaded ($url): $why"
+        }
     }
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
         $which = if ($given) { "$given (-Ffmpeg)" } else { 'downloaded' }
@@ -557,7 +600,7 @@ function Set-Home([string]$folder, [string]$what) {
                          "alone, never /T")
             }
             Say "$($what.PadRight(13))$folder  (made by this installer, its rights as it made them: left as it is$also)"
-            return
+            return $false
         }
         try { [IO.Directory]::Delete($folder, $false) }
         catch {
@@ -581,6 +624,7 @@ function Set-Home([string]$folder, [string]$what) {
     $held = if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null } else { Read-Home $folder }
     if (-not $held -or $held.Differs.Count -or $held.Extra.Count) { Stop-Install "$folder was made by another account as this run made it: run this again" }
     Say "$($what.PadRight(13))$folder  (made now, empty: $HomeGranted)"
+    return $true
 }
 
 # sc.exe, given `arguments`: (its exit code, its output's lines). Its command line is spelled as a C program reads it,
@@ -649,8 +693,8 @@ function Assert-TheService($service) {
 # the service manager when WinSW ends failing (install_app.py's XML says the same delays: the test holds them equal).
 # That restart, set last, is what says a run finished: one without it, on demand or automatic, was ended part way and is
 # completed. A finished one that is automatic is read back and left as it is; one set otherwise since (disabled, or on
-# demand, as an administrator sets it to keep the server shut) left as it is, said, never set automatic here. It is
-# never started here: the owner starts it once the home holds machine.json.
+# demand, as an administrator sets it to keep the server shut) left as it is, said, never set automatic here, and not
+# started. Whether it is automatic: the one Start-TheService starts.
 function Register-TheService {
     $service, $did = (Read-TheService), 'completed now: left unfinished by a run that ended part way'
     if (-not $service) {
@@ -664,8 +708,8 @@ function Register-TheService {
     Assert-TheService $service
     if ($service.Start -ne '2' -and ($service.Start -ne '3' -or $service.Restarts)) {
         Say ("service      $ServiceName  ($Account, its program $Image, START_TYPE $($service.Said) as it was set: left " +
-             "as it is, never set automatic here; `"$Sc`" config $ServiceName start= delayed-auto makes it automatic)")
-        return
+             "as it is, never set automatic here, nor started; `"$Sc`" config $ServiceName start= delayed-auto makes it automatic)")
+        return $false
     }
     if ($service.Start -eq '3') {
         $done = Invoke-Sc @('privs', $ServiceName, $Privilege)
@@ -690,6 +734,32 @@ function Register-TheService {
         }
     }
     Say "service      $ServiceName  ($Account, its program $Image, $Privilege alone, automatic: $did)"
+    return $true
+}
+
+# The service started (sc start; one running already, a repair, left running) and its state read back (sc query) while
+# the service manager says START_PENDING, 60 s at most: one that does not reach RUNNING (its account refused the log on,
+# WinSW would not run, its host ended at once) stops the run, naming where to look. RUNNING is the service manager's
+# word for WinSW up: what its host then does, WinSW's log in <app>\service says (install_app.py's logpath).
+function Start-TheService {
+    $look = "`"$Sc`" query $ServiceName says its state, and WinSW's log in $(Join-Path $To $ServiceIn) says why"
+    $done = Invoke-Sc @('start', $ServiceName)
+    $already = $done.Code -eq 1056   # ERROR_SERVICE_ALREADY_RUNNING
+    if ($done.Code -ne 0 -and -not $already) {
+        Stop-Install "the service manager did not start $ServiceName (sc start, exit $($done.Code)): $("$($done.Out | Select-Object -Last 1)".TrimEnd('.')). $look"
+    }
+    $began = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $asked = Invoke-Sc @('query', $ServiceName)
+        $state = "$(@($asked.Out | Where-Object { $_ -match '^\s*STATE\s*:' }) | Select-Object -First 1)" -replace '^\s*STATE\s*:\s*', '' -replace '\s+', ' '
+        if ($asked.Code -ne 0 -or $state -notmatch '^2\b' -or $began.Elapsed.TotalSeconds -ge 60) { break }   # 2 START_PENDING
+        Start-Sleep -Milliseconds 500
+    }
+    if ($asked.Code -ne 0 -or $state -notmatch '^4\b') {   # 4 RUNNING
+        $said = if ($asked.Code -ne 0) { "sc query, exit $($asked.Code): $($asked.Out | Select-Object -Last 1)" } elseif ($state) { "STATE $state" } else { 'no state' }
+        Stop-Install "the service $ServiceName was started and did not reach RUNNING ($said): $look"
+    }
+    Say "started      $ServiceName  (STATE $state, read back from the service manager$(if ($already) { ': running already, left running' }))"
 }
 
 # What answers on -Port over loopback (/api/server), for a printed line alone: nothing it says decides anything. A
@@ -810,6 +880,7 @@ try {
     # 1. <Tools> set, one run at a time (until the drop and the service's files are put); gh, ffmpeg and uv put there
     # from their pinned zips before any of them runs.
     $gh = Join-Path $Tools "$GhIn\gh.exe"
+    $homeMadeNow, $automatic = $false, $false
     $ffmpegFolder = Join-Path $Tools $FfmpegIn
     $kept = [IO.Path]::Combine($Tools, $UvIn, 'uv.exe')
     if ((Step $Tools 'set it administrators-only, one run at a time')) {
@@ -817,8 +888,8 @@ try {
         Set-Tools
     }
     if (-not $NoService -and (Step $TagPupHome "make it and $To, each once, empty, granting $Account Modify, Administrators and SYSTEM, no one else")) {
-        Set-Home $TagPupHome 'home'
-        Set-Home $To 'app folder'
+        $homeMadeNow = Set-Home $TagPupHome 'home'
+        Set-Home $To 'app folder' | Out-Null
     }
     if ((Step (Split-Path $gh) "download gh $GhVersion ($GhZip), check its SHA-256 and unpack gh.exe into a folder made anew")) {
         Put-Pinned 'gh' $GhVersion (Get-Pinned 'gh' $GhVersion $GhZip $GhSha256 '') $GhFiles (Split-Path $gh)
@@ -941,9 +1012,20 @@ try {
     }
     # ... and the service, registered with the service manager, never by WinSW.
     if (-not $NoService -and (Step $ServiceName "register it as $Account, its program $Image, on demand; set $Privilege alone and read both back; then automatic")) {
-        Register-TheService
+        $automatic = Register-TheService
     }
     if ($lock) { $lock.ReleaseMutex() }   # <Tools> is set, the home made, its programs, the drop, the service's files put
+    # ... and started, its state read back, when it is automatic and its home was there before this run.
+    if (-not $NoService -and ($dry -or $automatic) -and
+            (Step $ServiceName "start it and read its state back until the service manager says RUNNING, unless its home was made now")) {
+        if ($homeMadeNow) {
+            Say ("started      $ServiceName  (not: its home was made now, empty, and its host would stop at once for want of " +
+                 "machine.json. Copy machine.json, machine_roots.json and the libraries into $TagPupHome, machine.json the " +
+                 "last, then `"$Sc`" start $ServiceName, or run this again)")
+        } else {
+            Start-TheService
+        }
+    }
 
     # 7. What answers on -Port, said: nothing here decides anything by it.
     if ((Step "port $Port" "ask over loopback whether a server answers (/api/server), and say when the host takes the drop")) {

@@ -7,8 +7,11 @@ one made empty by hand is made again. The service is registered through the serv
 as NT SERVICE\\TagPup on demand, WinSW's exe quoted its program, SeChangeNotifyPrivilege alone set and read back, only
 then automatic; run again it is read and left; one left on demand with the default privileges (a run ended part way)
 is completed, never set automatic first; one changed to LocalSystem, or automatic with more privileges, stops the run,
-changing nothing of it. On GitHub's elevated runner alone, the real service manager holds the account, the quoted
-program and the one privilege, and the service is removed.
+changing nothing of it. A service left automatic is started and its state read back until RUNNING, one running left
+running, but on the run that made its home (no machine.json there yet: not started, said); one whose start is refused
+or that does not reach RUNNING is a refusal naming `sc.exe query TagPup` and WinSW's log, never a success line. On
+GitHub's elevated runner alone, the real service manager holds the account, the quoted program and the one privilege,
+and the service is removed.
 
 The installer, its release and its stand-ins are server_installer's (`Installer`): the
 service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's elevated runner alone.
@@ -272,7 +275,11 @@ class TheServiceAndItsHome(Installer):
         read = ["qc", "qfailure", "qprivs"]
         calls = [args[0] for args in self.logged(self.sc_log)]
         self.assertEqual(["qc", "qc", "create"] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
-                         calls, "read first; on demand, its privilege read back, then automatic")
+                         calls, "read first; on demand, its privilege read back, then automatic; not started: its "
+                         "home was made now")
+        self.assertIn("started      TagPup  (not: its home was made now, empty, and its host would stop at once for "
+                      "want of machine.json. Copy machine.json, machine_roots.json and the libraries into %s, "
+                      "machine.json the last, then " % self.tagpup_home, said)
         created = self.logged(self.sc_log)[2]
         self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
                           "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
@@ -290,21 +297,28 @@ class TheServiceAndItsHome(Installer):
         self.assertEqual(("Automatic", "true", "delayed-auto"),
                          (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[10][3]))
 
+        self.sc(state=4, start=2)   # started by the owner since, as registered
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
         left = [[verb, "TagPup"] for verb in read] * 2
-        self.assertEqual(left, self.logged(self.sc_log), "read, left as it is")
+        started = [["start", "TagPup"], ["query", "TagPup"]]
+        self.assertEqual(left + started, self.logged(self.sc_log), "read, left as it is, its state read back")
+        self.assertIn("started      TagPup  (STATE 4 RUNNING, read back from the service manager: running already, "
+                      "left running)", said)
 
         completed = "automatic: completed now: left unfinished by a run that ended part way)"
-        self.sc(start=3, privileges=[], failure=None)   # registered by a run that ended before its privilege was set
+        # Registered by a run that ended before its privilege was set; its start pending for two reads.
+        self.sc(start=3, privileges=[], failure=None, pending=2)
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
         self.assertEqual(0, code, said)
-        self.assertEqual(["qc"] + read[1:] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
-                         [args[0] for args in self.logged(self.sc_log)], "its privilege first, then automatic")
+        self.assertEqual(["qc"] + read[1:] + read + ["privs"] + read + ["config"] + read + ["failure"] + read
+                         + ["start"] + ["query"] * 3, [args[0] for args in self.logged(self.sc_log)],
+                         "its privilege first, then automatic, then started, read while START_PENDING")
         self.assertIn(completed, said)
-        self.assertEqual(self.registered(), self.service())
+        self.assertIn("started      TagPup  (STATE 4 RUNNING, read back from the service manager)", said)
+        self.assertEqual((self.registered(), 4), (self.service(), self.state()))
 
         for verb, stopped in (("config", {"start": 3, "failure": None}), ("failure", {"start": 2, "failure": None})):
             with self.subTest("a run stopped where the service manager refused %s, then run again" % verb):
@@ -325,8 +339,9 @@ class TheServiceAndItsHome(Installer):
                 os.remove(self.sc_log)
                 code, said = self.run_installer(*self.given())
                 self.assertEqual(0, code, said)
-                self.assertIn("START_TYPE %s as it was set: left as it is, never set automatic here" % sc_said, said)
-                self.assertEqual(left, self.logged(self.sc_log), "nothing set")
+                self.assertIn("START_TYPE %s as it was set: left as it is, never set automatic here, nor started"
+                              % sc_said, said)
+                self.assertEqual(left, self.logged(self.sc_log), "nothing set, nothing started")
                 self.assertEqual(dict(self.registered(), start=start), self.service())
 
         for case, changed, why in (
@@ -346,6 +361,29 @@ class TheServiceAndItsHome(Installer):
                 self.assertEqual(dict(self.registered(), **changed), self.service())
                 self.assertEqual(([], [], False), (self.logged(self.gh_log), self.logged(self.uv_log), self.ran_python()),
                                  "stopped before <Tools> was set: gh, uv and the release's code never ran")
+
+    def test_a_service_refused_its_start_or_not_reaching_running_is_said_never_a_success(self):
+        """I88 (the owner's repair run on a fresh server): the service manager refuses the start (a domain controller's
+        account without the right to log on as a service answers so), or the service ends at once (WinSW would not
+        run, its host stopped): the run stops naming `sc.exe query TagPup` and WinSW's log folder, no success line."""
+        self.machine()
+        code, said = self.run_installer(*self.given())   # the home made now: registered, not started
+        self.assertEqual(0, code, said)
+        self.assertNotIn(["start", "TagPup"], self.logged(self.sc_log))
+        look = ("\" query TagPup says its state, and WinSW's log in %s says why" % self.log_folder())
+        for case, given, why in (
+                ("its host ended at once", {"starts_to": 1},
+                 "the service TagPup was started and did not reach RUNNING (STATE 1 STOPPED): "),
+                ("its start refused", {"refuse": "start"},
+                 "the service manager did not start TagPup (sc start, exit 5): Access is denied. ")):
+            with self.subTest(case):
+                self.sc(start=2, **given)
+                code, said = self.run_installer(*self.given())
+                self.assertEqual(1, code, said)
+                self.assertRegex(said, "(Nothing|No version) was installed: " + re.escape(why + '"')
+                                 + r'[^"]*\\sc\.exe' + re.escape(look))
+                self.assertNotIn("started      TagPup  (STATE", said, "no success line")
+                self.assertEqual(self.registered(), self.service(), "the service as registered, nothing else set")
 
     @unittest.skipUnless(os.environ.get("GITHUB_ACTIONS") == "true" and ctypes.windll.shell32.IsUserAnAdmin(),
                          "registers a service with Windows: GitHub's elevated runner alone, never this PC")
