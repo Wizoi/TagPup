@@ -754,8 +754,8 @@ class TheHost(unittest.TestCase):
         from tagpup.web import security
         machine = self.doors(TAGPUP_REMOTE_HOSTS=SIDECAR)
         given = hosts.environment(self.installed, self.home.root, machine, self.tools, {}, container=True)
-        local = (security.hosts_of(security.LOCAL_DOOR), security.barred_at(security.LOCAL_DOOR))
-        with mock.patch.dict(os.environ, given, clear=True):
+        with mock.patch.dict(os.environ, given, clear=True):   # the doors read the server's variables when asked
+            local = (security.hosts_of(security.LOCAL_DOOR), security.barred_at(security.LOCAL_DOOR))
             for host in (SIDECAR, SIDECAR + ":443", SIDECAR + ":%d" % self.port):
                 self.assertEqual("Forbidden: Invalid Host Header", security.refusal(host, None, *local), host)
             self.assertIsNone(security.refusal("127.0.0.1:%d" % self.port, None, *local), "its own loopback's")
