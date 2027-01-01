@@ -14,6 +14,8 @@
  * /api/activity/security/set (accounts.change_security_value); at the private address the admin is asked to confirm
  * it's them first when the server asks (web/common/confirm.js). The page is drawn again from that reply, and the row
  * says what the server wrote and whether the phone was told, or the refusal in the server's words, the value typed kept.
+ * What another row holds that was not sent (a value typed, a refusal) and the control that has the keyboard are carried
+ * over that drawing.
  * One change at a time: while one is sent every Save and Back to default wait, so two presses send one and two rows
  * never answer out of order; a read asked before it is dropped. What the security file holds but does not set, and why
  * it cannot be read now, are said above the groups. `facts` are its card's on the overview, of the reply's `security`
@@ -73,6 +75,48 @@ function boundsSaid(unit, { min, max, among }) {
     return `From ${amountSaid(unit, min)} to ${amountSaid(unit, max)}.`;
 }
 
+/** A row's controls, in the order they are drawn: its field, Save, Back to default. */
+const CONTROLS = '.security-field input, .security-field select, .security-field button';
+
+const rowOf = (groups, key) => groups.querySelector(`.settings-row[data-key="${key}"]`);
+
+/** Which control of which row holds the keyboard, or null. */
+function focusedIn(groups) {
+    const held = document.activeElement;
+    if (!held || !groups.contains(held) || !held.matches(CONTROLS)) return null;
+    const row = held.closest('.settings-row');
+    return { key: row.dataset.key, index: [...row.querySelectorAll(CONTROLS)].indexOf(held) };
+}
+
+/** Give the keyboard back to `at`, the control drawn in its place; to the row's field where that one is hidden. */
+function focusAgain(groups, at) {
+    const controls = at && rowOf(groups, at.key)?.querySelectorAll(CONTROLS);
+    if (!controls?.length) return;
+    (controls[at.index].hidden ? controls[0] : controls[at.index]).focus();
+}
+
+/** What the rows but `saved` hold that the server does not: a value typed and not sent, or refused, and the refusal. */
+function unsentIn(groups, saved) {
+    return [...groups.querySelectorAll('.settings-row')].flatMap((row) => {
+        const field = row.querySelector('.security-field input, .security-field select');
+        const { key } = row.dataset;
+        if (!field || key === saved) return [];
+        const refusal = row.querySelector('.security-said.validation-error')?.textContent;
+        const typed = field.value !== field.dataset.drawn ? field.value : null;
+        return [{ key, typed, refusal }];
+    });
+}
+
+function putBack(groups, unsent) {
+    for (const { key, typed, refusal } of unsent) {
+        const row = rowOf(groups, key);
+        const field = row?.querySelector('.security-field input, .security-field select');
+        if (!field) continue;
+        if (typed !== null) field.value = typed;
+        if (refusal) say(row.querySelector('.security-said'), refusal, true);
+    }
+}
+
 /** Put `text` in a row's line, a refusal marked as one. */
 function say(line, text, refused = false) {
     line.textContent = text;
@@ -100,6 +144,7 @@ function fieldRow(value, hint, at) {
             { text: amountSaid(unit, n), attrs: { value: String(n / size), selected: n === now } })))
         : buildElement('input', { id, className: 'settings-input', attrs: { type: 'number', inputmode: 'numeric',
             min: editable.min / size, max: editable.max / size, step: editable.step / size, value: String(now / size) } });
+    field.dataset.drawn = String(now / size);
     const save = button('Save', 'btn-primary');
     const back = button('Back to default', 'btn-secondary');
     back.hidden = now === byDefault;
@@ -163,16 +208,24 @@ function show(main) {
     const change = (key, wanted, line, toDefault) => {
         if (page.busy) return;
         page.busy = true;
+        // Asked before the buttons wait: a disabled button loses the keyboard.
+        const pressedFrom = focusedIn(groups);
+        const keyboard = () => focusedIn(groups) || (document.activeElement === document.body ? pressedFrom : null);
         waiting(true);
         say(line, 'Saving...');
         confirmedIfAsked(() => posted(SET, { key, value: wanted })).then((reply) => {
             page.busy = false;
             ++page.reads;
+            const held = keyboard();
+            const unsent = unsentIn(groups, key);
             draw(reply, { key, text: changedSaid(reply, key, toDefault) });
+            putBack(groups, unsent);
+            focusAgain(groups, held);
         }, (err) => {
             page.busy = false;
             waiting(false);
             say(line, failureSaid(err, NO_ANSWER), true);
+            focusAgain(groups, keyboard());
         });
     };
     const draw = (said, note = null) => {

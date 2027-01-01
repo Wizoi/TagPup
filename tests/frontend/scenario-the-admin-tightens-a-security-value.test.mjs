@@ -144,6 +144,55 @@ describe("the admin tightens a security value (I136)", () => {
     assert.equal(ctx.sent().length, 1, "only the first reached the server");
   });
 
+  test("one change saved leaves another row's typed value and refusal as they were", async (t) => {
+    const refused = "That is shorter than a session that stays signed in: change that first.";
+    const answers = [answer(400, { success: false, error: refused }),
+      { ...reply({ long_session: 20 }), changed: 1, told: false }];
+    const ctx = await securityPage(t, { change: () => answers.shift() });
+    ctx.type("short_session", "2");
+    click(ctx.window, ctx.press("short_session", "Save"));
+    await ctx.settle();
+    ctx.type("per_hour", "7");
+    ctx.type("link_default_days", "7");
+    ctx.type("long_session", "20");
+    click(ctx.window, ctx.press("long_session", "Save"));
+    await ctx.settle();
+    assert.equal(ctx.field("long_session").value, "20");
+    assert.equal(ctx.field("short_session").value, "2", "typed and refused: still there to save");
+    assert.equal(ctx.said("short_session"), refused);
+    assert.ok(ctx.row("short_session").querySelector(".security-said").classList.contains("validation-error"));
+    assert.equal(ctx.field("per_hour").value, "7", "typed, not saved yet");
+    assert.equal(ctx.field("link_default_days").value, "7", "chosen, not saved yet");
+  });
+
+  test("the keyboard stays where it was when the reply draws the page", async (t) => {
+    let letGo;
+    let out = new Promise((done) => { letGo = done; });
+    const ctx = await securityPage(t, { change: () => out.then(() => ({ ...reply({ short_session: 2 * HOUR }), changed: 1, told: false })) });
+    const enter = () => ctx.field("short_session").dispatchEvent(new ctx.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    ctx.field("short_session").focus();
+    ctx.type("short_session", "2");
+    enter();
+    letGo();
+    await ctx.settle();
+    assert.equal(ctx.document.activeElement, ctx.field("short_session"), "the field drawn in its place");
+
+    out = new Promise((done) => { letGo = done; });
+    ctx.press("short_session", "Save").focus();
+    click(ctx.window, ctx.press("short_session", "Save"));
+    ctx.document.activeElement.blur();   // as a browser drops the focus of a button that is disabled
+    letGo();
+    await ctx.settle();
+    assert.equal(ctx.document.activeElement, ctx.press("short_session", "Save"));
+
+    out = new Promise((done) => { letGo = done; });
+    enter();
+    ctx.field("per_hour").focus();   // on to the next row while the change is out
+    letGo();
+    await ctx.settle();
+    assert.equal(ctx.document.activeElement, ctx.field("per_hour"));
+  });
+
   test("where the reply says it may not be changed, every row is Locked and no field is drawn", async (t) => {
     const ctx = await securityPage(t, { read: () => reply({ long_session: 10 }, { mayEdit: false }) });
     assert.equal(ctx.document.querySelectorAll(".security-field").length, 0);

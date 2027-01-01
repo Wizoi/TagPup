@@ -217,8 +217,13 @@ class AtThisPC(StatusInABrowser):
                                  "the value typed kept, nothing changed")
                 self.look(page, "security-refused-" + name)
 
-                row_of(page, "short_session").get_by_role("button", name="Back to default").click()
+                # By keyboard: the row's button is gone once at its default, so its field takes the keyboard; another
+                # row's typed value stays.
+                page.locator("#security-long_session").fill("20")
+                row_of(page, "short_session").get_by_role("button", name="Back to default").press("Enter")
                 said_in(page, "short_session", "Back to its default, 12 hours. The phone was not told.")
+                self.assertEqual("security-short_session", page.evaluate("document.activeElement.id"))
+                self.assertEqual("20", page.locator("#security-long_session").input_value(), "typed, not saved")
                 self.assertEqual("code", self.short_session()["set_in"], "a value at its default is not in the file")
                 self.assertFalse(row_of(page, "short_session").get_by_role("button", name="Back to default").is_visible())
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"])
