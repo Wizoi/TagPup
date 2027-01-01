@@ -18,10 +18,13 @@ taskkill.
 A child never gets a window of its own. A program that must show one -- Explorer, a
 dialog -- is a GUI program, which makes its own window regardless.
 
-A child outlives this process unless it is told not to: end_with_this_process(pid) for one
-that serves only this process (ExifTool). tools/run_tests.py gives it its own id, so that every process a test run
-starts, and theirs, ends with the run (job_members: the ones still running); and starts each test file into a Job
-of its own, so that what that file started can be told from another's and ended, its parent gone or not.
+A child outlives this process unless it is told not to: start(end_with_this=True) for one that serves only this process
+(a conversion's ffmpeg), end_with_this_process(pid) on Windows for one another library started (ExifTool). A child
+started with own_group leads a group of its own (a session off Windows), and kill_tree ends such a leader with its
+group; any other with the processes under it, never its group, which is its parent's. tools/run_tests.py gives
+end_with_this_process its own id, so that every process a test run starts, and theirs, ends with the run (job_members:
+the ones still running); and starts each test file into a Job of its own, so that what that file started can be told
+from another's and ended, its parent gone or not.
 
 What a child said is logged with its paths taken out (unnamed): a file's name can hold a caption, and so a name.
 
@@ -53,31 +56,73 @@ def _flags(own_group):
     return flags
 
 
-def start(args, own_group=False, job=None, what=None, **kwargs):
-    """subprocess.Popen, without a console window. `own_group` puts the child in a
-    process group of its own, for one meant to outlive this process. `job`, a Job, holds the child from its first
-    instruction, and so every process it starts: it is started suspended, put in the job, then let run (the venv's
-    python.exe is a launcher that starts the interpreter at once). `what` names the child in started_here() (its
-    program's name when not given); never a path."""
+def start(args, own_group=False, job=None, what=None, end_with_this=False, **kwargs):
+    """subprocess.Popen, without a console window. `own_group` puts the child in a process group of its own (off
+    Windows a session of its own, start_new_session: neither a Ctrl+C of this process's terminal nor a kill_tree of
+    this process's group reaches it), for one meant to outlive this process. `job`, a Job, holds the child from its
+    first instruction, and so every process it starts: it is started suspended, put in the job, then let run (the
+    venv's python.exe is a launcher that starts the interpreter at once). `end_with_this`: the child serves only this
+    process and ends when it ends, however it ends (a conversion's ffmpeg: the server closed or killed mid-conversion).
+    On Linux the kernel is asked at the child's start (PR_SET_PDEATHSIG, SIGKILL), which it sends when the thread that
+    started the child ends: so it is started from a thread that waits for it. On Windows it is started suspended and
+    put in this process's job (end_with_this_process's) before it runs, as `job` does: it cannot end before it joins
+    (Windows puts no ended process in a job), and one Windows refuses is ended and OSError raised. Never with
+    `own_group`, nor with `job`. `what` names the child in started_here() (its program's name when not given); never
+    a path."""
+    if end_with_this and job is not None:
+        raise ValueError("a child is held by one job: this process's (end_with_this) or `job`")
     kwargs["creationflags"] = kwargs.get("creationflags", 0) | _flags(own_group)
-    if job is None or os.name != "nt":
+    if os.name != "nt":
+        if own_group:
+            kwargs["start_new_session"] = True
+        if end_with_this:
+            kwargs["preexec_fn"] = _ended_with(os.getpid())
+        child = subprocess.Popen(args, **kwargs)
+    elif job is None and not end_with_this:
         child = subprocess.Popen(args, **kwargs)
     else:
         kwargs["creationflags"] |= _SUSPENDED
         child = subprocess.Popen(args, **kwargs)
         try:
-            job._hold(child.pid)
+            if job is not None:
+                job._hold(child.pid)
+            else:
+                import ctypes
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                _assign(kernel32, _the_job(kernel32), child.pid)
             _resume(child.pid)
         except BaseException:
             child.kill()
             child.wait()
             raise
-    _remember(child, what or program_name(args), own_group)
+    _remember(child, what or program_name(args), own_group, end_with_this)
     return child
 
 
-#: The children start() made in this process, {pid: (Popen, entry)}, each dropped when it is seen to have ended (at the
-#: next start() or started_here()): so the list holds no handle of an ended child for long. And who is told of each.
+#: Linux: prctl's option that has the kernel send a signal to a process when the thread that started it ends.
+_PR_SET_PDEATHSIG = 1
+
+
+def _ended_with(parent):
+    """The preexec_fn of a child that ends with process `parent`, this one: prctl is found here, before the fork, so
+    the child runs only the call. A parent that ended before the child asked (the child was given to another parent)
+    ends the child at once."""
+    import ctypes
+    import signal
+
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    kill = int(signal.SIGKILL)
+
+    def ask():
+        prctl(_PR_SET_PDEATHSIG, kill)
+        if os.getppid() != parent:
+            os._exit(1)
+    return ask
+
+
+#: The children start() made in this process, {pid: (Popen, entry, started to end with this)}, each dropped when it
+#: is seen to have ended (at the next start() or started_here()): so the list holds no handle of an ended child for
+#: long. And who is told of each.
 _started = {}
 _listeners = []
 _started_lock = threading.Lock()
@@ -91,16 +136,16 @@ def program_name(args):
 
 
 def _forget_ended():
-    for pid, (child, _entry) in list(_started.items()):
+    for pid, (child, _entry, _ends) in list(_started.items()):
         if child.poll() is not None:
             del _started[pid]
 
 
-def _remember(child, what, own_group):
+def _remember(child, what, own_group, ends):
     entry = {"pid": child.pid, "what": what, "started": started(child.pid), "outlives": bool(own_group)}
     with _started_lock:
         _forget_ended()
-        _started[child.pid] = (child, entry)
+        _started[child.pid] = (child, entry, bool(ends))
         told = list(_listeners)
     for listener in told:
         try:
@@ -115,7 +160,7 @@ def started_here():
     a group of its own to outlive this process. Not their children: Job.members() / job_members() list a held tree."""
     with _started_lock:
         _forget_ended()
-        return [dict(entry) for _child, entry in _started.values()]
+        return [dict(entry) for _child, entry, _ends in _started.values()]
 
 
 def listen(listener):
@@ -183,24 +228,130 @@ def unnamed(text, params=()):
     return text
 
 
+#: Off Windows: how long kill_tree gives a process to end on SIGTERM before it sends SIGKILL. Nothing TagPup starts
+#: handles SIGTERM (Python and ffmpeg end on it at once), so one still there after it is stuck -- in a read of a share
+#: that stopped answering -- or ignores it.
+TERM_WAIT = 5
+
+
 def kill_tree(pid, timeout=30, tree=None):
     """End process `pid` and everything it started. On Windows through taskkill /T,
-    the one thing that reaches a server's indexer; elsewhere SIGTERM to the process.
+    the one thing that reaches a server's indexer. Elsewhere a process that leads its group (started with own_group: a
+    server, an install) is ended with its group (killpg: the indexer and the ffmpeg it started are in it; a child it
+    started to outlive it, own_group, leads another); any other (an ffmpeg, a tool) with the processes under it, read
+    from /proc, and never its group, which is its parent's: the server's. Each is sent SIGTERM, then SIGKILL if it has
+    not ended in TERM_WAIT seconds (`timeout` when shorter). A /proc that cannot be read is never "nothing runs": the
+    group is waited for the whole TERM_WAIT, and a process that leads none is ended alone and OSError raised, its
+    children unknown.
     `tree`: the ids of its tree as the caller read them (tagpup.core.resources.tree_of), each
     started after its parent: exactly those are ended. taskkill /T walks the parents' ids, and
     a process whose parent ended keeps that id, which Windows soon gives to another process."""
-    ids = [int(one) for one in tree] if tree is not None else [pid]
-    if os.name == "nt":
-        walk = ["/T"] if tree is None else []
-        run(["taskkill", "/F"] + walk + [arg for one in ids for arg in ("/PID", str(one))],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+    if os.name != "nt":
+        _end_on_posix(int(pid), min(timeout, TERM_WAIT), tree)
         return
+    ids = [int(one) for one in tree] if tree is not None else [pid]
+    walk = ["/T"] if tree is None else []
+    run(["taskkill", "/F"] + walk + [arg for one in ids for arg in ("/PID", str(one))],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+
+
+def _end_on_posix(pid, wait, tree):
+    """kill_tree off Windows: SIGTERM to the group `pid` leads, or to `pid` and the processes under it (exactly `tree`
+    when given); SIGKILL to what is left after `wait` seconds. Each process is signalled only while it is the one that
+    was read (its start unchanged): an ended process's id may be another's by then."""
     import signal
-    for one in ids:
+    import time
+
+    table = _proc_table()
+    group, under = None, []
+    if tree is not None:
+        ids = [int(one) for one in tree]
+    else:
         try:
-            os.kill(one, signal.SIGTERM)
+            group = pid if os.getpgid(pid) == pid else None
+        except ProcessLookupError:
+            return
+        under = [] if group else _under(pid, table)
+        ids = [pid] + (under or [])
+    aimed = {one: (table[one][3] if one in table else None) if table is not None else started(one) for one in ids}
+    aimed = {one: at for one, at in aimed.items() if at is not None}
+    _signal(group, aimed, signal.SIGTERM)
+    deadline = time.monotonic() + wait
+    while _left(group, aimed) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if _left(group, aimed):
+        _signal(group, aimed, signal.SIGKILL)
+    if under is None:
+        raise OSError("the processes under process %d could not be read from /proc: it alone was ended" % pid)
+
+
+def _signal(group, aimed, kind):
+    """Send `kind` to the group `group`, or else to each of `aimed` ({pid: its start}) that is still that process."""
+    try:
+        if group is not None:
+            os.killpg(group, kind)
+            return
+    except ProcessLookupError:
+        return
+    for one, at in aimed.items():
+        try:
+            if started(one) == at:
+                os.kill(one, kind)
         except ProcessLookupError:
             pass
+
+
+def _left(group, aimed):
+    """Is anything of the group `group`, or of `aimed`, still running (a zombie has ended)? True when /proc cannot be
+    read: not knowing is never "nothing runs"."""
+    table = _proc_table()
+    if table is None:
+        return True
+    if group is not None:
+        return any(in_group == group and state != "Z" for _parent, in_group, state, _at in table.values())
+    return any(one in table and table[one][2] != "Z" and table[one][3] == at for one, at in aimed.items())
+
+
+def _under(pid, table):
+    """The ids of the processes under process `pid` in `table` (_proc_table), its children's children too; None when
+    the table could not be read."""
+    if table is None:
+        return None
+    children = {}
+    for one, (parent, _group, _state, _at) in table.items():
+        children.setdefault(parent, []).append(one)
+    found, todo = [], list(children.get(pid, ()))
+    while todo:
+        one = todo.pop()
+        found.append(one)
+        todo.extend(children.get(one, ()))
+    return found
+
+
+def _stat(pid):
+    """Process `pid`'s (parent, group, state, start) from /proc/<pid>/stat: its 4th, 5th, 3rd and 22nd fields, after
+    the name in parentheses (which may hold spaces). Raises OSError when it cannot be read."""
+    with open("/proc/%d/stat" % pid, encoding="ascii", errors="replace") as handle:
+        fields = handle.read().rpartition(")")[2].split()
+    return int(fields[1]), int(fields[2]), fields[0], int(fields[19])
+
+
+def _proc_table():
+    """{pid: (parent, group, state, start)} of every process now, from /proc; None when it cannot be read, never an
+    empty table in its place. A process that ended while the table was read is left out."""
+    try:
+        ids = [int(entry) for entry in os.listdir("/proc") if entry.isdigit()]
+    except OSError:
+        return None
+    found = {}
+    for one in ids:
+        try:
+            found[one] = _stat(one)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except (OSError, ValueError, IndexError):
+            return None
+    return found
 
 
 #: Windows: this process's job object that ends its members when it closes (end_with_this_process), made at first use.
@@ -229,10 +380,16 @@ def end_with_this_process(pid):
     members when the job's handle closes, which Windows does when this process ends; the child's own children join it
     too; this process's own id puts this process in it, and with it every child it starts from then on, from its
 first instruction (a child joined after it started may have started its own already: the venv's python.exe is a
-launcher that starts the interpreter). Raises OSError when Windows refuses. Elsewhere nothing: the tests' oracle (tests/oracle.py) has pyexiftool ask the
-    kernel to end ExifTool with its parent (PR_SET_PDEATHSIG). Never for a child meant to outlive this process: the
-    server's indexer, the launcher's hand-over."""
+    launcher that starts the interpreter). Raises OSError when Windows refuses. Elsewhere a child is asked this at its
+    own start, and nothing can ask it later: this holds for a child start() made with end_with_this, and raises OSError
+    for any other (pyexiftool asks it of its ExifTool itself, PR_SET_PDEATHSIG). Never for a child meant to outlive
+    this process: the server's indexer, the launcher's hand-over."""
     if os.name != "nt":
+        with _started_lock:
+            held = int(pid) in _started and _started[int(pid)][2]
+        if not held:
+            raise OSError("process %d was not started to end with this one, and off Windows only its start can ask it "
+                          "(processes.start's end_with_this)" % int(pid))
         return
     import ctypes
 
@@ -679,9 +836,7 @@ def started(pid):
     try:
         if os.name == "nt":
             return _started_on_windows(int(pid))
-        with open("/proc/%d/stat" % int(pid), encoding="ascii", errors="replace") as handle:
-            # The 22nd field, after the name in parentheses (which may hold spaces).
-            return int(handle.read().rpartition(")")[2].split()[19])
+        return _stat(int(pid))[3]
     except Exception:
         return None
 

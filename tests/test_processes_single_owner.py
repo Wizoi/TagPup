@@ -1,5 +1,6 @@
-"""What tagpup.core.processes does for the children it starts (hidden, ended with their tree), and that no
-test ends a launcher with terminate(). That nothing else spawns is a line rule in test_rules_have_one_owner (#124)."""
+"""What tagpup.core.processes does for the children it starts (hidden, ended with their tree, held by this process's
+job from their first instruction when they are to end with it), and that no test ends a launcher with terminate(). Its
+arms off Windows are tests/test_on_linux_a_process_tree_ends.py's. That nothing else spawns is a line rule in test_rules_have_one_owner (#124)."""
 import os
 import subprocess
 import sys
@@ -66,6 +67,17 @@ class WhatTheOwnerDoes(unittest.TestCase):
         self.assertTrue(processes._flags(False) & subprocess.CREATE_NO_WINDOW)
         self.assertTrue(processes._flags(True) & subprocess.CREATE_NEW_PROCESS_GROUP)
         self.assertFalse(processes._flags(True) & subprocess.DETACHED_PROCESS)
+
+    @unittest.skipUnless(os.name == "nt", "this process's job is Windows'")
+    def test_a_child_started_to_end_with_this_process_is_in_its_job_before_it_runs(self):
+        # A conversion's ffmpeg: it cannot end before it joins (Windows refuses an ended process), nor run unheld.
+        child = processes.start([sys.executable, "-c", "import time; time.sleep(60)"], end_with_this=True)
+        try:
+            self.assertIn(child.pid, processes.job_members())
+            self.assertIsNone(child.poll(), "and let run")
+        finally:
+            processes.kill_tree(child.pid)
+            child.wait(timeout=30)
 
     def test_kill_tree_ends_a_process_and_its_children(self):
         child = processes.start([sys.executable, "-c",
