@@ -594,6 +594,11 @@ A_ROOT_NOT_RECORDED_WAITS = os.name != "nt"
 ROOT_NOT_RECORDED_SENTENCE = ("%s: no sync has recorded the mounts under this root yet, and a mount not mounted now "
                               "cannot be told from a folder emptied, so no row is removed this time; an applied sync "
                               "records them, and the next one removes what is gone.")
+#: What it says instead while a mount under such a root is not confirmed: no sync records the root until every one is.
+ROOT_KEPT_FIRST_SENTENCE = ("%s: no sync has recorded the mounts under this root yet, and a mount under it is not "
+                            "confirmed, which keeps it from being recorded: no row under this root is removed, wherever "
+                            "under it the file was, until an applied sync confirms every mount under it; the sync after "
+                            "that one removes what is gone.")
 
 #: What an applied whole sync says once it recorded a root's mounts for the first time.
 ROOTS_RECORDED_SENTENCE = ("The mounts under %d root(s) were recorded for the first time (%d mount(s) newly remembered), and no "
@@ -632,7 +637,7 @@ def _mounts_not_confirmed(library, tops):
         if recorded is None:
             continue
         if not mounts_seen.is_recorded(top, recorded):
-            logger.warning(ROOT_NOT_RECORDED_SENTENCE, top)
+            logger.warning(ROOT_KEPT_FIRST_SENTENCE if found.not_confirmed else ROOT_NOT_RECORDED_SENTENCE, top)
             not_recorded.append(top)
         if not found.not_confirmed:
             looked.append(top)
@@ -947,8 +952,9 @@ def could_not_look(result):
     first = counts.get("roots_not_recorded") or 0
     said = []
     if first:
-        said.append("No sync had recorded the mounts under %d root%s yet, so no row was removed; an applied sync records"
-                    " them, and the next one removes what is gone." % (first, "" if first == 1 else "s"))
+        said.append("No sync had recorded the mounts under %d root%s yet, so no row was removed. An applied sync that"
+                    " confirms every mount under a root records it (a mount not confirmed keeps a root from being recorded),"
+                    " and the sync after that removes what is gone." % (first, "" if first == 1 else "s"))
     if folders > first:
         said.append("%d folder%s could not be looked at (a share that did not answer, a folder that would not list, a"
                     " mount under a root not confirmed, or a folder on a network filesystem, never walked)."

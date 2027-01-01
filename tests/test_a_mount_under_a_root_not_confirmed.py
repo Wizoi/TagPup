@@ -364,6 +364,16 @@ class ARootsFirstSync(_ARootOnADisk):
                          "a root was recorded with a mount the table names under it not confirmed")
         self.assertEqual({}, mounts_seen.seen(self.mounts_file))
 
+        # Left that way, every sync holds the root again: what the owner reads names the mount as what keeps it first.
+        with failing if not answering else contextlib.nullcontext():
+            again = self.synced_logging()
+        self.assert_first(again, 3)
+        told = [line for line in self.logged if "no sync has recorded the mounts under this root" in line]
+        self.assertEqual(1, len(told), self.logged)
+        self.assertIn("a mount under it is not confirmed, which keeps it from being recorded", told[0])
+        self.assertNotIn("an applied sync records them", told[0])
+        self.assertIn("a mount not confirmed keeps a root from being recorded", sync.could_not_look(again).sentence)
+
         # The line gone (the container started without it, the dataset still not mounted): the root is first again.
         self.mounted()
         self.assert_first(self.synced_logging(), 3)
