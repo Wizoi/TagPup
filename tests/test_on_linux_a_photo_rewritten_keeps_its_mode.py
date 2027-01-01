@@ -5,7 +5,9 @@ in its photos group (owner, Q13: "A"). The library's rewrite writes the new file
 (tagpup.files.field_values._landed): a new file made as any file is would take TagPup's own group and the umask's mode,
 and the owner's file-share user could no longer write, or even read, the photo it had. Here the new file takes the
 photo's group and mode first, its setuid and setgid left out, its owner TagPup's user; a look at the photo that fails
-before the move refuses the write, the photo as it was. Runs on GitHub's Linux job only; on Windows it skips.
+before the move refuses the write, the photo as it was, and so does a photo of a group TagPup's user is not in, the
+sentence saying which. Until then the new file, a whole copy of the photo, is TagPup's user's alone to read. Runs on
+GitHub's Linux job only; on Windows it skips.
 """
 import errno
 import os
@@ -49,6 +51,36 @@ class APhotoRewrittenOnLinuxKeepsItsMode(unittest.TestCase):
         self.assertEqual(["Places/Harbour"], field_values.opened().read_one(self.photo, ["XMP:Subject"], whole=False)
                          .get("XMP:Subject"))
 
+    def test_the_new_file_is_tagpups_alone_until_it_takes_the_photos_mode(self):
+        real_check, modes = field_values._same_picture, []
+
+        def check(photo, scratch, *args, **options):
+            modes.append(stat.S_IMODE(os.stat(scratch).st_mode))
+            return real_check(photo, scratch, *args, **options)
+        umask = os.umask(0o022)
+        self.addCleanup(os.umask, umask)
+        with mock.patch.object(field_values, "_same_picture", check):
+            field_values.opened().write(self.photo, KEYWORDS)
+        self.assertEqual([0o600], modes, "a copy of the photo others could read while it was written and checked")
+        self.assertEqual(0o664, stat.S_IMODE(os.stat(self.photo).st_mode))
+
+    def test_a_photo_of_a_group_tagpup_is_not_in_is_refused_and_says_so(self):
+        with open(self.photo, "rb") as handle:
+            before = handle.read()
+        # Only root can give a photo a group its user is not in: the refusal is the one Linux answers.
+        refusal = PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        with mock.patch("os.fchown", side_effect=refusal), self.assertRaises(OSError) as refused:
+            field_values.opened().write(self.photo, KEYWORDS)
+        self.assertEqual(errno.EPERM, refused.exception.errno)
+        said = str(refused.exception)
+        self.assertIn("TagPup's user is not in that group", said)
+        self.assertIn("the photo is as it was", said)
+        self.assertNotIn("read-only", said)
+        self.assertNotIn(self.photo, said)
+        with open(self.photo, "rb") as handle:
+            self.assertEqual(before, handle.read())
+        self.assertFalse(os.path.exists(in_place.scratch_of(self.photo)), "the write's own new file is removed")
+
     def test_a_look_at_the_photo_that_fails_before_the_move_refuses_the_write(self):
         with open(self.photo, "rb") as handle:
             before = handle.read()
@@ -68,7 +100,9 @@ class APhotoRewrittenOnLinuxKeepsItsMode(unittest.TestCase):
             field_values.opened().write(self.photo, KEYWORDS)
         self.assertEqual([True], checked, "the picture check passed: the look after it failed")
         self.assertEqual(errno.EACCES, refused.exception.errno)
+        self.assertIn("could not be given the photo's group and mode", str(refused.exception))
         self.assertIn("the photo is as it was", str(refused.exception))
+        self.assertNotIn("read-only", str(refused.exception))
         with open(self.photo, "rb") as handle:
             self.assertEqual(before, handle.read())
         now = os.stat(self.photo)
