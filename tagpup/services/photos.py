@@ -1502,7 +1502,27 @@ def keeping_of(library):
     held = library_settings.read(library)
     others = [other for other in core_library.libraries_in(library.folder, core_library.is_test_library(library.path))
               if other != library]
-    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent, kept_roots(others))
+    return recycle_bin.Keeping(_roots_of(library, held), held.deleted_keep_days, held.deleted_cap_percent,
+                               kept_roots(others))
+
+
+def _roots_of(library, held=None):
+    """The root folders of `library` the TagPup bin keeps its deletes under, native, each once: every line of its
+    settings' library.roots (the folders sync walks; `held`, its settings.read when the caller has it) and the place on
+    this machine of each root of its `roots` table (tagpup.store.roots: the roots its rows are stored by, `@name/...`),
+    so a library whose setting was never given its root's line keeps its deletes all the same (1 live library: one root
+    row, 1,309 photos in its row form, no library.roots line; B2's review, 2027-01-01). The one reader of a library's
+    roots for the bin (keeping_of, kept_roots). paths.UnmappedRoot for a root this machine does not place; the
+    sqlite3.DatabaseError of a file that is no library."""
+    held = library_settings.read(library) if held is None else held
+    table = store_roots.roots_for(library)
+    places = list(held.roots) + [paths.from_row(paths.ROOT_MARK + name, table) for name in sorted(table.logical)]
+    seen, roots = set(), []
+    for place in places:
+        if paths.key(place) not in seen:
+            seen.add(paths.key(place))
+            roots.append(paths.stored(place))
+    return tuple(roots)
 
 
 #: Why nothing is deleted or removed from the TagPup bin while a library file of the home cannot be read (kept_roots):
@@ -1513,16 +1533,16 @@ NEIGHBOUR_NOT_READ = ("TagPup could not read the library file %s in the data fol
 
 
 def kept_roots(libraries):
-    """The root folders of `libraries`, each library's read from its settings (settings.read, which writes nothing): the
-    one reader of the roots the TagPup bin keeps deletes at, a delete's other libraries (keeping_of) and the storage
-    view's (tagpup.services.storage). A library whose roots this machine does not place (paths.UnmappedRoot: brought
+    """The root folders of `libraries`, each library's as the bin reads them (_roots_of, which writes nothing): the
+    roots the TagPup bin keeps deletes at, a delete's other libraries (keeping_of) and the storage view's
+    (tagpup.services.storage). A library whose roots this machine does not place (paths.UnmappedRoot: brought
     here before the Roots dialog placed them) has no folder here to keep a delete in, so none. One whose file is no
     database, or holds no settings (a file copied or half copied in, a library made and not yet stamped: the picker
     offers every .db), is a library whose roots are not known: Refused(NEIGHBOUR_NOT_READ) naming it."""
     roots = []
     for library in libraries:
         try:
-            roots += library_settings.read(library).roots
+            roots += _roots_of(library)
         except paths.UnmappedRoot:
             continue
         except sqlite3.DatabaseError as why:

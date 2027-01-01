@@ -28,6 +28,7 @@ so a photo on a bind mount under its root was kept where neither looked, and a r
 no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...). And
 before the Windows Recycle Bin was removed (unit B2), a delete on Windows went to it and kept nothing here.
 """
+import ast
 import datetime
 import os
 import shutil
@@ -43,6 +44,7 @@ from unittest import mock
 import _winapi
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import roots_library  # noqa: E402
 import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
@@ -270,6 +272,43 @@ class APhotoDeleted(unittest.TestCase):
         self.assertTrue(self.delete(path, for_good=True).ok)
         self.assertFalse(os.path.exists(elsewhere))
         self.assertFalse(os.path.exists(self.kept))
+
+    def test_a_photo_of_a_root_the_roots_setting_does_not_list_is_kept_by_the_roots_row_its_path_is_stored_by(self):
+        # One live library holds a root row and 1,309 photos in its row form, and no library.roots line: the Settings
+        # page's Root folders box cleared after the root was set. Its deletes were all asked "for good" (B2's review).
+        photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        self.assertTrue(library_settings.change(self.library, {library_settings.ROOTS: ""}).ok)
+        converted = roots_library.convert_to_root(self.library.path, self.root, "harbour")
+        self.assertIsNone(converted.refused)
+        self.assertEqual(1, converted.changed)
+        self.assertTrue(library_settings.change(self.library, {library_settings.ROOTS: ""}).ok)
+        self.assertEqual([], library_settings.read(self.library).roots, "the live library's shape")
+        self.assertEqual("@harbour/2026 Harbour/IMG_0001.jpg", self.vl.rows("SELECT path FROM photos")[0][0])
+        result = self.delete(path)
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual((False, 30), (result.details["for_good"], result.details["keep_days"]))
+        self.assertFalse(self.held(photo_id))
+        self.assertEqual([os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0001.jpg")],
+                         self.kept_files(), "kept at the top of its root, as any delete")
+
+    def test_a_librarys_roots_for_the_bin_are_read_in_one_place(self):
+        # Two readers of a library's roots for the bin answered two ways: keeping_of asked the setting alone. Every
+        # Keeping is made by keeping_of, and photos reads a roots attribute in _roots_of alone.
+        made = []
+        for folder, _dirs, files in os.walk(os.path.dirname(os.path.dirname(recycle_bin.__file__))):
+            for name in files:
+                if name.endswith(".py") and name != "recycle_bin.py":
+                    with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                        made += [name] * handle.read().count("recycle_bin.Keeping(")
+        self.assertEqual(["photos.py"], made)
+        with open(photo_actions.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        readers = set()
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef):
+                if any(isinstance(node, ast.Attribute) and node.attr == "roots" for node in ast.walk(function)):
+                    readers.add(function.name)
+        self.assertEqual({"_roots_of"}, readers)
 
     def test_a_kept_folder_that_is_a_link_refuses_the_delete_and_nothing_moves(self):
         photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
