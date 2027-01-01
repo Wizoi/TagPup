@@ -1023,8 +1023,13 @@ SCENARIOS = {
             "server killed outright takes its conversion's ffmpeg with it; a process list that cannot be read is "
             "never 'nothing runs'."),
     "I90": ("apps", "The owner's NAS restarts TagPup's container while an index runs: the container's stop (SIGINT) is "
-            "heard as WinSW's Ctrl+C, even started with it ignored; a version bringing another host has its server "
-            "drained and stopped before the host ends; stopped for the owner, the host stays up idle, its reason said, "
+            "heard as WinSW's Ctrl+C, even started with it ignored; start.py runs the image's host, never one a version "
+            "brings into the app volume. A restart after a file in the app volume changed: at every start, and before "
+            "a rollback, the version is checked against the release zip its install kept beside it (gh offline, the "
+            "image's trust root and signer) or the image's own drop, and one with a file changed, added (a .pyc) or "
+            "linked, older than the image's release, or whose lock is not the image's (\"needs a newer image\", at "
+            "install too) is refused in a sentence and the version before it started, itself checked, or with none "
+            "the host stops, never retrying; stopped for the owner, the host stays up idle, its reason said, "
             "until the container stops, and ends 0. Its server is given an allow-list alone (PATH the tools folders "
             "and /usr/bin:/bin, HOME and the caches in the installed volume, LANG, TZ; no LD_*, no PYTHON*), and the "
             "local door refuses the sidecar's name; refused at start, each in a sentence naming its fix: "
@@ -1354,7 +1359,8 @@ _SCENARIO_FILES = {
     "I91": "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser",
     "I92": "test_on_linux_a_sealed_value",
     "I94": "test_on_linux_a_process_tree_ends",
-    "I90": "test_on_linux_the_host_in_a_container test_the_host_keeps_the_server_running",
+    "I90": "test_on_linux_the_host_in_a_container test_the_host_keeps_the_server_running "
+           "test_a_release_is_installed_whole",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_repairs_trusting_only_its_tools_folder",
