@@ -95,7 +95,7 @@ def start(args, own_group=False, job=None, what=None, end_with_this=False, **kwa
             child.kill()
             child.wait()
             raise
-    _remember(child, what or program_name(args), own_group, end_with_this)
+    _remember(child, what or program_name(args), own_group)
     return child
 
 
@@ -120,9 +120,8 @@ def _ended_with(parent):
     return ask
 
 
-#: The children start() made in this process, {pid: (Popen, entry, started to end with this)}, each dropped when it
-#: is seen to have ended (at the next start() or started_here()): so the list holds no handle of an ended child for
-#: long. And who is told of each.
+#: The children start() made in this process, {pid: (Popen, entry)}, each dropped when it is seen to have ended (at the
+#: next start() or started_here()): so the list holds no handle of an ended child for long. And who is told of each.
 _started = {}
 _listeners = []
 _started_lock = threading.Lock()
@@ -136,16 +135,16 @@ def program_name(args):
 
 
 def _forget_ended():
-    for pid, (child, _entry, _ends) in list(_started.items()):
+    for pid, (child, _entry) in list(_started.items()):
         if child.poll() is not None:
             del _started[pid]
 
 
-def _remember(child, what, own_group, ends):
+def _remember(child, what, own_group):
     entry = {"pid": child.pid, "what": what, "started": started(child.pid), "outlives": bool(own_group)}
     with _started_lock:
         _forget_ended()
-        _started[child.pid] = (child, entry, bool(ends))
+        _started[child.pid] = (child, entry)
         told = list(_listeners)
     for listener in told:
         try:
@@ -160,7 +159,7 @@ def started_here():
     a group of its own to outlive this process. Not their children: Job.members() / job_members() list a held tree."""
     with _started_lock:
         _forget_ended()
-        return [dict(entry) for _child, entry, _ends in _started.values()]
+        return [dict(entry) for _child, entry in _started.values()]
 
 
 def listen(listener):
@@ -380,16 +379,12 @@ def end_with_this_process(pid):
     members when the job's handle closes, which Windows does when this process ends; the child's own children join it
     too; this process's own id puts this process in it, and with it every child it starts from then on, from its
 first instruction (a child joined after it started may have started its own already: the venv's python.exe is a
-    launcher that starts the interpreter). Raises OSError when Windows refuses. Elsewhere a child is asked this at its
-    own start, and nothing can ask it later: this holds for a child start() made with end_with_this, and raises OSError
-    for any other (pyexiftool asks it of its ExifTool itself, PR_SET_PDEATHSIG). Never for a child meant to outlive
+    launcher that starts the interpreter). Raises OSError when Windows refuses. Elsewhere nothing: a child can be
+    asked this only at its own start (PR_SET_PDEATHSIG), so the product asks it there (start's end_with_this), the tests'
+    oracle has pyexiftool ask it of its ExifTool, and this process's own id (tools/run_tests.py's hold on its run) has
+    no counterpart: a run killed there leaves what it started to end on its own. Never for a child meant to outlive
     this process: the server's indexer, the launcher's hand-over."""
     if os.name != "nt":
-        with _started_lock:
-            held = int(pid) in _started and _started[int(pid)][2]
-        if not held:
-            raise OSError("process %d was not started to end with this one, and off Windows only its start can ask it "
-                          "(processes.start's end_with_this)" % int(pid))
         return
     import ctypes
 

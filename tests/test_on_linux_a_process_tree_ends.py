@@ -117,14 +117,13 @@ class AConvertWhileTheOwnerUpdates(unittest.TestCase):
         server.wait(timeout=30)
         wait_until(lambda: gone(ffmpeg), 30, 0.05, "the killed server's ffmpeg to end with it")
 
-    def test_only_a_childs_start_can_ask_that_it_end_with_this_process(self):
-        held = processes.start([sys.executable, "-c", "import time; time.sleep(120)"], end_with_this=True)
-        self.addCleanup(lambda: (held.kill(), held.wait(timeout=30)))
-        processes.end_with_this_process(held.pid)   # it was asked at its start: nothing to do
-        loose = processes.start([sys.executable, "-c", "import time; time.sleep(120)"])
-        self.addCleanup(lambda: (loose.kill(), loose.wait(timeout=30)))
-        with self.assertRaises(OSError):
-            processes.end_with_this_process(loose.pid)
+    def test_a_test_run_and_the_oracles_exiftool_ask_to_end_with_this_process_and_are_never_refused(self):
+        # tools/run_tests.py asks it of its own id as its run begins, tests/oracle.py of an ExifTool pyexiftool started
+        # (which asked PR_SET_PDEATHSIG itself): off Windows neither has a child a later call could hold.
+        processes.end_with_this_process(os.getpid())
+        exiftool = processes.start([sys.executable, "-c", "import time; time.sleep(120)"])  # not asked at its start, as pyexiftool starts one
+        self.addCleanup(lambda: (exiftool.kill(), exiftool.wait(timeout=30)))
+        processes.end_with_this_process(exiftool.pid)
 
     def test_a_process_list_that_cannot_be_read_is_never_nothing_runs(self):
         ffmpeg, (under,) = self.parent(1)
