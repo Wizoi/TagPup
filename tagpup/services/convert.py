@@ -46,7 +46,8 @@ How one conversion goes, the original kept until its copy is in place and holds 
    (clip_convert), and its fingerprint recorded as `made`. What the copy carries is written over that packet (step 4):
    TagPup's fields win, every other property of it is kept (xmp_packet.edit).
 4. Onward (_onward, the forward run's and the settle's alike), under the lock: the temp renamed into place (a same-name
-   conversion deletes the original first, its name being the copy's); the row moved to the new name and made to say
+   conversion deletes the original first, its name being the copy's, once its volume says it would let the copy take the
+   name: names.refused); the row moved to the new name and made to say
    what the copy holds, in one transaction; the carry written into the copy (CARRIED, file_changes.write_fields: only
    what differs; the Date Taken into its XMP and its QuickTime headers in one patch, as a clip's date is saved,
    fields.date_taken_fields: ffmpeg carries no date, clip_convert; no clip holds one no header can, before 1904 or
@@ -70,7 +71,8 @@ disk'):
 nowhere, the temp is removed by the scratch rule (file_changes.removed_scratch: never one written in the last minutes)
 and the file taken out of the change (or a conflict, when the original changed); in the temp, the conversion is let go
 (temp removed, file taken out) unless a same-name original is gone already (then it is renamed into place); at the new
-name, the rest of step 4 is done. A carry that fails, or an original that could not be deleted, leaves the file
+name, the rest of step 4 is done; under both (off Windows, a kill between names.move's link and its unlink: one file),
+the move is finished first (names.finish_move) and the copy is at the new name. A carry that fails, or an original that could not be deleted, leaves the file
 `writing` and the original where it was, for the next settle. Never undone (journal.UNDO_CHECKS): the original is
 deleted.
 
@@ -505,6 +507,12 @@ def _onward(library, fields, row, forward, result, problem=None):
     renamed = row.new_path is not None
     temp = clip_convert.temp_of(target)
     made = row.after.get("made")
+    if not forward:
+        # Off Windows a kill between a link and its unlink left the copy under two names, one file: its temp and the
+        # name names.refused asked for, or its temp and its name (names.move), when the move is finished first, so
+        # the copy is found in place and carried onward, never let go.
+        names.finish_move(names.link_asked(temp), temp)
+        names.finish_move(temp, target)
     in_temp = _is_copy(temp, made)
     in_target = not in_temp and _is_copy(target, made)
     if not in_temp and not in_target:
@@ -522,6 +530,10 @@ def _onward(library, fields, row, forward, result, problem=None):
             if forward:
                 if file_changes.fingerprint(source) != row.before:
                     return _given_up(library, row, temp, result, CHANGED)
+                # Its copy takes the original's name: a volume that would refuse the move is known before the delete.
+                cannot = names.refused(temp)
+                if cannot:
+                    return _given_up(library, row, temp, result, NOT_RENAMED % cannot)
                 clip_makings.stop(source)   # a copy asked for since the first stop holds the original open
                 kept = _removed_for_good(source)
                 if kept:
@@ -532,7 +544,7 @@ def _onward(library, fields, row, forward, result, problem=None):
         elif file_changes.fingerprint(source) != row.before:
             return _given_up(library, row, temp, result, CHANGED)
         try:
-            os.rename(temp, target)
+            names.move(temp, target)
         except FileExistsError:
             return _given_up(library, row, temp, result, NAME_TAKEN)
         except OSError as e:

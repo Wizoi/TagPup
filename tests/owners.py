@@ -189,6 +189,10 @@ SCENARIOS = {
             "every page shows and the list are one answer with nothing walked, after a restart and a sync of the CLI's; "
             "an Include, an Ignore, its undo and a change of the roots count at the next ask; no other reader of the "
             "sync's record says a path."),
+    "F24": ("files", "A move to a name no file may hold never lands on a file, on Linux as on Windows: of two "
+            "renames to one name the first wins and the second is refused, its photo put back; a volume that will not "
+            "link is refused in a sentence, nothing copied; a Smart Rename killed between a move's link and its unlink "
+            "is finished by the next start, one name left and no temporary one for the index to take for a photo."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
@@ -1251,6 +1255,7 @@ _SCENARIO_FILES = {
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "F20": "test_a_folder_made_for_the_library",
     "F21": "test_the_folders_to_review_have_one_source",
+    "F24": "test_a_rename_stopped_part_way test_on_linux_a_move_never_lands_on_a_file",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
@@ -1701,7 +1706,8 @@ _SIZES = {
         "test_iptc_block_edits_what_it_owns test_keyword_fields test_layers test_library_registry_race "
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
-        "test_on_linux_a_photo_rewritten_keeps_its_mode test_on_linux_every_module_imports "
+        "test_on_linux_a_move_never_lands_on_a_file test_on_linux_a_photo_rewritten_keeps_its_mode "
+        "test_on_linux_every_module_imports "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "

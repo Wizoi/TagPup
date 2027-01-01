@@ -1,4 +1,4 @@
-"""A Smart Rename stopped part way is finished by the next start, and the index follows the files (scenario F1).
+"""A Smart Rename stopped part way is finished by the next start, and the index follows the files (scenarios F1, F24).
 
 The owner renames a folder's photos; the process is killed between the plan and the rows being moved, the share lets go
 of a file, or a copy of a photo lands where one is to go. What is left is settled by what each file is: the next start
@@ -10,6 +10,13 @@ saved or not (#1952); nor is it after the index gives it an identity, a write ou
 on a volume that gives no file id is refused with a sentence before anything is written (owner decision 2026-10-15: no weaker recognition by size
 and modified time; 791 of 791 rename plans in the three live libraries carry an id, counted that day). Real JPEGs made
 here, the rows seeded as the indexer stores them; a crash is a BaseException at a step of the rename.
+
+Off Windows a move is a link then an unlink (names.move; F24): a kill between the two leaves one file under two names,
+and the next start finishes it -- in either pass, and moving a file aside -- leaving no temporary name behind for the
+index to take for another photo; of two renames to one name the first wins and the second is refused, its photo put
+back. Run here on NTFS, which links too, with the move made as off Windows (names.BY_LINK). The three kills fail on the
+_settle_renames before L2 of linux-install: a tmp_rename_ name is left beside the photo (either pass), and a file under
+both names is a conflict (the move aside).
 
 Lifted: test_rename_settle_knows_a_copy (its two plans-without-file-ids tests are deleted: no live plan lacks an id),
 test_a_case_only_rename_settles (#283), test_smart_rename_stays_put and test_rename_keeps_the_index (15 tests of
@@ -43,7 +50,7 @@ from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.files import names as file_names  # noqa: E402
 import page_writes  # noqa: E402
-from tagpup.services import file_changes, tagging, photos as photo_actions  # noqa: E402
+from tagpup.services import file_changes, file_only, tagging, photos as photo_actions  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.store import db  # noqa: E402
@@ -187,6 +194,111 @@ class ACopyOfThePhoto(RenameCase):
         self.assertEqual((self.new, "applied"), (self.path_of_row(), self.status(change)))
 
 
+class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
+    """Rapid Smart Renames of a folder, off Windows, the server killed part way through one."""
+
+    def setUp(self):
+        super().setUp()
+        off_windows = mock.patch.object(file_names, "BY_LINK", True)   # the kill and the next start alike
+        off_windows.start()
+        self.addCleanup(off_windows.stop)
+
+    def killed_at_unlink(self, nth, renames=None, files_only=False):
+        """A Smart Rename of the photo (or file_changes.rename of `renames`, asides worked out; file_only.rename of them,
+        `files_only`) killed the `nth` time a move of a file in the folder has linked its new name and not yet unlinked
+        its old."""
+        real, calls = os.unlink, []
+
+        def unlink(path, *args, **kwargs):
+            if os.path.dirname(str(path)) == self.folder:
+                calls.append(path)
+                if len(calls) == nth:
+                    raise Crash("killed between the link and the unlink")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(file_names.os, "unlink", unlink):
+            with self.assertRaises(Crash):
+                if renames is None:
+                    photo_actions.smart_rename(self.library, [self.a], "Regatta", FORMAT, field_values.opened())
+                elif files_only:
+                    file_only.rename(renames, {})
+                else:
+                    file_changes.rename(self.library, "smart rename", renames, file_names.aside_for(renames))
+        return self.last_change()
+
+    def inodes(self):
+        return {name: os.stat(os.path.join(self.folder, name)).st_ino for name in self.names()}
+
+    def assert_renamed_at_the_next_start(self, change, left):
+        self.assertEqual(left, len(self.names()), self.names())
+        self.assertEqual(1, len(set(self.inodes().values())), "a kill there leaves one file under two names")
+        self.assertEqual(1, self.settle())
+        self.assertEqual([NEW_NAME], self.names(), "a second name was left for the index to take for another photo")
+        self.assertEqual((self.new, "applied"), (self.path_of_row(), self.status(change)))
+        self.assertEqual(["", "Rowan Thackeray"], self.faces_at(self.new), "a name given by hand was lost")
+        self.assertEqual(VECTOR, self.vector_at(self.new))
+
+    def test_killed_in_the_first_pass_is_renamed_at_the_next_start(self):
+        ino = os.stat(self.a).st_ino
+        change = self.killed_at_unlink(1)
+        self.assertEqual(2, sum(name.startswith("tmp_rename_") or name == "IMG_0001.jpg" for name in self.names()))
+        self.assert_renamed_at_the_next_start(change, 2)
+        self.assertEqual(ino, os.stat(self.new).st_ino, "the photo was copied, not moved")
+
+    def test_killed_in_the_second_pass_is_recorded_at_the_next_start(self):
+        change = self.killed_at_unlink(2)
+        self.assertIn(NEW_NAME, self.names())
+        self.assert_renamed_at_the_next_start(change, 2)
+
+    def test_killed_moving_aside_the_file_in_its_way_both_are_where_they_go(self):
+        shutil.copy2(self.a, self.new)
+        ids = {path: os.stat(path).st_ino for path in (self.a, self.new)}
+        change = self.killed_at_unlink(1, renames={self.a: self.new})
+        self.assertEqual(["IMG_0001.jpg", NEW_NAME, ASIDE], self.names())
+        self.settle()
+        self.assertEqual([NEW_NAME, ASIDE], self.names())
+        self.assertEqual(ids[self.a], os.stat(self.new).st_ino, "the photo is not under its new name")
+        self.assertEqual(ids[self.new], os.stat(os.path.join(self.folder, ASIDE)).st_ino)
+        self.assertEqual((self.new, "applied"), (self.path_of_row(), self.status(change)))
+
+    def test_in_a_folder_no_library_holds_killed_in_either_pass_the_next_smart_rename_renames_it_once(self):
+        # No journal there, so nothing settles the kill: the owner's remedy is Smart Rename again (file_only.rename).
+        for nth in (1, 2):
+            for temporary_first in (False, True):
+                with self.subTest(nth=nth, temporary_first=temporary_first):
+                    photo = self.make("P%d%d.jpg" % (nth, temporary_first))
+                    new = os.path.join(self.folder, "Regatta %d%d.jpg" % (nth, temporary_first))
+                    ino = os.stat(photo).st_ino
+                    self.killed_at_unlink(nth, {photo: new}, files_only=True)
+                    left = [os.path.join(self.folder, name) for name in self.names()
+                            if os.stat(os.path.join(self.folder, name)).st_ino == ino]
+                    self.assertEqual(2, len(left), "a kill there leaves one file under two names")
+                    # The folder read again: each of its names planned, the one it keeps first or its temporary one.
+                    left.sort(key=lambda path: os.path.basename(path).startswith("tmp_rename_") != temporary_first)
+                    again = {path: file_names.numbered(new, 2) if os.path.basename(path).startswith("tmp_rename_")
+                             else new for path in left}
+                    file_only.rename(again, {})
+                    self.assertEqual([new], [os.path.join(self.folder, name) for name in self.names()
+                                             if os.stat(os.path.join(self.folder, name)).st_ino == ino])
+                    self.assertEqual(1, os.stat(new).st_nlink, "the photo under a second name still")
+
+    def test_two_renames_to_one_name_the_first_wins_and_the_second_is_refused(self):
+        for by_link in (False, True):
+            with self.subTest(by_link=by_link), mock.patch.object(file_names, "BY_LINK", by_link):
+                b = self.make("b%d.jpg" % by_link, preserved="b%d.jpg" % by_link)
+                target = os.path.join(self.folder, "Regatta - %d.jpg" % by_link)
+                ino = os.stat(self.a).st_ino
+                # Both planned before either ran: neither saw a file in its way.
+                file_names.rename_all({self.a: target}, aside={})
+                with self.assertRaises(file_names.RenameFailed) as refused:
+                    file_names.rename_all({b: target}, aside={})
+                self.assertIn("Every photo was put back", refused.exception.message())
+                self.assertTrue(os.path.isfile(b), "the second photo is not back under its name")
+                self.assertEqual((ino, 1), (os.stat(target).st_ino, os.stat(target).st_nlink), "the second landed on it")
+                self.assertFalse([name for name in self.names() if name.startswith("tmp_rename_")])
+                file_names.rename_all({target: self.a}, aside={})
+
+
 class TheIndexFollowsTheFiles(RenameCase):
     """Rows carry vectors and faces named by hand: each goes with its file, and none is merged into another."""
 
@@ -243,7 +355,7 @@ class SmartRenameStaysPut(RenameCase):
     def test_a_failure_part_way_puts_every_photo_back(self):
         others = [self.make(name, preserved=name) for name in ("b.jpg", "c.jpg")]
         before = self.names()
-        real, calls = os.rename, []
+        real, calls = file_names.move, []
 
         def rename(src, dst):
             calls.append(src)
@@ -252,7 +364,7 @@ class SmartRenameStaysPut(RenameCase):
                 raise PermissionError("the file is open in another program")
             return real(src, dst)
 
-        with mock.patch("os.rename", side_effect=rename):
+        with mock.patch.object(file_names, "move", side_effect=rename):
             result = photo_actions.smart_rename(self.library, [self.a] + others, "Regatta", "{grouping} - {index}",
                                                 field_values.opened())
         self.assertFalse(result.ok)

@@ -27,6 +27,7 @@ fails the test (AnOldClipInTheLibrary). Skipped, saying so, without ffmpeg or
 ExifTool. Fictional names only.
 """
 import contextlib
+import errno
 import io
 import json
 import os
@@ -53,8 +54,8 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import fields, paths, processes  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.files import (clip_carry, clip_convert, clip_fields, containers, field_values, in_place, recycle_bin,  # noqa: E402
-                          shares, thumbs, video_frames)
+from tagpup.files import (clip_carry, clip_convert, clip_fields, containers, field_values, in_place, names,  # noqa: E402
+                          recycle_bin, shares, thumbs, video_frames)
 from tests import oracle  # noqa: E402
 from tagpup.services import batches, clip_makings, convert, file_changes, sync, tagging  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
@@ -446,7 +447,7 @@ class CutShort(AnOldClipInTheLibrary):
                 return real(path, *args, **kwargs)
             return look
         with mock.patch.object(os, "stat", hang(os.stat)), mock.patch.object(os, "remove", hang(os.remove)), \
-                mock.patch.object(os, "rename", hang(os.rename)), mock.patch.object(shares, "LISTING_WAIT", 0.1), \
+                mock.patch.object(names, "move", hang(names.move)), mock.patch.object(shares, "LISTING_WAIT", 0.1), \
                 mock.patch.object(convert, "_reached", side_effect=lambda step: step == "temp verified" and asleep.set()):
             result = self.convert(self.source)
             asleep.clear()
@@ -609,6 +610,42 @@ class CutShort(AnOldClipInTheLibrary):
         self.settled()
         self.assert_converted(source, photo_id, TITLE)
 
+    def killed_in_a_move(self, source, between=clip_convert.SUFFIX):
+        """Killed off Windows between a link and its unlink (names.BY_LINK): the unlink of a name ending `between`, the
+        temp's by default, as names.move puts the copy at its name."""
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if str(path).endswith(between):
+                raise Crash("killed between the link and the unlink")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(names, "BY_LINK", True), mock.patch.object(os, "unlink", unlink):
+            with self.assertRaises(Crash):
+                self.convert(source)
+
+    def test_killed_off_windows_between_putting_its_copy_at_its_name_and_taking_its_temp_away_it_is_finished_by_the_settle(self):
+        for name in ("slipway.wmv", "dock.mp4"):
+            with self.subTest(name):
+                source, photo_id = self.clip(name)
+                self.killed_in_a_move(source)
+                temp = clip_convert.temp_of(clip_convert.target_of(source))
+                self.assertEqual([os.path.basename(temp)], self.leftovers(), "the copy under its temp and its name")
+                self.settled()
+                self.assertEqual(["done"], self.converted_states(photo_id), "the conversion done, never let go")
+                self.assert_converted(source, photo_id, TITLE)
+
+    def test_an_mp4_of_its_own_name_killed_off_windows_as_it_asks_its_volume_to_link_is_kept_by_the_settle(self):
+        source, photo_id = self.clip("dock.mp4")
+        before = self.read_bytes(source)
+        self.killed_in_a_move(source, between=names.LINK_ASKED)
+        self.assertTrue(any(name.endswith(names.LINK_ASKED) for name in os.listdir(self.folder)), "the asked name left")
+        self.settled()
+        self.assertEqual(before, self.read_bytes(source), "the original as it was")
+        self.assertEqual([], [name for name in os.listdir(self.folder) if name.endswith(names.LINK_ASKED)
+                              or name.endswith(clip_convert.SUFFIX)], "neither the temp nor its second name left")
+        self.assertEqual([], self.converted_states(photo_id), "taken out of the change")
+
 
 class Refused(AnOldClipInTheLibrary):
 
@@ -659,6 +696,22 @@ class Refused(AnOldClipInTheLibrary):
         self.assertEqual((0, convert.NOT_DELETED % "it is open in another program"), (result.changed, result.message()))
         self.assertEqual(before, self.read_bytes(source), "the original kept: its copy would take its name")
         self.assertEqual([], self.leftovers())
+
+    def test_an_mp4_of_its_own_name_on_a_volume_that_will_not_link_keeps_its_original_and_says_why(self):
+        source, photo_id = self.clip("dock.mp4")
+        before = self.read_bytes(source)
+
+        def refused(*args, **kwargs):
+            raise OSError(errno.EPERM, "Operation not permitted")
+
+        with mock.patch.object(names, "BY_LINK", True), mock.patch.object(os, "link", refused):
+            result = self.convert(source)
+        self.assertEqual(0, result.changed)
+        self.assertIn(names.REFUSED[errno.EPERM], result.message())
+        self.assertIn("the original is as it was", result.message())
+        self.assertEqual(before, self.read_bytes(source), "the original kept: its copy could not take its name")
+        self.assertEqual([], self.leftovers())
+        self.assertEqual([], self.converted_states(photo_id), "taken out of the change, nothing left to settle")
 
     def test_a_clip_another_program_writes_while_it_is_read_is_refused_before_anything_is_planned(self):
         # A player's or an editor's save lands while the conversion reads the clip (ExifTool, its XMP, ffprobe: seconds),

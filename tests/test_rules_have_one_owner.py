@@ -80,6 +80,11 @@ RULES = (
     # auth.HARDENING holds them and auth.Hardened sends them on every answer at every door.
     ("the browser's rules are auth.HARDENING, sent by auth.Hardened", os.path.join("tagpup", "web", "auth.py"),
      r"\bHARDENING\b|[\"'](Content-Security-Policy|X-Frame-Options|Referrer-Policy|X-Content-Type-Options)[\"']", ()),
+    # A move to a name no file may hold is names.move: POSIX's rename lands on a file at the name, where Windows'
+    # refuses, and nine moves relied on the refusal (linux-install L2). The install's prune renames a version folder of
+    # its own to `<name>.partial` under INSTALL_LOCK: a folder, which a link cannot move.
+    ("a file is moved to a free name by names.move", os.path.join("tagpup", "files", "names.py"),
+     r"\bos\.(rename|link)\(", (os.path.join("tagpup", "deploy", "install.py"),)),
 )
 
 

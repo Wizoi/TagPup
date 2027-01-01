@@ -39,7 +39,7 @@ from test_a_file_holds_what_exiftool_kept import flip_a_picture_byte  # noqa: E4
 
 from tagpup.core import fields, paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import containers, field_values, images, in_place  # noqa: E402
+from tagpup.files import containers, field_values, images, in_place, names  # noqa: E402
 from tests import oracle  # noqa: E402
 from tagpup.services import file_only  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -297,7 +297,7 @@ class ASmartRename(Base):
         self.assert_library_unchanged()
 
     def test_one_interrupted_part_way_puts_every_name_back(self):
-        real = os.rename
+        real = names.move
         calls = []
 
         def failing(source, target, *args, **kwargs):
@@ -307,7 +307,7 @@ class ASmartRename(Base):
             return real(source, target, *args, **kwargs)
 
         original = self.names()
-        with mock.patch("os.rename", failing):
+        with mock.patch.object(names, "move", failing):
             reply = self.rename(self.loose)
         self.assertEqual(500, reply.status_code, reply.data)
         self.assertEqual(original, self.names(), "a name was left changed, or a temporary one left behind")

@@ -38,7 +38,7 @@ import uuid
 from typing import NamedTuple
 
 from tagpup.core import paths
-from tagpup.files import clip_convert, shares
+from tagpup.files import clip_convert, names, shares
 
 #: The subfolder of the holding area that arrivals are written in until they are whole.
 PARTS = "parts"
@@ -115,7 +115,7 @@ def claim(folder, part):
     Raises FileNotFoundError when neither the part nor the held file is there."""
     target = path_of(folder, part.sha256)
     try:
-        os.rename(part.path, target)
+        names.move(part.path, target)
     except FileExistsError:
         drop(part.path)
     except FileNotFoundError:
@@ -305,7 +305,7 @@ def copy_into(folder, name, target, tag):
             os.fsync(out.fileno())
         if digest.hexdigest() != name:
             raise ValueError("the held file no longer holds what was received")
-        os.rename(part, target)
+        names.move(part, target)
     except BaseException:
         try:
             drop(part)
