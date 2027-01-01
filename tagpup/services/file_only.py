@@ -271,12 +271,13 @@ def _one_name_each(renames):
     return {old: new for old, new in renames.items() if paths.key(old) not in gone}
 
 
-def delete(photo_path, for_good=False):
-    """Delete a photo of no root of the library (Just look) and forget nothing: it has no row. TagPup's bin keeps only a
-    file of a root, so it is asked, and deleted for good once confirmed (recycle_bin.delete_file with no Keeping).
+def delete(photo_path, for_good, keeping):
+    """Delete a photo of a folder the library does not hold (Just look) and forget nothing: it has no row. Kept in
+    TagPup's bin by `keeping` (the library's recycle_bin.Keeping) as a held photo is when it is under one of the
+    library's roots (a folder ignored, or not synced yet); under none, asked, and deleted for good once confirmed.
     details: `removed` None; `for_good`, `why_for_good` and `keep_days` as recycle_bin says them."""
     result = Result(attempted=1)
-    went = send(photo_path, for_good, result)
+    went = send(photo_path, for_good, result, keeping)
     if went is None:
         return result
     result.changed = 1

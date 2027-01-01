@@ -1439,8 +1439,9 @@ def delete(library, photo_path, fields, for_good=False):
     The file goes first. A photo that could not be moved stays in the library, and its
     rows with it.
 
-    A photo of a folder the library does not hold (Just look) is in none of its roots, where TagPup's bin is: it is
-    asked, deleted for good once confirmed, and nothing else happens: it has no row to forget (tagpup.services.file_only).
+    A photo of a folder the library does not hold (Just look) is kept in TagPup's bin as a held photo is when it is
+    under one of the library's roots, and under none it is asked, deleted for good once confirmed; nothing else
+    happens: it has no row to forget (tagpup.services.file_only).
 
     Only an existing photo or clip FILE is deleted, in a held folder or not: a folder, a .txt, a
     path that is not there or ends in a separator is refused, and nothing is moved (#520). It is renamed into TagPup's
@@ -1470,14 +1471,14 @@ def delete(library, photo_path, fields, for_good=False):
         if why:
             result.refuse(why)
             return result
-        if loose:
-            result = file_only.delete(photo_path, for_good)
-            result.details.update({file_only.FILE_ONLY: result.changed, file_only.WITH_ROWS: 0})
-            return result
         try:
             keeping = keeping_of(library)
         except Refused as why:
             result.refuse(str(why))
+            return result
+        if loose:
+            result = file_only.delete(photo_path, for_good, keeping)
+            result.details.update({file_only.FILE_ONLY: result.changed, file_only.WITH_ROWS: 0})
             return result
         change_id, rows = plan_deletes(library, [(_photo_id_at(library, photo_path), photo_path, for_good, None)])
         try:
