@@ -598,6 +598,24 @@ describe("Sign-in and doors", () => {
     assert.ok(ctx.server.urls().at(-1).endsWith("/api/accounts/events?door=public"));
   });
 
+  test("a day's mark passed through a link names the link and its maker under Who, never someone unknown", async (t) => {
+    const MARKS = [
+      { id: 12, at: "2026-12-31T09:00:00Z", person_id: null, kind: "passed a day's mark", address: null,
+        detail: "a day of many downloads, 3, through link 7, made by person 2", door: null },
+      { id: 11, at: "2026-12-31T08:00:00Z", person_id: null, kind: "passed a day's mark", address: null,
+        detail: "a day of many views, 900, through link 4", door: null },
+      { id: 10, at: "2026-12-31T07:00:00Z", person_id: 1, kind: "passed a day's mark", address: null,
+        detail: "a day of many downloads, 40", door: null },
+      { id: 9, at: "2026-12-31T06:00:00Z", person_id: null, kind: "failed", address: "203.0.113.5",
+        detail: "through link 7, made by person 2", door: "public" }];
+    const ctx = await signin(t, (server) => server.on("/api/accounts/events",
+      { success: true, doors_since: null, kinds: ["failed", "passed a day's mark"], more: false, events: MARKS }));
+    const rows = [...ctx.document.querySelectorAll("tr[data-event]")].map((row) => [...row.children].map((cell) => cell.textContent));
+    assert.deepEqual(rows.map((cells) => cells[1]), ["Link 7, made by Wren Holloway", "Link 4", "Ada Warden", "Someone unknown"],
+      "a link's mark names the link and its maker (none: removed since); a person's, them; a detail alone names no link");
+    assert.match(rows[0][3], /a day of many downloads, 3, through link 7, made by wren/);
+  });
+
   test("Google's client: a refusal keeps what was typed; Remove is asked first and the ways are read again", async (t) => {
     let set = PROVIDERS;
     const ctx = await signin(t, (server) => server

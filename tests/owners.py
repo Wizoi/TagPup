@@ -1323,7 +1323,8 @@ _SCENARIO_FILES = {
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
     "I104": ("test_a_script_that_takes_every_original_is_told_once test_recording_what_family_look_at "
-             "test_the_admin_sees_what_was_sent_in_a_browser scenario-the-admin-sees-what-family-looked-at"),
+             "test_the_admin_sees_what_was_sent_in_a_browser test_the_admin_reads_which_link_passed_a_mark_in_a_browser "
+             "scenario-the-admin-sees-what-family-looked-at"),
     "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
             "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
@@ -1723,6 +1724,7 @@ _SIZES = {
         "test_going_through_status_s_tabs_in_a_browser "
         "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_the_admin_undoes_a_change_of_another_library_in_a_browser test_the_admin_sees_what_was_sent_in_a_browser "
+        "test_the_admin_reads_which_link_passed_a_mark_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_the_faces_header_fits_a_phone_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "

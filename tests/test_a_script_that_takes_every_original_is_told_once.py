@@ -16,14 +16,14 @@ from unittest import mock
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 from test_a_person_keeps_collections import Collections  # noqa: E402
 from test_a_stranger_opens_a_public_link import STRANGER  # noqa: E402
 from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
+from tagpup import config  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.services import accounts, alerts, usage  # noqa: E402
+from tagpup.services import accounts, alerts, link_tokens, share_links, usage  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as usage_store  # noqa: E402
@@ -447,23 +447,29 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         self.assertEqual([(alerts.MANY_DOWNLOADS, 4)], self.told, "the photo put in, a fourth")
 
 
-class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
+class AnAlertNotQueuedIsAskedAgain(Collections):
     """Six links past the mark in one hour spend the kind's budget (alerts.PER_HOUR): the one not queued is asked again
     at its first picture RETELL_SECONDS later, never lost for the day and never asked at every picture; what it keeps of
-    the day stays bounded by its last mark."""
+    the day stays bounded by its last mark. The link is one the admin made (share_links.make), its answers counted as
+    the public door's after_request counts them (usage.served, by its token's hash)."""
 
     def setUp(self):
-        self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
+        super().setUp()
         self.now = datetime.datetime(2026, 12, 30, 9, 0, tzinfo=datetime.timezone.utc)
+        trip = self.made(self.warden, "Lake trip")
+        kite = self.add_photo("Lake/kite.jpg", {"XMP-xmpMM:DocumentID": "xmp.did:kite"})   # as the indexer records one
+        self.assertEqual(1, self.post(self.warden, "/add", {"id": trip, "photos": [kite]})[1]["added"])
+        with mock.patch.object(alerts, "tell", return_value=True):
+            made = share_links.make(self.library, "warden", trip)
+        self.link_id, self.link = made["id"], (usage.LINK, link_tokens.hash_of(made["token"]))
         for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
                         mock.patch.object(usage, "_now", side_effect=lambda: self.now),
                         mock.patch.object(usage._Writer, "_start", return_value="not started")):
             patched.start()
             self.addCleanup(patched.stop)
-        self.link = (usage.LINK, "a link's hash")
 
     def take(self, n, kind=usage.FULL):
-        return usage.served(self.link, kind, ("photo", n), home=self.home)
+        return usage.served(self.link, kind, ("photo", n), home=config.data_dir())
 
     def test_the_first_picture_a_while_later_asks_again_until_it_is_queued(self):
         with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
@@ -475,6 +481,10 @@ class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
             self.assertEqual([alerts.MANY_DOWNLOADS], [kind for kind, _ in self.take(4)])
             self.take(5)
         self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
+        said = self.warden.get("/library/api/accounts/events", base_url=REMOTE,
+                               query_string={"kind": accounts.MARK_PASSED}).get_json()["events"]
+        self.assertEqual(["%s, 4, through link %d, made by person %d" % (alerts.MANY_DOWNLOADS, self.link_id, self.admin)],
+                         [event["detail"] for event in said], "the alert queued, one event naming the link")
 
     def test_a_budget_spent_all_day_keeps_the_day_bounded(self):
         """alerts.tell answers False all day: each minute's first thumbnail asks once (the first mark, then the louder),

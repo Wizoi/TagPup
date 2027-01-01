@@ -66,7 +66,7 @@ import time
 from typing import NamedTuple, Optional, Tuple
 
 from tagpup.core import dates
-from tagpup.core.result import NotFound, Refused, Unavailable
+from tagpup.core.result import Refused, Unavailable
 from tagpup.services import accounts as accounts_service
 from tagpup.services import activity, alerts, share_links
 from tagpup.store import db, derived
@@ -260,14 +260,15 @@ _taken = _Taken()
 
 def _who_passed(home, who, alert, n):
     """The accounts event of the home `home` naming who set off `alert` of `n` (accounts.mark_event): the person, or the
-    public link and its maker. Logged when it cannot be written, never raised into the answer."""
+    public link and its maker (a share row is never deleted: a counted link's hash always names one). Logged when the
+    file cannot be written, never raised into the answer."""
     try:
         if who[0] == PERSON:
             accounts_service.mark_event(accounts_service.file_in(home), alert, n, who[1])
         else:
             link, maker = share_links.maker_of(home, who[1])
             accounts_service.mark_event(accounts_service.file_in(home), alert, n, maker, link=link)
-    except (Unavailable, NotFound) as error:
+    except Unavailable as error:
         logger.warning("Who set off the alert %r could not be written to the accounts file: %s", alert, error)
 
 
