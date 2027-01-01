@@ -27,9 +27,10 @@ from test_the_remote_door import REMOTE, SIGNED  # noqa: E402
 from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.config import data_dir  # noqa: E402
-from tagpup.services import alerts, days_changes, https_json, link_tokens, share_links, usage  # noqa: E402
+from tagpup.services import (alerts, days_changes, https_json, link_tokens, security_settings, share_links,  # noqa: E402
+                             usage)
 from tagpup.services.sources import drop  # noqa: E402
-from tagpup.store import db, gather  # noqa: E402
+from tagpup.store import accounts, db, gather  # noqa: E402
 
 SET = "/api/activity/security/set"
 INSTANT = "%Y-%m-%dT%H:%M:%SZ"
@@ -195,7 +196,8 @@ class ALoweredBudget(AHome):
         self.assertEqual(400, self.tightened("per_day", 0)[0])
         self.tighten("per_hour", 10)
         self.tighten("per_day", 40)
-        self.assertEqual((10, 40), sender._budget(),
+        self.assertEqual((10, 40), tuple(security_settings.value(key, accounts.file_in(data_dir()))
+                                         for key in ("per_hour", "per_day")),
                          "more alerts loosen nothing: raised past the default (Q2)")
         self.assertEqual("The phone's alerts of one kind in an hour is 3 to 10, in whole numbers.",
                          self.tightened("per_hour", 11)[1]["error"])
