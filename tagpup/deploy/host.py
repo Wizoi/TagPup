@@ -64,7 +64,9 @@ installer wrote.
 - Off Windows the host runs only in TagPup's container (IN_A_CONTAINER; docs/plans/linux-install.md, "The container"),
   where its server's variables are an allow-list alike: PATH the tools folder's program folders and /usr/bin:/bin
   (POSIX_PATH), HOME and the Hugging Face and torch caches in the installed folder (the image's root is read-only),
-  LANG and TZ (FROM_POSIX), and serving.CONTAINER, set by this host alone; never LD_* nor PYTHON*. A machine.json
+  LANG and TZ (FROM_POSIX), and serving.CONTAINER, set by this host alone; never LD_* nor PYTHON*, but the two it
+  sets itself: PYTHONDONTWRITEBYTECODE (below) and PYTHONNOUSERSITE (HOME is in the app volume, so a user site there
+  would run at every start, outside the check, whatever way the image's Python was made). A machine.json
   giving TAGPUP_ALLOWED_HOSTS stops it, said: the local door answers the container's own loopback alone, with no
   sign-in, and the sidecar reaches the remote door by TAGPUP_REMOTE_HOSTS' names (security.refusal refuses them at
   the local door). Stopped for the owner -- refused at its start, or any reason `Host._stop` keeps -- it stays up,
@@ -247,7 +249,7 @@ def environment(installed, home, machine, tools, environ=None, container=IN_A_CO
     if container:   # no bytecode beside a version's files: its start removes what another Python wrote
         given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
                       "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1",
-                      "PYTHONDONTWRITEBYTECODE": "1"})
+                      "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"})
     given.update(machine.doors)
     return given
 

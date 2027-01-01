@@ -784,10 +784,11 @@ class TheHost(unittest.TestCase):
         self.assertEqual({"LANG", "TZ", "PATH", "HOME", "HF_HOME", "TORCH_HOME", serving.CONTAINER, "TAGPUP_HOME",
                           "TAGPUP_SERVERS", "TAGPUP_RESOURCES", deploy.UNDER_HOST, "TEMP", "TMP", "GH_CONFIG_DIR",
                           "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TAGPUP_REMOTE_HOSTS",
-                          "TAGPUP_PUBLIC_HOST", "PYTHONDONTWRITEBYTECODE"}, set(given))
-        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1", "1"), (given["LANG"], given["TZ"], given[serving.CONTAINER],
-                                                                 given["PYTHONDONTWRITEBYTECODE"]),
-                         "no .pyc is written beside a version's files: its start would refuse it")
+                          "TAGPUP_PUBLIC_HOST", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE"}, set(given))
+        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1", "1", "1"), (
+            given["LANG"], given["TZ"], given[serving.CONTAINER], given["PYTHONDONTWRITEBYTECODE"],
+            given["PYTHONNOUSERSITE"]), "no .pyc written beside a version's files; no user site under HOME, the app "
+                                        "volume's, whatever the image's Python is")
         path = given["PATH"].split(os.pathsep)
         self.assertEqual(["/usr/bin", "/bin"], path[-2:], "the system's program folders last, the planted none")
         self.assertTrue(all(folder.startswith(self.tools) for folder in path[:-2]), path)
