@@ -125,8 +125,11 @@ def library_path(db_name):
     return os.path.join(data_dir(), db_name)
 
 
-#: What locate_ffmpeg answers on a machine with no ffmpeg: what the owner does about it.
-FFMPEG_MISSING = "ffmpeg not found; install it with winget install Gyan.FFmpeg"
+#: What locate_ffmpeg answers on a machine with no ffmpeg: what the owner does about it, on each platform.
+FFMPEG_MISSING_WINDOWS = "ffmpeg not found; install it with winget install Gyan.FFmpeg"
+FFMPEG_MISSING_LINUX = ("ffmpeg not found; install it with this system's package manager (on Debian or Ubuntu: "
+                        "apt install ffmpeg)")
+FFMPEG_MISSING = FFMPEG_MISSING_WINDOWS if os.name == "nt" else FFMPEG_MISSING_LINUX
 
 
 class Ffmpeg(NamedTuple):
@@ -189,8 +192,11 @@ def locate_ffmpeg():
 
 
 #: What ffmpeg_problem answers when the programs are there and one does not run: reinstalling is what helps.
-FFMPEG_BROKEN = ("ffmpeg was found at %s but does not run (%s); reinstall it: winget uninstall Gyan.FFmpeg, "
-                 "then winget install Gyan.FFmpeg")
+FFMPEG_BROKEN_WINDOWS = ("ffmpeg was found at %s but does not run (%s); reinstall it: winget uninstall Gyan.FFmpeg, "
+                         "then winget install Gyan.FFmpeg")
+FFMPEG_BROKEN_LINUX = ("ffmpeg was found at %s but does not run (%s); reinstall it with this system's package manager "
+                       "(on Debian or Ubuntu: apt install --reinstall ffmpeg)")
+FFMPEG_BROKEN = FFMPEG_BROKEN_WINDOWS if os.name == "nt" else FFMPEG_BROKEN_LINUX
 
 _FFMPEG_RUNS = set()
 

@@ -6,6 +6,9 @@ bound, no migration begun. An install hands over to a new version only when that
 ffmpeg leaves the old server running and says why. The CLI's `index`, `thumbs warm`, `sync --apply` and
 `embed-photos --apply` say the same sentence and write nothing; a sync's dry run needs none. An install says it, and installs. With ffmpeg there, each
 starts as it did.
+
+The sentence names the platform's fix: winget on Windows, the system's package manager on Linux. A program's file
+(no .exe off Windows) and a lock's name (linux-<variant>.txt) are spelled by tagpup.deploy.
 """
 import hashlib
 import os
@@ -26,7 +29,7 @@ from view_library import ViewLibrary  # noqa: E402
 
 import install_app  # noqa: E402
 import tagpup_web  # noqa: E402
-from tagpup import config, launcher  # noqa: E402
+from tagpup import config, deploy, launcher  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
 from tagpup_cli import cli  # noqa: E402
 
@@ -213,6 +216,44 @@ class AnInstall(unittest.TestCase):
     def test_with_ffmpeg_it_says_nothing_of_it(self):
         _name, said = self.install(None)
         self.assertFalse([line for line in said if "winget" in line or "will not start" in line], said)
+
+
+class ThePlatformsSpelling(unittest.TestCase):
+    """What differs between a Windows and a Linux install: a program's file, a lock's name, what to do about ffmpeg."""
+
+    def test_windows_names_are_the_ones_installs_already_hold(self):
+        with mock.patch.object(os, "name", "nt"):
+            self.assertEqual("uv.exe", deploy.program_file("uv"))
+            self.assertEqual(["cpu.txt", "cu121.txt"], [deploy.lock_name(each) for each in deploy.VARIANTS])
+
+    def test_linux_has_no_suffix_and_its_own_locks(self):
+        with mock.patch.object(os, "name", "posix"):
+            self.assertEqual("uv", deploy.program_file("uv"))
+            self.assertEqual("linux-cpu.txt", deploy.lock_name("cpu"))
+
+    def test_ffmpeg_is_looked_for_under_the_name_an_install_gives_it(self):
+        """config spells it beside deploy (config may not import that layer): the two are held equal here."""
+        folder = tempfile.mkdtemp(prefix="tagpup-programs-")
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in ("ffmpeg", "ffmpeg.exe"):
+            open(os.path.join(folder, name), "wb").close()
+        for platform in ("nt", "posix"):
+            with self.subTest(platform=platform), mock.patch.object(os, "name", platform), \
+                    mock.patch.object(shutil, "which", return_value=None):
+                self.assertEqual(os.path.join(folder, deploy.program_file("ffmpeg")),
+                                 config._program("ffmpeg", [folder]))
+
+    def test_each_platforms_sentences_name_its_own_fix(self):
+        broken = config.FFMPEG_BROKEN_LINUX % ("/usr/bin/ffmpeg", "it exited with 1")
+        for sentence in (config.FFMPEG_MISSING_LINUX, broken):
+            self.assertIn("package manager", sentence)
+            self.assertIn("apt install", sentence)
+            self.assertNotIn("winget", sentence)
+        self.assertIn("winget install Gyan.FFmpeg", config.FFMPEG_MISSING_WINDOWS)
+        self.assertIn("winget install Gyan.FFmpeg", config.FFMPEG_BROKEN_WINDOWS)
+        windows = os.name == "nt"
+        self.assertEqual(config.FFMPEG_MISSING_WINDOWS if windows else config.FFMPEG_MISSING_LINUX, MISSING)
+        self.assertEqual(config.FFMPEG_BROKEN_WINDOWS if windows else config.FFMPEG_BROKEN_LINUX, config.FFMPEG_BROKEN)
 
 
 class TheCheckItself(unittest.TestCase):
