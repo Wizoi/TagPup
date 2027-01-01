@@ -34,7 +34,7 @@ NO_SERVICE = "Only Google and Microsoft clients are kept."
 #: client: it decides which Google sign-ins are taken, a way in, as an email is (accounts.SIGN_IN_TO_SET_AN_EMAIL).
 #: Refused as CONFIRM (accounts.unconfirmed).
 SIGN_IN_TO_SET_GOOGLE = ("Confirm it's you first, or sign out and sign in again: sign-in with Google is set only in "
-                         "the 10 minutes after you sign in or confirm.")
+                         "the %s after you sign in or confirm." % accounts.RECENTLY)
 NO_CLIENT_ID = "Paste the client ID %s gave you."
 NO_SECRET = "Paste the client secret %s gave you."
 NOT_A_VALUE = "That is not a client ID or secret: one line, no spaces."

@@ -11,6 +11,7 @@ is refused in that longest's words, whatever it is now.
 
 Each in a home of its own through Flask's test client; rows seeded as the indexer stores them; fictional names only.
 """
+import ast
 import datetime
 import os
 import re
@@ -24,7 +25,7 @@ from test_the_remote_door import REMOTE  # noqa: E402
 
 from tagpup.core import durations  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.services import accounts, alerts, link_tokens, public_door, share_links  # noqa: E402
+from tagpup.services import accounts, alerts, link_tokens, oauth_clients, public_door, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 
 #: The example instant drop.closes() shows how a date is written: its digits are no value.
@@ -48,10 +49,25 @@ class TheConfirmSentences(unittest.TestCase):
                                ("SIGN_IN_TO_INVITE", accounts.SIGN_IN_TO_INVITE),
                                ("CONFIRM_TO_SIGN_OUT_ELSEWHERE", accounts.CONFIRM_TO_SIGN_OUT_ELSEWHERE),
                                ("SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE", accounts.SIGN_IN_AGAIN_TO_SIGN_OUT_ELSEWHERE),
-                               ("CONFIRM_TO_OPEN", public_door.CONFIRM_TO_OPEN)):
+                               ("CONFIRM_TO_OPEN", public_door.CONFIRM_TO_OPEN),
+                               ("SIGN_IN_TO_SET_GOOGLE", oauth_clients.SIGN_IN_TO_SET_GOOGLE)):
             with self.subTest(name):
                 self.assertIn("in the %s after" % recently, sentence)
                 self.assertEqual([], numbers_left(sentence, recently))
+
+    def test_no_sentence_of_the_server_types_the_length_of_that_window(self):
+        """A confirm sentence added anywhere and not listed above is found here."""
+        typed = re.compile(r"[0-9]+ (second|minute|hour)s? after (you|they) (sign|confirm)")
+        found = []
+        for folder, _, files in os.walk(os.path.dirname(os.path.dirname(accounts.__file__))):
+            for name in (name for name in files if name.endswith(".py")):
+                with open(os.path.join(folder, name), encoding="utf-8") as source:
+                    tree = ast.parse(source.read())
+                bare = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+                found += ["%s:%d" % (name, node.lineno) for node in ast.walk(tree)
+                          if isinstance(node, ast.Constant) and isinstance(node.value, str)
+                          and id(node) not in bare and typed.search(node.value)]
+        self.assertEqual([], found)
 
     def test_a_link_of_a_lifetime_not_offered_is_told_each_one_that_is(self):
         offered = [durations.said(days * durations.DAY) for days in share_links.EXPIRY_DAYS if days is not None]
