@@ -64,7 +64,7 @@ class TheGoogleButtonInABrowser(GoogleDoor):
         self.assertEqual(1, removed.get_json()["changed"])
         self.assertEqual([], self.client.get("/api/signin/providers", base_url=REMOTE).get_json()["providers"])
         page = self.page(DESKTOP)
-        page.locator("#signin-form, form").first.wait_for(timeout=SETTLED_MS)
+        page.locator("#signin-form").wait_for(timeout=SETTLED_MS)   # not the setup code's form, hidden here
         page.wait_for_timeout(300)
         self.assertEqual(0, page.locator(".signin-provider").count())
         self.assertEqual(0, page.locator(".signin-provider-mark").count())
