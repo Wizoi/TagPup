@@ -171,8 +171,9 @@ there.
    refuses an elevated administrator and a system account, I86): the host installs it.
 4. A service that stops at once says why in WinSW's log, `<home>\app\service` (an account refused, a `machine.json`
    of another repository, a drop that did not install).
-5. Start it through the service manager once the home holds them, `machine.json` the last: `sc.exe start TagPup`
-   (never WinSW's `TagPup.exe` run elevated). It starts by itself at each boot after.
+5. Start it through the service manager once the home holds them, `machine.json` the last: `sc.exe start TagPup`, or
+   run the installer again, which starts it when the home already holds `machine.json` (never WinSW's `TagPup.exe`
+   run elevated). It starts by itself at each boot after.
 6. At the move, before the cut is kept: Python, uv and ffmpeg run under the service's one privilege,
    `SeChangeNotifyPrivilege`. WinSW's log shows the first start's install (uv building the environment) and the server
    answering, and a video's thumbnail is made on the card (ffmpeg's NVENC). One that fails for a privilege it lacks
