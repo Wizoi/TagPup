@@ -195,11 +195,12 @@ def _whole(step):
 
 
 def _out_of_bounds(name, whole):
-    """Why the file's whole number `whole` is no value of `name`, or None."""
+    """Why the file's whole number `whole` is no value of `name`, or None. Asked of the number, never of a length made
+    of it first: a number too large for a length is out of bounds, not an error of every read."""
     least, most, step, among = bounds(name)
     called = EDITABLE[name].called.capitalize()
     if among is not None:
-        if _of(name, whole) in among:
+        if whole in [number(one) for one in among]:
             return None
         said = [_said(one) for one in among]
         return "%s is %s" % (called, " or ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said))

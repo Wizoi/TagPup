@@ -145,11 +145,14 @@ class OutOfBoundsOrAtAnotherDoor(AHome):
 class AHandEditedFile(AHome):
     def test_each_entry_out_of_bounds_of_the_wrong_type_or_unknown_is_ignored_and_a_broken_order_resets_both(self):
         self.write_file({"version": 1, "short_session": True, "long_session": 3600.5, "most_session": "x",
-                         "invite_lifetime": 99 * DAY, "the_moon": 5})
+                         "invite_lifetime": 99 * DAY, "the_moon": 5, "link_default_days": 10 ** 15})
         said = self.local.test_client().get(SECURITY).get_json()
         self.assertEqual({"short_session": security_settings.NOT_WHOLE, "long_session": security_settings.NOT_WHOLE,
-                          "most_session": security_settings.NOT_WHOLE, "the_moon": security_settings.UNKNOWN},
-                         {entry["key"]: entry["why"] for entry in said["ignored"] if entry["key"] != "invite_lifetime"})
+                          "most_session": security_settings.NOT_WHOLE, "the_moon": security_settings.UNKNOWN,
+                          "link_default_days": "A public link's lifetime unless another is chosen is 1 day, 7 days or "
+                                               "30 days"},
+                         {entry["key"]: entry["why"] for entry in said["ignored"] if entry["key"] != "invite_lifetime"},
+                         "a number too large for a length, among a few, is ignored too, never an error of every read")
         self.assertIn("in whole days", {entry["key"]: entry["why"] for entry in said["ignored"]}["invite_lifetime"])
         for value in values_of(said).values():
             self.assertEqual((value["default"], "code"), (value["value"], value["set_in"]), "every default holds")
