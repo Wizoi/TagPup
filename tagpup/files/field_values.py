@@ -866,7 +866,8 @@ def _landed(photo_path, scratch, seen=None, held=None):
         except OSError as left:
             logger.warning("The new file of a write that could not be moved over its photo could not be removed; it is "
                            "left: %s", left)
-        # A refused rename on Windows always carries its winerror (5, access denied; 32, a sharing violation).
-        raise OSError(e.errno, NOT_MOVED % e.strerror, None, e.winerror) from None
+        # A refused rename on Windows always carries its winerror (5, access denied; 32, a sharing violation); a POSIX
+        # OSError has none.
+        raise OSError(e.errno, NOT_MOVED % e.strerror, None, getattr(e, "winerror", None)) from None
     if seen is not None:
         seen.method, seen.spans, seen.picture_crc = checked.method, checked.spans, checked.picture_crc

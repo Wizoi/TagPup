@@ -52,7 +52,6 @@ import shutil
 import threading
 import time
 import uuid
-import winreg
 
 from tagpup.core import paths
 from tagpup.files import images, lock_owners, names
@@ -343,6 +342,8 @@ def _volume_guid(mount):
 
 
 def _registry_value(key_path, name):
+    import winreg
+
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
         return winreg.QueryValueEx(key, name)[0]
 
