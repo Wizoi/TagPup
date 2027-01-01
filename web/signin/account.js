@@ -30,7 +30,7 @@ import { confirmedIfAsked, posted } from '../common/confirm.js';
 import { deviceOf, utc } from '../common/devices.js';
 import { buildElement, isPlainClick, replaceContent } from '../common/dom.js';
 import { doorName } from '../common/doors.js';
-import { until } from '../common/durations.js';
+import { endSaid } from '../common/durations.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom, signOut } from '../common/me.js';
 import { qrSvg } from '../common/qr.js';
@@ -290,7 +290,7 @@ function wire() {
         }
         byId('account-phone-link').value = reply.link;
         byId('account-phone-qr').replaceChildren(qrSvg(reply.link, 'QR code of the link for your phone'));
-        byId('account-phone-ends').textContent = `Good once, ${until(reply.expires_at)}.`;
+        byId('account-phone-ends').textContent = `Good once, ${endSaid(reply.expires_at)}.`;
         byId('account-phone-made').hidden = false;
         phone.textContent = 'Make a new link';
     });

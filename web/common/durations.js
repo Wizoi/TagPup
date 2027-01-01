@@ -18,10 +18,10 @@
 import { utc } from './devices.js';
 
 /** One day in seconds: the unit a lifetime kept in days is counted in. */
-export const DAY = 86400;
+export const SECONDS_A_DAY = 86400;
 
 /** The units a length is said in, the largest first: [seconds in one, its name for one, for more]. */
-const UNITS = [[DAY, 'day', 'days'], [3600, 'hour', 'hours'], [60, 'minute', 'minutes'], [1, 'second', 'seconds']];
+const UNITS = [[SECONDS_A_DAY, 'day', 'days'], [3600, 'hour', 'hours'], [60, 'minute', 'minutes'], [1, 'second', 'seconds']];
 
 /** `seconds` (a whole number, none below 0) in words, in the largest unit that divides it exactly: "7 days". */
 export function lengthSaid(seconds) {
@@ -32,4 +32,4 @@ export function lengthSaid(seconds) {
 }
 
 /** When a thing the reply gave ends, its `expires_at` said: "until 2027-01-08 03:54 UTC". */
-export const until = (instant) => `until ${utc(instant)}`;
+export const endSaid = (instant) => `until ${utc(instant)}`;

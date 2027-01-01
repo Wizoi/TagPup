@@ -32,7 +32,7 @@ import { askYes } from './common/dialog.js';
 import { buildElement, replaceContent } from './common/dom.js';
 import { utc } from './common/devices.js';
 import { doorName, inTodaysWords } from './common/doors.js';
-import { until } from './common/durations.js';
+import { endSaid } from './common/durations.js';
 import { askAgainIfAsked } from './common/poll.js';
 import { adminAddress } from './common/rail.js';
 import { state } from './state.js';
@@ -132,7 +132,7 @@ export function linkBox(answer, who, tell = say) {
         }, () => tell('Press Ctrl+C to copy the selected link.'));
     }, 'btn-primary');
     return buildElement('div', { className: 'users-link' }, [
-        buildElement('p', { text: `The invite link for ${who}: send it to them. It works once, ${until(answer.expires_at)}, and is shown only now.` }),
+        buildElement('p', { text: `The invite link for ${who}: send it to them. It works once, ${endSaid(answer.expires_at)}, and is shown only now.` }),
         buildElement('div', { className: 'users-link-row' }, [input, copy]),
         answer.note ? buildElement('p', { className: 'users-note', text: answer.note }) : null]);
 }

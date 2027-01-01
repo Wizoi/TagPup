@@ -20,7 +20,7 @@
 import { api, failureSaid } from './api.js';
 import { askYes, holdFocus, releaseFocus, tellOwner } from './dialog.js';
 import { buildElement, replaceContent } from './dom.js';
-import { DAY, lengthSaid } from './durations.js';
+import { SECONDS_A_DAY, lengthSaid } from './durations.js';
 import { can } from './me.js';
 import { qrSvg } from './qr.js';
 /** The sheet's own state (both pages; this module alone writes it): `busy` while a link's write is sent (one at a time), `sheet`
@@ -33,7 +33,7 @@ export const ASK_THE_ADMIN = 'Ask the admin to share this. Only the admin, or so
 /** How long a new link may last, [value, words] each: the lifetimes the server takes (`days` of share_links.lifetimes,
  * null for none), within `limits` (link_tokens.limits: a sharer's longest, and no link without an end). */
 const howLong = ({ days }, limits) => days.filter(lasts => !limits || (lasts !== null && lasts <= limits.days))
-    .map(lasts => (lasts === null ? ['never', 'Never'] : [String(lasts), lengthSaid(lasts * DAY)]));
+    .map(lasts => (lasts === null ? ['never', 'Never'] : [String(lasts), lengthSaid(lasts * SECONDS_A_DAY)]));
 const SHORTEST_PASSCODE = 6;
 
 /** May the person make public links: the admin (this PC's own door among them) or someone the admin allows (the server's `share`)? */
