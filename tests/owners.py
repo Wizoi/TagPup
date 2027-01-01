@@ -1110,6 +1110,11 @@ SCENARIOS = {
              "names each that is; a sharer asking past her longest link is told it, and once it is changed her next "
              "ask is refused in the new value's words and her Share sheet's reply, as the admin's, offers the "
              "lifetimes of now; a drop link's closing date past its longest is told that longest."),
+    "I133": ("apps", "A visitor not signed in reads the sign-in pages at the private and the public address, is told a "
+             "wrong password until the login locks, an invite unknown or past its end, a phone link unknown, and a "
+             "public link's and a drop link's passcode guessed until locked out: each says what to do, never how long "
+             "or how many tries; the admin makes an invite and reads when it ends from its reply, and the Share sheet "
+             "offers the lifetimes the server takes with its default chosen, at a desk's width and a phone's."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1337,6 +1342,8 @@ _SCENARIO_FILES = {
             "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I130": "test_the_admin_reads_every_security_value",
     "I132": "test_a_security_sentence_says_the_value_it_states",
+    "I133": ("test_a_visitor_is_told_no_length_or_limit test_the_admin_s_own_device_and_an_invite_wait_on_the_box_in_a_browser "
+             "test_the_admin_sees_the_share_sheet_in_a_browser"),
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
