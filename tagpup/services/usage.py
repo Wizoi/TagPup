@@ -65,9 +65,9 @@ import time
 from typing import NamedTuple, Optional, Tuple
 
 from tagpup.core import dates
-from tagpup.core.result import Refused, Unavailable
+from tagpup.core.result import NotFound, Refused, Unavailable
 from tagpup.services import accounts as accounts_service
-from tagpup.services import activity, alerts
+from tagpup.services import activity, alerts, share_links
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
@@ -252,6 +252,19 @@ class _Taken:
 _taken = _Taken()
 
 
+def _who_passed(home, who, alert, n):
+    """The accounts event of the home `home` naming who set off `alert` of `n` (accounts.mark_event): the person, or the
+    public link and its maker. Logged when it cannot be written, never raised into the answer."""
+    try:
+        if who[0] == PERSON:
+            accounts_service.mark_event(accounts_service.file_in(home), alert, n, who[1])
+        else:
+            link, maker = share_links.maker_of(home, who[1])
+            accounts_service.mark_event(accounts_service.file_in(home), alert, n, maker, link=link)
+    except (Unavailable, NotFound) as error:
+        logger.warning("Who set off the alert %r could not be written to the accounts file: %s", alert, error)
+
+
 def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     """Count that `who`, (PERSON, a login) or (LINK, a link's token hash), was sent `thing` (("photo", id) or ("face", id),
     as tagpup.web.bytes_served names them) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
@@ -265,8 +278,8 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the
     kind's budget spent) is asked again at the first answer RETELL_SECONDS after. A ZIP's `holds` (its photos, each a
     thing) are each taken whole toward the alert, as the answer begins, told once with the count after the last, never added to the day's photos: a ZIP adds
-    its bytes alone, which its end tells in a call of its own. Answers at once and refuses nothing. The alerts told
-    (queued), [(alert kind, n)]."""
+    its bytes alone, which its end tells in a call of its own. Each alert queued is an accounts event naming who set it
+    off (_who_passed). Answers at once and refuses nothing. The alerts told (queued), [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
     told = []
     things = [thing] if taken else holds
@@ -276,6 +289,7 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
         for key, passed, reached, alert, n in asked:
             if alerts.tell(alert, n):
                 told.append((alert, n))
+                _who_passed(home, who, alert, n)
             else:
                 _taken.untold(key, passed, reached)
     _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(

@@ -186,6 +186,8 @@ SEEN_EVERY = datetime.timedelta(minutes=1)
 EVENTS_KEPT = datetime.timedelta(days=365)
 #: The events of recorded viewing (viewing_event): a clear, and recording turned on or off.
 VIEWING_CLEARED, RECORDING_ON, RECORDING_OFF = "viewing cleared", "recording on", "recording off"
+#: The event of a person or a public link taking past a day's mark (tagpup.services.usage; mark_event): its alert queued.
+MARK_PASSED = "passed a day's mark"
 
 MIN_PASSWORD = 10
 #: The commonest passwords of ten characters or more, refused whatever their case.
@@ -560,6 +562,25 @@ def _event(conn, now, person_id, kind, address=None, detail=None, door=None):
 
 def _by(by):
     return "by person %d" % by if by is not None else "by this PC"
+
+
+def mark_event(path, alert, n, login, link=None):
+    """The event of the owner's phone told `alert` (tagpup.services.alerts) of `n` things taken today: by the person of
+    `login`, theirs; or, with `link` (a share id), by that public link, nobody's, its detail naming the link and its
+    maker `login` ("made by person N", which the page names). Rows written."""
+    now = _now()
+
+    def run(conn):
+        found = store.person(conn, login=login)
+        person_id = found["id"] if found else None   # user action: the admin removed them as their script ran
+        said = "%s, %d" % (alert, n)
+        if link is None:
+            _event(conn, now, person_id, MARK_PASSED, detail=said)
+        else:
+            made = ", made by person %d" % person_id if person_id is not None else ""
+            _event(conn, now, None, MARK_PASSED, detail="%s, through link %d%s" % (said, link, made))
+        return 1
+    return store.write(path, run)
 
 
 def viewing_event(path, kind, detail=None, by=None, address=None):

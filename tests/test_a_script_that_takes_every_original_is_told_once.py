@@ -86,6 +86,41 @@ class AScriptTakesEveryOriginal(RemoteDoor):
             "SELECT day, full, views FROM sent_days").fetchall())
         self.assertEqual([("2026-12-30", 2 * PHOTOS, 0)], days, "every answer the script took, in the day's total")
 
+    def events(self):
+        """(person id, detail) of each day's mark passed, as the admin reads them on Admin, Sign-in and addresses."""
+        desk, _ = self.signed_in("warden")
+        said = desk.get("/library/api/accounts/events", base_url=REMOTE, query_string={"kind": accounts.MARK_PASSED})
+        self.assertEqual(200, said.status_code, said.get_data(as_text=True))
+        return [(event["person_id"], event["detail"]) for event in said.get_json()["events"]]
+
+    def test_the_admin_reads_whose_account_passed_the_mark(self):
+        """The phone says "Somebody": the admin asks who, and the events name the viewer's account, once."""
+        client, _ = self.signed_in()
+        self.take_every_original(client)
+        self.take_every_original(client)
+        self.assertEqual([(self.viewer, "%s, %d" % (alerts.MANY_DOWNLOADS, MOST + 1))], self.events())
+
+    def test_two_answers_crossing_the_mark_at_once_are_one_alert_and_one_event(self):
+        """The script asks two originals at once: the second is answered while the first's alert is being asked, and
+        is neither told nor named again."""
+        client, _ = self.signed_in()
+        listed = client.post("/library/api/library/ids", base_url=REMOTE, headers=SIGNED,
+                             json={"kind": "all"}).get_json()["ids"]
+        for photo_id in listed[:MOST]:
+            self.assertEqual(200, self.get(client, "/library/api/photo-file", query_string={"id": photo_id}).status_code)
+        asked = []
+
+        def meanwhile(kind, n=None):
+            asked.append((kind, n))
+            if len(asked) == 1:
+                second = self.get(client, "/library/api/photo-file", query_string={"id": listed[MOST + 1]})
+                self.assertEqual(200, second.status_code)
+            return True
+        with mock.patch.object(alerts, "tell", side_effect=meanwhile):
+            self.assertEqual(200, self.get(client, "/library/api/photo-file", query_string={"id": listed[MOST]}).status_code)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, MOST + 1)], asked)
+        self.assertEqual([(self.viewer, "%s, %d" % (alerts.MANY_DOWNLOADS, MOST + 1))], self.events())
+
     def test_a_new_day_tells_again(self):
         client, _ = self.signed_in()
         self.take_every_original(client)
@@ -234,7 +269,8 @@ class AScriptTakesEveryOriginal(RemoteDoor):
 
 
 class ALinkIsCountedByItsLink(unittest.TestCase):
-    """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up; each picture
+    """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up but to name it
+    once its alert is queued (no link is made here: that is logged, and the alert is told all the same); each picture
     is the photo its answer says it showed (bytes_served.showing)."""
 
     def setUp(self):
@@ -338,11 +374,19 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
             self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told, "told once, as the link went past")
 
-    def test_a_links_zip_is_each_of_its_pictures(self):
+    def test_a_links_zip_is_each_of_its_pictures_and_the_admin_reads_which_link(self):
+        """A script pulls the link's ZIP at the public door; the phone says "Somebody"; the admin reads which link it was,
+        and who made it."""
         public = self.app(public=True).test_client()
         reply = public.get(self.link_path() + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
         self.assertEqual((200, "application/zip"), (reply.status_code, reply.mimetype))
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
+        link = self.warden.get("/library/api/albums/one", base_url=REMOTE,
+                               query_string={"id": str(self.shore_days)}).get_json()["link"]["id"]
+        said = self.warden.get("/library/api/accounts/events", base_url=REMOTE,
+                               query_string={"kind": accounts.MARK_PASSED}).get_json()["events"]
+        self.assertEqual([(None, "%s, 3, through link %d, made by person %d" % (alerts.MANY_DOWNLOADS, link, self.admin))],
+                         [(event["person_id"], event["detail"]) for event in said])
 
     def test_a_links_zip_then_its_pictures_are_each_photo_once_and_a_photo_put_in_its_place_is_another(self):
         """A stranger downloads a link's ZIP, then opens its pictures: the same three photos. The album's maker puts two

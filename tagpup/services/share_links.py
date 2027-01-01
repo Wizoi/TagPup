@@ -371,6 +371,15 @@ def _sweep(data_folder, now, rows=None):
             thumbs.remove_all(link_tokens.pictures_of(data_folder, row[0]))
 
 
+def maker_of(data_folder, token_hash):
+    """(id, its maker's login) of the link whose token hashes to `token_hash`, whatever its state: who a day's mark names
+    (tagpup.services.usage). NotFound when no link has it."""
+    row = collections_store.read(_file(data_folder), lambda cursor: store.by_hash(cursor, token_hash))
+    if row is None:
+        raise NotFound(link_tokens.NO_SUCH)
+    return row[0], row[8]
+
+
 def is_token(token):
     """Is `token` of a token's shape (TOKEN_BYTES of token_urlsafe), a public link's or a drop link's? Only one that is
     is looked up."""
