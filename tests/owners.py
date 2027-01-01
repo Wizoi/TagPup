@@ -1132,6 +1132,12 @@ SCENARIOS = {
              "refused; a drop link past a lowered longest is refused and the one made before keeps its date; a lowered "
              "mark of full-size photos or of a contributor's day tells the phone sooner; a lowered hour's budget pauses "
              "an alert sooner while a change still tells, and a budget of none is refused."),
+    "I136": ("apps", "The admin at this PC types a session's length into Admin > Security and saves it, pressed twice "
+             "through a server handing over to a new version: one change, the row says what the server wrote and that "
+             "the phone was not told, a reload shows it kept; one past its bounds is refused in the server's words with "
+             "the typed value kept, Back to default puts the code's back, a hand-edited file's ignored entries are said "
+             "at the top, through a proxy every row is Locked, and at the private address the admin confirms it's them "
+             "first, on a desktop and a phone."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1364,6 +1370,7 @@ _SCENARIO_FILES = {
              "test_the_admin_sees_the_share_sheet_in_a_browser"),
     "I134": "test_the_admin_changes_a_security_value",
     "I135": "test_the_admin_tightens_a_link_or_an_alarm",
+    "I136": "scenario-the-admin-tightens-a-security-value test_the_admin_reads_the_security_page_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
