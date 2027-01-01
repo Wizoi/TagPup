@@ -76,7 +76,7 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
 
     def test_a_sharers_folder_link_ends_within_thirty_days_and_a_big_one_needs_a_passcode(self):
         hall = self.holding(self.wren, "Hall", self.hall)
-        self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=None), link_tokens.ENDS_WITHIN)
+        self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=None), link_tokens.ends_within())
         self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=30), link_tokens.NEEDS_A_PASSCODE)
         self.assertEqual([], share_links.listed(data_dir())["shares"], "nothing made")
         self.assertEqual([], self.told, "nor told")

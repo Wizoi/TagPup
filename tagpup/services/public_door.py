@@ -35,8 +35,8 @@ MOST = 200
 CLOSED_SENTENCE = "TagPup is closed at this address for now. Please try again later."
 NOT_A_SENTENCE = "What visitors are told is one line of at most %d characters." % MOST
 #: Why the admin at the private address confirms first: opening lets anyone on the internet reach the sign-in again.
-CONFIRM_TO_OPEN = ("Confirm it's you first: the public address is opened again only in the 10 minutes after you sign "
-                   "in or confirm.")
+CONFIRM_TO_OPEN = ("Confirm it's you first: the public address is opened again only in the %s after you sign "
+                   "in or confirm." % accounts.RECENTLY)
 
 _switch = threading.Lock()
 #: The sentence read back, by the file's path, kept while its stat says the same file: {path: ((mtime, size), said)}.
