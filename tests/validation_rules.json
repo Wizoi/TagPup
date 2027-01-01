@@ -1,5 +1,5 @@
 {
- "version": "9048f5620913",
+ "version": "65132f24e020",
  "blank": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff",
  "kinds": {
   "tag": {
@@ -291,6 +291,11 @@
        "rule": "forbid_pattern",
        "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
        "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "(?:^|[/\\\\])[.][tT][aA][gG][pP][uU][pP]-[dD][eE][lL][eE][tT][eE][dD](?:[/\\\\]|$)",
+       "message": "A folder in .tagpup-deleted cannot be one of the library's folders: it holds the photos TagPup deleted."
       }
      ]
     }
@@ -510,6 +515,11 @@
        "rule": "forbid_pattern",
        "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
        "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "(?:^|[/\\\\])[.][tT][aA][gG][pP][uU][pP]-[dD][eE][lL][eE][tT][eE][dD](?:[/\\\\]|$)",
+       "message": "A folder in .tagpup-deleted cannot be one of the library's folders: it holds the photos TagPup deleted."
       }
      ]
     }
@@ -551,6 +561,11 @@
        "rule": "forbid_pattern",
        "pattern": "^\\s*(?:[A-Za-z]:[/\\\\]?|[/\\\\]{1,2})\\s*$",
        "message": "A whole drive cannot be one of the library's folders: name a folder on it, as in D:/Photos."
+      },
+      {
+       "rule": "forbid_pattern",
+       "pattern": "(?:^|[/\\\\])[.][tT][aA][gG][pP][uU][pP]-[dD][eE][lL][eE][tT][eE][dD](?:[/\\\\]|$)",
+       "message": "A folder in .tagpup-deleted cannot be one of the library's folders: it holds the photos TagPup deleted."
       }
      ]
     }
@@ -650,6 +665,56 @@
      "min": 1,
      "max": 10000,
      "message": "The write audit's size must be between 1 and 10000."
+    }
+   ]
+  },
+  "setting deleted.keep_days": {
+   "group": "deleted",
+   "label": "Days a deleted photo is kept",
+   "type": "integer",
+   "default": "30",
+   "info": "How many days a photo or video you delete is kept, in the folder .tagpup-deleted at the top of its root folder, before TagPup removes it for good (checked at each delete and once a day).",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The days a deleted photo is kept cannot be empty."
+    },
+    {
+     "rule": "integer",
+     "message": "The days a deleted photo is kept are a whole number."
+    },
+    {
+     "rule": "range",
+     "min": 1,
+     "max": 3650,
+     "message": "The days a deleted photo is kept must be between 1 and 3650."
+    }
+   ]
+  },
+  "setting deleted.cap_percent": {
+   "group": "deleted",
+   "label": "Most of a disk kept for deleted photos",
+   "type": "integer",
+   "default": "5",
+   "info": "The most a root folder's kept deleted photos may take, as a percent of its disk, judged for each disk on its own. A delete that would pass it asks you whether to delete the photo for good instead; nothing kept is removed to make room.",
+   "locked": false,
+   "consequences": [],
+   "rules": [
+    {
+     "rule": "required",
+     "message": "The share of a disk kept for deleted photos cannot be empty."
+    },
+    {
+     "rule": "integer",
+     "message": "The share of a disk kept for deleted photos is a whole percent."
+    },
+    {
+     "rule": "range",
+     "min": 1,
+     "max": 50,
+     "message": "The share of a disk kept for deleted photos must be between 1 and 50."
     }
    ]
   },

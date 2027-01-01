@@ -271,7 +271,7 @@ class AHomeLookedAt(unittest.TestCase):
             def release(self):
                 self.lock.release()
         answers = []
-        rows = mock.patch.object(storage, "_row", wraps=storage._row)
+        rows = mock.patch.object(storage, "_rows", wraps=storage._rows)
         with mock.patch.object(shares, "listing", listing), \
                 mock.patch.object(storage, "_walking", Watched(threading.Lock())), rows as walked:
             first = threading.Thread(target=lambda: answers.append(storage.look(home)))
@@ -285,7 +285,7 @@ class AHomeLookedAt(unittest.TestCase):
             second.join(10)
         self.assertEqual(2, len(answers))
         self.assertEqual(answers[0], answers[1], "the second was given the walk it waited for")
-        self.assertEqual(len(storage.FOLDERS), walked.call_count, "one walk: a row a folder, once")
+        self.assertEqual(len(storage.FOLDERS), walked.call_count, "one walk: each folder's rows, once")
 
         stuck = threading.Lock()
         stuck.acquire()

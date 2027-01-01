@@ -177,6 +177,19 @@ class TheRules(Library):
         self.photo("A.JPG", on_disk=False)
         self.assertEqual({"photos with two rows": 1}, self.broken())
 
+    def test_a_row_in_the_tagpup_bins_kept_folder_is_named_by_its_id(self):
+        # What an older TagPup, run again after a rollback, made of a photo this one deleted into its bin (D32): the
+        # walk of this one never goes in (tests/test_a_kept_folder_is_never_a_row.py). A folder only named like it is
+        # a library's own.
+        os.makedirs(os.path.join(self.dir, ".TagPup-Deleted", "2027-01-01"))
+        os.makedirs(os.path.join(self.dir, ".tagpup-deleted-not"))
+        kept = self.photo(os.path.join(".TagPup-Deleted", "2027-01-01", "a.jpg"))
+        self.photo(os.path.join(".tagpup-deleted-not", "b.jpg"))
+        self.assertEqual({"rows in a kept folder": 1}, self.broken())
+        (photo_id,) = self.conn.execute("SELECT id FROM photos WHERE path = ?", (kept,)).fetchone()
+        check = [c for c in checks.run(self.conn) if c.name == "rows in a kept folder"][0]
+        self.assertEqual([photo_id], check.examples)
+
     def test_a_tree_node_whose_parent_is_gone(self):
         self.conn.execute("INSERT INTO tag_taxonomy (tag, name, parent_id) VALUES ('People/Wren Halloway', 'Wren Halloway', 999)")
         self.conn.commit()
