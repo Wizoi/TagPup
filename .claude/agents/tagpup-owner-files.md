@@ -56,7 +56,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | A row nobody read is never stamped | `tests/test_partial_writes_leave_rows_unread.py` |
 | Paths have one owner | `tests/test_rules_have_one_owner.py` |
 | Sync never writes a file; it removes only a row it looked for and did not find, its root confirmed there, in a whole sync that looked at every folder, found gone by a second walk too | `tests/test_sync.py` (MissingFiles) |
-| A row under a mount not confirmed (not mounted, not answering) or a root on a network filesystem is never removed; the sync names it (`shares.not_confirmed`) | `tests/test_sync.py` (AMountUnderARoot), `tests/test_on_linux_a_mount_not_there.py` |
+| A row under a mount the mount table names under a root, when the mount shows nothing of its own (a bind of the folder it is mounted on) or does not answer, or under a root on a network filesystem, is never removed; the sync names it (`shares.not_confirmed`). Not held: a dataset not mounted that no line names (a Linux host, a root bound into a container as one volume) reads as the root's own empty folder | `tests/test_sync.py` (AMountUnderARoot), `tests/test_on_linux_a_mount_not_there.py` |
 | The watcher syncs a moved folder, not a file gone | `tests/test_folder_watcher.py` |
 | Two libraries sharing a folder | `tests/test_scenario_two_libraries_share_a_folder.py` |
 | One answer to "the row describes the file" (`store.photos.describes`) | `tests/test_a_row_describes_its_file_one_way.py` |

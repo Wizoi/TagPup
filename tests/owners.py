@@ -207,10 +207,11 @@ SCENARIOS = {
             "renames to one name the first wins and the second is refused, its photo put back; a volume that will not "
             "link is refused in a sentence, nothing copied; a Smart Rename killed between a move's link and its unlink "
             "is finished by the next start, one name left and no temporary one for the index to take for a photo."),
-    "F25": ("files", "A root across two filesystems on a Linux server: the watcher's catch-up sync runs as the server "
-            "starts, before a year's dataset is mounted; no row under a mount that is not mounted or does not answer is "
-            "removed, the sync naming it, while the rest of the root is synced as ever; a root on a network filesystem "
-            "removes nothing and says why."),
+    "F25": ("files", "A root across two filesystems on a Linux server, each dataset bound into the container on its "
+            "own: the watcher's catch-up sync runs as the server starts, before a year's dataset is mounted; no row under "
+            "a mount that shows nothing of its own (the folder it is mounted on) or does not answer is removed, the sync "
+            "naming it, while the rest of the root, a mounted dataset and a bind of another folder of the root's disk "
+            "are synced as ever; a root on a network filesystem removes nothing and says why."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
