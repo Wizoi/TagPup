@@ -3,7 +3,7 @@ SA1): the owner pastes the album's link (iCloud > the album > Share > Public Web
 album's photos and videos taken in the gathering's window, only the new ones on each later press, with no Apple ID.
 
 The link's token (the part after `#`) is the album's key: anyone holding it reads the album. It is taken from the one
-shape Apple's page gives (`parsed`), kept only sealed (`sealed`, core/dpapi: this Windows user on this PC; under the
+shape Apple's page gives (`parsed`), kept only sealed (`sealed`, core/sealing: the key file, or this Windows user on this PC; under the
 source cursor's `link` key, tagpup.services.gatherings.add_source), opened only to ask Apple (`opened`), and never put
 in a sentence, a log line, a key or a file name: the source's place is its SHA-256 (`place_of`), an item's remote id
 `<place>:<photoGuid>` (tagpup.store.gather_review.album_item, the store's SQL reading the place back from it).
@@ -35,7 +35,7 @@ import re
 import urllib.parse
 from typing import NamedTuple, Optional
 
-from tagpup.core import dpapi
+from tagpup.core import sealing
 from tagpup.core.result import Refused, Unavailable
 from tagpup.files import containers
 from tagpup.services import https_json
@@ -159,16 +159,17 @@ def place_of(token):
 
 
 def sealed(token):
-    """The token as the source's cursor keeps it: a DPAPI seal, base64. Unsealable when Windows refuses."""
-    return base64.b64encode(dpapi.seal(token.encode("ascii"))).decode("ascii")
+    """The token as the source's cursor keeps it: sealed for an album link (sealing.ALBUM_LINK), base64. Not yet for
+    its row: its readers name none. sealing.NoKey when there is no key to seal with; Unsealable when Windows refuses."""
+    return base64.b64encode(sealing.seal(token.encode("ascii"), sealing.ALBUM_LINK, "")).decode("ascii")
 
 
 def opened(kept):
-    """The token `sealed` kept. Refused, PASTE_AGAIN, when it cannot be opened here (another Windows user or PC, or
-    not one): nothing is asked of Apple."""
+    """The token `sealed` kept. Refused, PASTE_AGAIN, when it cannot be opened here (another key, Windows user or PC,
+    or not one): nothing is asked of Apple. sealing.NoKey when there is no key to open with."""
     try:
-        token = dpapi.unseal(base64.b64decode(kept, validate=True)).decode("ascii")
-    except (dpapi.Unsealable, ValueError, TypeError):
+        token = sealing.unseal(base64.b64decode(kept, validate=True), sealing.ALBUM_LINK, "").decode("ascii")
+    except (sealing.Unsealable, ValueError, TypeError):
         raise Refused(PASTE_AGAIN) from None
     if not TOKEN.fullmatch(token):
         raise Refused(PASTE_AGAIN)

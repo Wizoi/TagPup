@@ -32,7 +32,7 @@ import corpus  # noqa: E402
 from test_a_gathering_fetch_stops_and_says_why import _Reply  # noqa: E402
 from test_a_gathering_fetched_reviewed_and_imported import LOCAL, AGathering, jpeg  # noqa: E402
 
-from tagpup.core import actor, dpapi  # noqa: E402
+from tagpup.core import actor, sealing  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
@@ -509,7 +509,7 @@ class HowAnAlbumsFetchFails(AnAlbumInAGathering):
         self.photo(0)
         self.paste()
         self.apple.asked.clear()
-        with mock.patch.object(dpapi, "unseal", side_effect=dpapi.Unsealable("another Windows user")):
+        with mock.patch.object(sealing, "unseal", side_effect=sealing.Unsealable("another Windows user")):
             self.fetch()
         self.assertEqual(("stopped", icloud_link.PASTE_AGAIN), (self.album()["state"], self.album()["said"]))
         self.assertEqual([], self.apple.asked)

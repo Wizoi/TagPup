@@ -90,12 +90,13 @@ class TheGatherFileTheOwnerHas(unittest.TestCase):
         self.new = [photo(drive.CAMERA, 4, "2026-11-22T12:00:00Z"), photo(self.shared, 5, "2026-11-22T13:00:00Z")]
         photo(drive.CAMERA, 0, "2026-06-01T09:00:00Z")   # long before the event's dates
 
-    def token(self, service, account, address):
-        """A connection's token as the connect flow seals it, one the fake service knows."""
+    def token(self, service, account, address, account_id):
+        """The connection `account_id`'s token as the connect flow seals it, one the fake service knows."""
         access, refresh = "at-%s-live" % service, "rt-%s-live" % service
         self.drive.tokens[access] = (service, account, address)
         self.drive.refreshes[refresh] = (service, account, address)
-        return connected_accounts._sealed({"access_token": access, "refresh_token": refresh, "expires_in": 3600})
+        held = connected_accounts._held({"access_token": access, "refresh_token": refresh, "expires_in": 3600})
+        return connected_accounts._sealed(held, account_id)
 
     def version_four(self):
         v4 = gather._TABLES[:gather._TABLES.index(gather._FOLDERS[0])]
@@ -111,11 +112,12 @@ class TheGatherFileTheOwnerHas(unittest.TestCase):
         def rows(conn):
             for service, account, address in (("microsoft", "m-1", "wren@example.org"),
                                               ("google", "g-1", "wren@example.net")):
-                conn.execute("INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name, service,"
-                             " service_account_id, account_name, token, status, last_used_at, created_at)"
-                             " VALUES (?, ?, NULL, ?, ?, ?, ?, 'connected', ?, ?)",
-                             (self.admin, self.admin, service, account, address, self.token(service, account, address),
-                              AT, AT))
+                added = conn.execute("INSERT INTO connected_accounts (owner_person_id, for_person_id, for_name,"
+                                     " service, service_account_id, account_name, token, status, last_used_at,"
+                                     " created_at) VALUES (?, ?, NULL, ?, ?, ?, NULL, 'connected', ?, ?)",
+                                     (self.admin, self.admin, service, account, address, AT, AT)).lastrowid
+                conn.execute("UPDATE connected_accounts SET token = ? WHERE id = ?",
+                             (self.token(service, account, address, added), added))
             year = ("2026-01-01T00:00:00Z", "2026-12-31T23:59:59Z")
             made = [gather.add_gathering(conn, library, None, *year, "Europe/London", ("drop", "onedrive"), self.admin,
                                          AT),
