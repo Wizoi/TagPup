@@ -753,7 +753,7 @@ def door_here():
 
 @routes.post("/api/signin")
 def sign_in():
-    """A session for {"login", "password", "keep"}: its cookie set, `keep` for 30 days, else for the browser's
+    """A session for {"login", "password", "keep"}: its cookie set, `keep` for today's long_session, else for the browser's
     session. Every failure says one sentence (accounts.FAILED); the admin's login at the public door,
     accounts.ADMIN_BY_PASSKEY."""
     body = _body()

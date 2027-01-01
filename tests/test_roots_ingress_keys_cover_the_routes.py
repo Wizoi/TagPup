@@ -93,7 +93,8 @@ NOT_A_PATH = frozenset({
     # ids, names, tags (`among`: a cloud item, a tag alone or a person, services.today.among_of refuses a folder)
     "among", "db_name", "face_id", "face_ids", "id", "ids", "job", "library", "name", "new_name", "old_name", "parent_id",
     "people", "person", "person_id", "person_name", "photo", "records", "tag", "tag_id", "tags", "target_tag", "into", "to", "ticket",
-    # a resource warning's key: its kind, layer and subject (a program's name, a limit, a port), never a path
+    # a resource warning's key: its kind, layer and subject (a program's name, a limit, a port), never a path; a security
+    # value's key (POST /api/activity/security/set), one of security_settings.EDITABLE
     "key",
     # which copy of a clip /api/video-file sends ("playable": the library's playable copy of an HEVC clip)
     "copy",
@@ -112,6 +113,7 @@ RESOLVED_ELSEWHERE = {
     "root": "web/libraries.create_library -> services/libraries.create -> services/roots.placeable",
     # The library view's sources: the service canonicalises every folder of a source or a union
     # (tagpup.services.library_view._source_of; the selection's source is read by the same function).
+    # (POST /api/activity/security/set's `value` is a whole number, security_values.length_of: no path.)
     "value": "services/library_view._source_of canonicalises a folder source and each member of a union",
     "rows": "services/library_view.covers -> _source_of canonicalises each browse row's folder source and union",
     "selection": "services/selection.read -> library_view sources; its `paths` are resolved by roots_ingress._selected_paths",
