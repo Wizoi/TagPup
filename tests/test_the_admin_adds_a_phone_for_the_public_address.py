@@ -390,9 +390,11 @@ class AVersionFourAccountsFile(AnOlderAccountsFile):
             made = accounts.add_person(path, "tamsin", "Tamsin Holloway",
                                        grants={"library.db": "viewer"}).details["person_id"]
             token = "a-version-four-invite-token-of-forty-three-c"
+            made_at = accounts._now()   # made today: an invite works for today's lifetime from its making
             store.write(path, lambda conn: conn.execute(   # as version 4's replace_invites wrote an invite
                 "INSERT INTO invites (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-                (accounts._token_hash(token), made, "2026-12-20T09:00:00Z", "2099-12-27T09:00:00Z")))
+                (accounts._token_hash(token), made, accounts._text(made_at),
+                 accounts._text(made_at + datetime.timedelta(days=7)))))
         web.create_app(runtime=Runtime(), door=security.REMOTE_DOOR)
         self.assertEqual([("invite", None)], store.read(path, lambda cur: cur.execute(
             "SELECT purpose, used_at FROM invites").fetchall()))
