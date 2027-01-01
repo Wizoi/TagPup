@@ -1882,13 +1882,13 @@ def _embedded_lines(counts):
 
 @contextlib.contextmanager
 def _stop_after_this_photo(what="photo"):
-    """Ctrl+C (and Ctrl+Break) asks a run to stop before its next photo (or `what`: a chunk of photos), so the one under
+    """Ctrl+C (and Ctrl+Break, on Windows) asks a run to stop before its next photo (or `what`: a chunk of photos), so the one under
     way is committed whole or not begun: the threading.Event the run asks. A second Ctrl+C stops at once (its
     transaction is rolled back)."""
     import signal
     import threading
     asked = threading.Event()
-    kinds = (signal.SIGINT, signal.SIGBREAK)
+    kinds = (signal.SIGINT,) + ((signal.SIGBREAK,) if hasattr(signal, "SIGBREAK") else ())
     previous = {kind: signal.getsignal(kind) for kind in kinds}
 
     def stop(_signum, _frame):
