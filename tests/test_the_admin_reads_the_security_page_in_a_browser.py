@@ -284,7 +284,9 @@ class AtTheOtherDoors(private.ThePrivateDoorInABrowser):
                     box = page.locator(".confirm-box")
                     box.wait_for(state="visible", timeout=SETTLED_MS)
                     self.assertEqual(7 if name == "desktop" else 3, self.invite_lifetime(), "nothing changed before the confirm")
-                    self.saved(page, "security-confirm-%s.png" % name)
+                    folder = os.environ.get("TAGPUP_SCREENSHOTS")
+                    if folder:   # the box over the window, as the admin sees it, not the whole page under it
+                        page.screenshot(path=os.path.join(folder, "security-confirm-%s.png" % name))
                     box.locator(".confirm-box-password").fill(PASSWORD)
                     box.locator("button", has_text="Confirm").last.click()
                     said_in(page, "invite_lifetime", "Changed to %d days. The phone was not told." % days)
