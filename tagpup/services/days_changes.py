@@ -3,7 +3,8 @@ hardening.md, DC3).
 
 The photos a person's changes touch in one day are counted, each once, however many changes touch it: those of a change of
 photo files at the one plan every one goes through (file_journal.watch_plans), and those of the faces a face write without a
-file changed (tagpup.services.faces). Past MANY_PHOTOS_A_DAY the owner is told, once that day. The admin and this PC are not
+file changed (tagpup.services.faces). Past the home's many_photos_a_day (tagpup.services.security_settings, read at
+each count: the admin may lower it) the owner is told, once that day. The admin and this PC are not
 counted (actor.Actor.admin: an admin's session capped at the public address is a contributor's there, and counts), and
 nothing is refused (owner, 2026-12-30: an alert, no write limit).
 
@@ -17,14 +18,12 @@ import sqlite3
 import threading
 
 from tagpup.core import actor, paths
-from tagpup.services import alerts
+from tagpup.core import library as core_library
+from tagpup.services import alerts, security_settings
+from tagpup.store import accounts as accounts_store
 from tagpup.store import file_journal
 
 logger = logging.getLogger(__name__)
-
-#: A person's changes touching more photos than this in one day are told to the owner's phone. The busiest day of photos
-#: changed by a person, over the six libraries, was 137 (counted 2026-12-31).
-MANY_PHOTOS_A_DAY = 500
 
 _lock = threading.Lock()
 _counted_day = None
@@ -44,6 +43,7 @@ def count(db_path, photos):
     if who is None or who.admin or not photos:
         return
     library = paths.key(db_path)
+    many = security_settings.value("many_photos_a_day", accounts_store.file_in(core_library.Library(db_path).folder))
     with _lock:
         today = _today()
         if today != _counted_day:
@@ -63,7 +63,7 @@ def count(db_path, photos):
                 counted.update((library, _named(*each)) for each in journaled)
         counted.update((library, _named(photo, photo)) for photo in photos)
         # Asked again at the next change when not queued (no sender yet, or the kind's budget spent).
-        if len(counted) > MANY_PHOTOS_A_DAY and alerts.tell(alerts.MANY_CHANGES):
+        if len(counted) > many and alerts.tell(alerts.MANY_CHANGES):
             _photos[who.login] = None
 
 

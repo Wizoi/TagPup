@@ -25,7 +25,9 @@ from test_the_remote_door import REMOTE  # noqa: E402
 
 from tagpup.core import durations  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.services import accounts, alerts, link_tokens, oauth_clients, public_door, share_links  # noqa: E402
+import own_home  # noqa: E402
+from tagpup.services import accounts, alerts, oauth_clients, public_door, security_settings  # noqa: E402
+from tagpup.services import share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 
 #: The example instant drop.closes() shows how a date is written: its digits are no value.
@@ -79,14 +81,16 @@ class TheConfirmSentences(unittest.TestCase):
 
 class ADropLinksClosingDate(unittest.TestCase):
     def test_past_its_longest_it_is_refused_in_the_words_of_the_longest_it_is_now(self):
+        data = own_home.for_test(self).data
         now = datetime.datetime.now(datetime.timezone.utc)
-        for longest in (drop.MOST_DAYS, 7):
-            with self.subTest(longest=longest), mock.patch.object(drop, "MOST_DAYS", longest):
+        for longest in (security_settings.DROP_LONGEST.days, 7):
+            with self.subTest(longest=longest), mock.patch.object(security_settings, "DROP_LONGEST",
+                                                                  longest * durations.DAY):
                 past = (now + datetime.timedelta(days=longest, hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
                 with self.assertRaises(Refused) as told:
-                    drop._closing(past)
+                    drop._closing(data, past)
                 words = durations.said(longest * durations.DAY)
-                self.assertEqual(drop.closes(), str(told.exception))
+                self.assertEqual(drop.closes(data), str(told.exception))
                 self.assertIn("within %s," % words, str(told.exception))
                 self.assertEqual([], numbers_left(str(told.exception), words))
 
@@ -109,8 +113,9 @@ class ASharersLongestLink(links.PublicLinks):
     def test_past_it_she_is_told_it_and_a_changed_one_reaches_her_next_ask_and_her_sheet(self):
         status, told = self.asked(None)
         self.assertEqual((400, "A link you make ends within %s" % durations.said(
-            link_tokens.SHARER_DAYS * durations.DAY)), (status, told.get("error")), told)
-        with mock.patch.object(link_tokens, "SHARER_DAYS", 7), mock.patch.object(share_links, "DEFAULT_DAYS", 7):
+            security_settings.SHARER_LONGEST)), (status, told.get("error")), told)
+        with mock.patch.object(security_settings, "SHARER_LONGEST", 7 * durations.DAY), \
+                mock.patch.object(security_settings, "LINK_DEFAULT", 7 * durations.DAY):
             status, told = self.asked(30)
             self.assertEqual((400, "A link you make ends within 7 days"), (status, told.get("error")), told)
             status, opened = self.get(self.wren, "/photos", id=self.kites)

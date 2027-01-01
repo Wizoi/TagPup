@@ -17,7 +17,7 @@ import datetime
 from typing import Any, Callable, NamedTuple, Tuple
 
 from tagpup.core import durations
-from tagpup.services import accounts, alerts, connected_accounts, days_changes, link_tokens, photos, public_door
+from tagpup.services import accounts, alerts, connected_accounts, link_tokens, photos, public_door
 from tagpup.services import resource_health, security_settings, share_links, usage
 from tagpup.services.sources import drop
 from tagpup.store import usage as usage_records
@@ -144,7 +144,7 @@ GROUPS = (
         Value("link_lifetimes", "The lifetimes a public link may be given", DAYS,
               lambda held: share_links.EXPIRY_DAYS),
         Value("link_default_days", "A public link's lifetime unless another is chosen", DAYS,
-              lambda held: share_links.DEFAULT_DAYS),
+              lambda held: security_settings.LINK_DEFAULT),
         Value("passcode_length", "Shortest and longest passcode, in characters", COUNT,
               lambda held: link_tokens.PASSCODE_LENGTH),
         Value("passcode_tries", "Passcode tries, right or wrong, from one address at one link", LIMIT,
@@ -164,7 +164,7 @@ GROUPS = (
               lambda held: held.picture_seconds),
         Value("door_side", "Long side of a passcode link's cover, in pixels", COUNT, lambda held: share_links.DOOR_SIDE),
         Value("sharer_days", "The longest a link someone other than the admin makes may last", DAYS,
-              lambda held: link_tokens.SHARER_DAYS),
+              lambda held: security_settings.SHARER_LONGEST),
         Value("sharer_most", "Most photos in a link someone other than the admin makes", COUNT,
               lambda held: link_tokens.SHARER_MOST),
         Value("sharer_open", "Photos past which such a link needs a passcode", COUNT,
@@ -173,7 +173,7 @@ GROUPS = (
               lambda held: link_tokens.SHARER_LIVE),
     )),
     Group("guest_uploads", "Guest uploads", (
-        Value("drop_most_days", "The longest a drop link stays open", DAYS, lambda held: drop.MOST_DAYS),
+        Value("drop_most_days", "The longest a drop link stays open", DAYS, lambda held: security_settings.DROP_LONGEST),
         Value("drop_passcode_characters", "A drop link's passcode, in characters", COUNT,
               lambda held: drop.PASSCODE_CHARACTERS),
         Value("most_guests", "Guests one drop link takes", COUNT, lambda held: drop.MOST_GUESTS),
@@ -248,9 +248,9 @@ GROUPS = (
     )),
     Group("alerts", "Alerts", (
         Value("most_full", "Full-size photos one person or link takes in a day before the phone is told", COUNT,
-              lambda held: usage.MOST_FULL),
+              lambda held: security_settings.MOST_FULL),
         Value("most_views", "Things one person or link views in a day before the phone is told", COUNT,
-              lambda held: usage.MOST_VIEWS),
+              lambda held: security_settings.MOST_VIEWS),
         Value("most_loud", "Either, in a day, before the phone is told again, louder", COUNT,
               lambda held: usage.MOST_LOUD),
         Value("full_side", "A copy whose long side is this many pixels is a download", COUNT,
@@ -261,9 +261,11 @@ GROUPS = (
         Value("served_seconds", "How often what was sent is written down", SECONDS, lambda held: usage.SERVED_SECONDS),
         Value("detail_days", "How long what people looked at is kept day by day", DAYS, lambda held: usage.DETAIL_DAYS),
         Value("many_photos_a_day", "Photos one contributor's changes touch in a day before the phone is told", COUNT,
-              lambda held: days_changes.MANY_PHOTOS_A_DAY),
-        Value("per_hour", "Alerts of one kind the phone is sent in an hour", COUNT, lambda held: alerts.PER_HOUR),
-        Value("per_day", "Alerts of one kind the phone is sent in a day", COUNT, lambda held: alerts.PER_DAY),
+              lambda held: security_settings.MANY_PHOTOS_A_DAY),
+        Value("per_hour", "Alerts of one kind the phone is sent in an hour", COUNT,
+              lambda held: security_settings.PER_HOUR),
+        Value("per_day", "Alerts of one kind the phone is sent in a day", COUNT,
+              lambda held: security_settings.PER_DAY),
         Value("loud_priority", "The louder alerts' priority on the phone", COUNT, lambda held: alerts.HIGH),
         Value("alerts_queued", "Alerts waiting to be sent", COUNT, lambda held: alerts.MOST_QUEUED),
         Value("alert_timeout", "How long one send of an alert may take", SECONDS, lambda held: alerts.TIMEOUT),
@@ -330,11 +332,14 @@ def _unit_of(key):
     return next(value.unit for group in GROUPS for value in group.values if value.key == key)
 
 
-def length_of(key, number):
-    """The length a POST's `number` of an editable value's unit (seconds or days, as the reply says it) is, or None: a
-    key not editable, or a number that is not a whole one (a bool, a float, a string) or too large to be a length."""
+def value_of(key, number):
+    """The value a POST's `number` of an editable value's unit (seconds or days, as the reply says it, or a count) is,
+    or None: a key not editable, or a number that is not a whole one (a bool, a float, a string) or too large to be a
+    length."""
     if key not in security_settings.EDITABLE or type(number) is not int:
         return None
+    if _unit_of(key) == COUNT:
+        return number
     try:
         return datetime.timedelta(**{"days" if _unit_of(key) == DAYS else "seconds": number})
     except OverflowError:
@@ -357,9 +362,10 @@ def answer(held, accounts_file, may_edit, file_shown):
             if value.key in security_settings.EDITABLE:
                 current = as_reply(value.unit, now.values[value.key])
                 set_in = SECURITY_FILE if value.key in now.set_here else CODE
-                least, most, step = security_settings.bounds(value.key)
+                least, most, step, among = security_settings.bounds(value.key)
                 editable = {"min": as_reply(value.unit, least), "max": as_reply(value.unit, most),
-                            "step": as_reply(value.unit, step)}
+                            "step": as_reply(value.unit, step),
+                            "among": as_reply(value.unit, among) if among is not None else None}
             values.append({"key": value.key, "label": value.label, "value": current, "default": default,
                            "said": said(value.unit, current), "unit": value.unit, "set_in": set_in,
                            "editable": editable})

@@ -21,7 +21,7 @@ import own_home  # noqa: E402
 
 from tagpup.core import durations  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
-from tagpup.services import accounts, link_tokens, photos, security_settings, security_values, share_links  # noqa: E402
+from tagpup.services import accounts, photos, security_settings, security_values, share_links  # noqa: E402
 from tagpup.services import usage  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
@@ -116,17 +116,20 @@ class TheAdminReadsEveryGroup(AHomeWithThreeDoors):
         self.assertEqual(security_settings.SHORT_SESSION.total_seconds(), values["short_session"]["default"])
         self.assertEqual(durations.said(security_settings.SHORT_SESSION), values["short_session"]["said"])
         self.assertEqual(security_settings.MOST_SESSION.days, values["most_session"]["default"])
-        self.assertEqual({"min": 3600, "max": security_settings.SHORT_SESSION.total_seconds(), "step": 3600},
-                         values["short_session"]["editable"])
-        self.assertEqual({"min": 7, "max": security_settings.MOST_SESSION.days, "step": 1},
+        self.assertEqual({"min": 3600, "max": security_settings.SHORT_SESSION.total_seconds(), "step": 3600,
+                          "among": None}, values["short_session"]["editable"])
+        self.assertEqual({"min": 7, "max": security_settings.MOST_SESSION.days, "step": 1, "among": None},
                          values["most_session"]["editable"])
         self.assertEqual("{:,} in {}".format(drop.UPLOADS_PER_LINK.failures,
                                              durations.said(drop.UPLOADS_PER_LINK.window)),
                          values["uploads_per_link"]["said"].removeprefix("at most "),
                          "a limit's count is grouped, as the page groups a count")
+        self.assertEqual({"min": 1, "max": security_settings.LINK_DEFAULT.days, "step": 1,
+                          "among": [days for days in share_links.EXPIRY_DAYS if days is not None]},
+                         values["link_default_days"]["editable"], "a public link's default is one of its lifetimes")
         self.assertEqual(list(share_links.EXPIRY_DAYS), values["link_lifetimes"]["default"])
-        self.assertEqual(link_tokens.SHARER_DAYS, values["sharer_days"]["default"])
-        self.assertEqual((usage.MOST_FULL, usage.MOST_VIEWS, usage.MOST_LOUD),
+        self.assertEqual(security_settings.SHARER_LONGEST.days, values["sharer_days"]["default"])
+        self.assertEqual((security_settings.MOST_FULL, security_settings.MOST_VIEWS, usage.MOST_LOUD),
                          tuple(values[key]["default"] for key in ("most_full", "most_views", "most_loud")))
         self.assertEqual((web.THREADS, web.MOST_BODY), (values["threads"]["default"], values["most_body"]["default"]),
                          "a value held in tagpup/web reaches the catalogue through its Held")

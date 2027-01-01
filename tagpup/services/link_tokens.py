@@ -8,7 +8,7 @@ tagpup.store.share_links.secret_in), base64url, stored as its SHA-256 (`hash_of`
 given its address again (`address`). Nothing here logs a token; `address` alone returns one.
 
 **A link's limits** (`may_give`; owner, 2026-12-30: "cap them"): a link someone other than the admin gives ends within
-SHARER_DAYS, holds at most SHARER_MOST photos, and one of more than SHARER_OPEN photos has a passcode; and that person
+the home's sharer_days (tagpup.services.security_settings, read when it is asked: the admin may shorten it), holds at most SHARER_MOST photos, and one of more than SHARER_OPEN photos has a passcode; and that person
 gives at most SHARER_LIVE frozen links at once (owner, 2026-12-31), counted by share_links.make in the write that adds
 one (a link paused while its maker is away counts; drop links, another table, are not counted); the admin's, and
 this PC's, have none. Every writer of a public token asks it before its link is given: share_links.make and update,
@@ -24,7 +24,7 @@ import os
 from tagpup.core import actor, durations
 from tagpup.core.result import NotFound, Refused
 from tagpup.files import thumbs
-from tagpup.services import accounts
+from tagpup.services import accounts, security_settings
 from tagpup.store import collections as collections_store
 from tagpup.store import share_links as store
 
@@ -40,8 +40,8 @@ PASSCODE = "A passcode is %d to %d characters" % PASSCODE_LENGTH
 #: A passcode album's link left with the passcode it holds (keep_album_link), and what a passcode album asks without one.
 KEEP = object()
 PASSCODE_NEEDED = "Type a passcode for the album's link"
-#: A link someone other than the admin gives (may_give): its end, its photos, the photos past which it has a passcode.
-SHARER_DAYS = 30
+#: A link someone other than the admin gives (may_give): its photos, the photos past which it has a passcode; its end
+#: is the home's sharer_days (sharer_days).
 SHARER_MOST = 500
 SHARER_OPEN = 100
 SHARER_LIVE = 10
@@ -94,17 +94,33 @@ def too_many(live):
     return TOO_MANY_LIVE % (len(live), ", ".join("%s (%s)" % (name, os.path.splitext(key)[0]) for name, key in live))
 
 
-def ends_within():
-    """Why a sharer's link past SHARER_DAYS is refused, made from the value when it is refused: SHARER_DAYS is one the
-    admin may change (docs/plans/security-page.md, Q2), so no sentence keeps a copy taken at import."""
-    return "A link you make ends within %s" % durations.said(SHARER_DAYS * durations.DAY)
+def sharer_days(data_folder):
+    """The longest a link someone other than the admin gives may last, in the home of `data_folder`, now
+    (security_settings' sharer_days, which the admin may shorten: docs/plans/security-page.md, Q2)."""
+    return security_settings.value("sharer_days", accounts.file_in(data_folder))
 
 
-def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None):
-    """Refused unless whoever acts now may give a public link that ends at `ends` (an aware datetime; None: until it is
-    revoked), holds `count` photos and has a passcode or none (`passcode`), given at `at` (now when None): the admin,
-    or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends within SHARER_DAYS of `at`
-    (ends_within), holds at most SHARER_MOST photos (AT_MOST) and, past SHARER_OPEN, has a passcode (`unprotected`).
+def ends_within(data_folder):
+    """Why a sharer's link past sharer_days is refused, made from the value when it is refused, so no sentence keeps a
+    copy taken at import."""
+    return "A link you make ends within %s" % durations.said(sharer_days(data_folder))
+
+
+def outlasts(data_folder):
+    """Why Update link is refused on a sharer's link made before the admin shortened sharer_days, whose end lies past
+    the longest now: it keeps its end (docs/plans/security-page.md, Q4) and is not given more photos for longer than a
+    link made now may last; the way on said, as NEEDS_A_NEW_LINK says it of the passcode."""
+    return ends_within(data_folder) + ": this one ends later, so revoke it and make a new one"
+
+
+def may_give(data_folder, ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=None,
+             too_long=ends_within):
+    """Refused unless whoever acts now may give a public link, in the home of `data_folder`, that ends at `ends` (an
+    aware datetime; None: until it is revoked), holds `count` photos and has a passcode or none (`passcode`), given at
+    `at` (now when None): the admin, or this PC, any link (tagpup.core.actor.sees_all); anyone else one that ends
+    within sharer_days of `at`, read now (ends_within), holds at most SHARER_MOST photos (AT_MOST) and, past
+    SHARER_OPEN, has a passcode (`unprotected`); a link past sharer_days is refused in `too_long(data_folder)`'s
+    words (update's: outlasts).
     The ONE rule of a link's limits (module doc): `count` is asked only of a link with an end, so a link with none may
     give None. `live`, given only for a link being added, is the live links its maker gives already (store.live_of_maker):
     SHARER_LIVE or more is refused (too_many), read in the write that adds it."""
@@ -112,19 +128,21 @@ def may_give(ends, count, passcode, at=None, unprotected=NEEDS_A_PASSCODE, live=
         return
     if live is not None and len(live) >= SHARER_LIVE:
         raise Refused(too_many(live))
-    if ends is None or ends > (at or now()) + datetime.timedelta(days=SHARER_DAYS):
-        raise Refused(ends_within())
+    if ends is None or ends > (at or now()) + sharer_days(data_folder):
+        raise Refused(too_long(data_folder))
     if count > SHARER_MOST:
         raise Refused(AT_MOST)
     if count > SHARER_OPEN and not passcode:
         raise Refused(unprotected)
 
 
-def limits():
-    """{days, most, open, live}: may_give's limits on whoever acts now, told so a page offers no more than them; None
-    for who has none (the admin, this PC)."""
-    return None if actor.sees_all() else {"days": SHARER_DAYS, "most": SHARER_MOST, "open": SHARER_OPEN,
-                                         "live": SHARER_LIVE}
+def limits(data_folder):
+    """{days, most, open, live}: may_give's limits on whoever acts now in the home of `data_folder`, read now, told so
+    a page offers no more than them; None for who has none (the admin, this PC)."""
+    if actor.sees_all():
+        return None
+    return {"days": sharer_days(data_folder) // durations.DAY, "most": SHARER_MOST, "open": SHARER_OPEN,
+            "live": SHARER_LIVE}
 
 
 def an_id(share_id):
@@ -161,10 +179,10 @@ def address(data_folder, share_id, asker):
     return {"id": share_id, "token": token, "path": "/s/" + token}
 
 
-def keep_album_link(conn, place, collection_id, owner, share_id, wanted, passcode, instant):
+def keep_album_link(data_folder, conn, place, collection_id, owner, share_id, wanted, passcode, instant):
     """(its live link's id now or None, the id of one revoked or None, links changed): album `collection_id`'s live link
     `share_id` (or None) made to match the album, inside the album's own write `conn` on the collections file `place`
-    (tagpup.services.albums), at `instant` (text): `wanted` (published, not family) and none open, a new one of
+    of the home of `data_folder` (tagpup.services.albums), at `instant` (text): `wanted` (published, not family) and none open, a new one of
     `owner`'s, behind `passcode` (a hash; None: no passcode; KEEP: the one it holds), until revoked, naming nobody, as
     `may_give` lets whoever acts give one; open, its passcode made `passcode`'s; not `wanted`, revoked.
     Refused(PASSCODE_NEEDED) for KEEP with no passcode to keep."""
@@ -177,7 +195,7 @@ def keep_album_link(conn, place, collection_id, owner, share_id, wanted, passcod
         passcode = held[0]
     if held is not None:
         return share_id, None, store.set_passcode(conn, share_id, passcode)
-    may_give(None, None, passcode is not None)
+    may_give(data_folder, None, None, passcode is not None)
     secret = store.secret_in(place, make=True)
     made = store.add(conn, lambda made_id: hash_of(token_of(secret, made_id, instant)), collection_id, owner, instant,
                      None, "", [], passcode, False, live=True)

@@ -601,7 +601,8 @@ def mark_event(path, alert, n, login, link=None):
 
 def change_security_value(path, name, length, person=None, address=None):
     """The one write of a security value the admin may change (tagpup.services.security_settings; docs/plans/
-    security-page.md, "The one write"): `name` set to `length`, asked by its bounds and the rules across values, the file
+    security-page.md, "The one write"): `name` set to `length` (a length, or a count: as its default is), asked by
+    its bounds and the rules across values, the file
     written inside the accounts file's write (two servers of one home, one after the other), then its event
     (SECURITY_VALUE_CHANGED: its key, what it was and is, and who), then the owner's phone told outside every budget, in
     a sentence naming no value (alerts.SECURITY_CHANGED). `person`, the admin at the private address (None for this PC),
@@ -628,8 +629,8 @@ def change_security_value(path, name, length, person=None, address=None):
         if was == length:
             return 0
         first["ended"] = _end_by_today(conn, now)
-        _event(conn, now, by, SECURITY_VALUE_CHANGED, address, "%s, %d to %d seconds, %s" % (
-            name, durations.seconds_of(was), durations.seconds_of(length), _by(by)))
+        _event(conn, now, by, SECURITY_VALUE_CHANGED, address, "%s, %s, %s" % (
+            name, security_settings.change_said(was, length), _by(by)))
         return 1
     done = store.write(path, run)
     if isinstance(done, str):

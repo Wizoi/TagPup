@@ -36,7 +36,8 @@ one that cannot be written is logged, and the answer still says what was changed
 What the server sent (docs/plans/door-hardening.md, DV4): `served` is told of each photo's bytes a person or a public
 link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin
 at the private door, never this PC; the admin's session capped at the public door is counted). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
-and any view (a FULL is a view too); past MOST_FULL whole or MOST_VIEWS of any view it tells the owner's phone
+and any view (a FULL is a view too); past the home's most_full whole or most_views of any view (tagpup.services.
+security_settings, read as each answer is counted: the admin may lower them) it tells the owner's phone
 (tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, past MOST_LOUD again, louder
 (MANY_DOWNLOADS_AGAIN, MANY_VIEWS_AGAIN), and refuses nothing. None of it is written
 as a look: seen and opened in the usage file are the page's alone (web/common/usage.js: half on screen for a second,
@@ -68,7 +69,7 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
 from tagpup.services import accounts as accounts_service
-from tagpup.services import activity, alerts, share_links
+from tagpup.services import activity, alerts, security_settings, share_links
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
@@ -128,13 +129,9 @@ _LAST_ID = 2 ** 63 - 1
 VIEW, FULL, ZIP = "view", "full", "zip"
 #: Whose a served answer is: the person signed in at a remote door, or a public link (by its token's hash).
 PERSON, LINK = "person", "link"
-#: Past this many distinct photos sent whole in a day to one person or link, the owner's phone is told, once that day
-#: (owner, 2026-12-30, Q-H11: "Alert only, never refuse").
-MOST_FULL = 500
-#: Past this many distinct things of any view in a day, the same (owner, 2026-12-30: "Yes, count and alert").
-MOST_VIEWS = 3000
-#: Past this many, of either, the phone is told again, louder, once that day (owner, 2026-12-31: "a second, louder
-#: mark at 5,000"): above both marks before it.
+#: Past this many, of either mark (security_settings' most_full and most_views, each at most its default, below it),
+#: the phone is told again, louder, once that day (owner, 2026-12-31: "a second, louder mark at 5,000"); shown, not
+#: changed (owner, 2027-01-01, Q5: "Show only").
 MOST_LOUD = 5000
 #: An alert alerts.tell did not queue is asked again no sooner than this, in seconds, at the next answer past it.
 RETELL_SECONDS = 60
@@ -213,24 +210,24 @@ class _Taken:
         self._day, self._things, self._passed, self._asked, self._recorded = None, {}, {}, {}, {}
 
     @staticmethod
-    def marks(kind):
+    def marks(kind, values):
         """The counts past which `kind` is told, in order, each with its alert kind (TELLS): a mark is passed only
-        once those before it are."""
-        return (MOST_FULL if kind == FULL else MOST_VIEWS, MOST_LOUD)
+        once those before it are. `values`, the home's values now (security_settings.read)."""
+        return (values["most_full"] if kind == FULL else values["most_views"], MOST_LOUD)
 
-    def add(self, who, kind, things):
+    def add(self, who, kind, things, values):
         """[(key, passed, reached, alert kind, n, ask, record)]: each kind the answer's `things` take `who` past a mark
         not yet told today (`ask`), or not yet recorded today (`record`: once, whatever the telling), the highest
         reached, with `n` the distinct things it counts (a ZIP's past the set's bound counted, not kept); an answer past
         both marks at once names the louder alone. Not asked for a key asked and not queued less than RETELL_SECONDS
-        ago."""
+        ago. `values`, the home's values now (marks)."""
         now = _now()
         tell = []
         with self._lock:
             if now.date() != self._day:
                 self._day, self._things, self._passed, self._asked, self._recorded = now.date(), {}, {}, {}, {}
             for each in (VIEW, FULL) if kind == FULL else (VIEW,):
-                key, marks = (who, each), self.marks(each)
+                key, marks = (who, each), self.marks(each, values)
                 passed = self._passed.get(key, 0)
                 if passed == len(marks):
                     continue
@@ -286,7 +283,7 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
     the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
-    past MOST_FULL or MOST_VIEWS distinct things, and past MOST_LOUD, each once a day, at most once an answer (outside the counter's lock): a set
+    past the home's most_full or most_views distinct things, read now, and past MOST_LOUD, each once a day, at most once an answer (outside the counter's lock): a set
     by thing, so a clip's parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
     opened, recording on or off. A person's thing is their library's (its file key): ids start again in
     each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the
@@ -301,7 +298,9 @@ def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
     things = [thing] if taken else holds
     if things:
         mine = library is not None and who[0] == PERSON
-        asked = _taken.add(who, kind if taken else FULL, [(library.file_key,) + each if mine else each for each in things])
+        values = security_settings.read(accounts_service.file_in(home)).values   # read before the counter's lock
+        asked = _taken.add(who, kind if taken else FULL, [(library.file_key,) + each if mine else each for each in things],
+                           values)
         for key, passed, reached, alert, n, ask, record in asked:
             if ask and alerts.tell(alert, n):
                 told.append((alert, n))

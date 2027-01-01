@@ -109,8 +109,8 @@ class OutOfBoundsOrAtAnotherDoor(AHome):
                 with self.subTest(key=key, value=wrong):
                     refused = self.here(key, wrong)
                     self.assertEqual(400, refused.status_code)
-                    self.assertIn("in whole", refused.get_json()["error"])
-        self.assertEqual(4, len([value for value in self.now().values() if value["editable"]]), "the four of SP4a")
+                    self.assertIn("in whole" if editable["among"] is None else " or ", refused.get_json()["error"])
+        self.assertEqual(12, len([value for value in self.now().values() if value["editable"]]), "SP4a's four, SP4b's eight")
         for key, wrong in (("short_session", True), ("short_session", 7200.0), ("short_session", "7200"),
                            ("min_password", 20), ("short_session", 10 ** 30), ("short_session", None)):
             with self.subTest(key=key, value=wrong):
@@ -145,11 +145,14 @@ class OutOfBoundsOrAtAnotherDoor(AHome):
 class AHandEditedFile(AHome):
     def test_each_entry_out_of_bounds_of_the_wrong_type_or_unknown_is_ignored_and_a_broken_order_resets_both(self):
         self.write_file({"version": 1, "short_session": True, "long_session": 3600.5, "most_session": "x",
-                         "invite_lifetime": 99 * DAY, "the_moon": 5})
+                         "invite_lifetime": 99 * DAY, "the_moon": 5, "link_default_days": 10 ** 15})
         said = self.local.test_client().get(SECURITY).get_json()
         self.assertEqual({"short_session": security_settings.NOT_WHOLE, "long_session": security_settings.NOT_WHOLE,
-                          "most_session": security_settings.NOT_WHOLE, "the_moon": security_settings.UNKNOWN},
-                         {entry["key"]: entry["why"] for entry in said["ignored"] if entry["key"] != "invite_lifetime"})
+                          "most_session": security_settings.NOT_WHOLE, "the_moon": security_settings.UNKNOWN,
+                          "link_default_days": "A public link's lifetime unless another is chosen is 1 day, 7 days or "
+                                               "30 days"},
+                         {entry["key"]: entry["why"] for entry in said["ignored"] if entry["key"] != "invite_lifetime"},
+                         "a number too large for a length, among a few, is ignored too, never an error of every read")
         self.assertIn("in whole days", {entry["key"]: entry["why"] for entry in said["ignored"]}["invite_lifetime"])
         for value in values_of(said).values():
             self.assertEqual((value["default"], "code"), (value["value"], value["set_in"]), "every default holds")
@@ -329,7 +332,7 @@ class AChangeIsToldWhateverWasSentBefore(AHome):
         sender = alerts.Sender(tagpup_config.data_dir, clock=Clock())
         sender.start()
         self.addCleanup(sender.stop)
-        times = alerts.PER_HOUR + 2
+        times = security_settings.PER_HOUR + 2
         told = [self.here("short_session", (2 + turn % 2) * HOUR).get_json()["told"] for turn in range(times)]
         self.assertEqual([True] * times, told)
         said = ntfy.messages(times)

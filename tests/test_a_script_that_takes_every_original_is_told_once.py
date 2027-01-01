@@ -23,7 +23,7 @@ from test_the_remote_door import REMOTE, SIGNED, RemoteDoor  # noqa: E402
 
 from tagpup import config  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.services import accounts, alerts, link_tokens, share_links, usage  # noqa: E402
+from tagpup.services import accounts, alerts, link_tokens, security_settings, share_links, usage  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import usage as usage_store  # noqa: E402
@@ -51,8 +51,8 @@ class AScriptTakesEveryOriginal(RemoteDoor):
                         # The writer thread is not started: the test flushes on its own thread, with nothing racing it.
                         mock.patch.object(usage._Writer, "_start", return_value="not started"),
                         mock.patch.object(usage, "_taken", usage._Taken()),
-                        mock.patch.object(usage, "MOST_FULL", MOST),
-                        mock.patch.object(usage, "MOST_VIEWS", 100)):
+                        mock.patch.object(security_settings, "MOST_FULL", MOST),
+                        mock.patch.object(security_settings, "MOST_VIEWS", 100)):
             patched.start()
             self.addCleanup(patched.stop)
         self.told = []
@@ -235,7 +235,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
 
     def test_a_smaller_copy_is_a_view_not_a_download(self):
         client, _ = self.signed_in()
-        with mock.patch.object(usage, "MOST_VIEWS", MOST):
+        with mock.patch.object(security_settings, "MOST_VIEWS", MOST):
             self.take_every_original(client, size=240)   # the 600 px shores made smaller; the 60 px lake is every pixel
         self.assertEqual([(alerts.MANY_VIEWS, MOST + 1)], self.told)
 
@@ -246,7 +246,7 @@ class AScriptTakesEveryOriginal(RemoteDoor):
         client, _ = self.signed_in()
         listed = client.post("/library/api/library/ids", base_url=REMOTE, headers=SIGNED,
                              json={"kind": "all"}).get_json()["ids"]
-        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", PHOTOS):
+        with mock.patch.object(security_settings, "MOST_FULL", 0), mock.patch.object(security_settings, "MOST_VIEWS", PHOTOS):
             for photo_id in listed:
                 thumb = self.get(client, "/library/api/photo-thumb", query_string={"id": photo_id})
                 self.assertEqual((200, "ok"), (thumb.status_code, thumb.headers.get("X-TagPup-Thumb")), thumb.data[:300])
@@ -302,7 +302,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
     def setUp(self):
         super().setUp()
         self.assertIsNone(library_settings.change(self.library, {library_settings.HIDDEN_TAG: "Private"}).refused)
-        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 2),
+        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(security_settings, "MOST_FULL", 2),
                         mock.patch.object(usage._Writer, "_start", return_value="not started")):
             patched.start()
             self.addCleanup(patched.stop)
@@ -373,17 +373,17 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
 
     def test_a_zip_past_the_mark_tells_every_photo_it_held(self):
         """The mark is one photo; the album's ZIP holds three: the phone is told three, once, not the mark plus one."""
-        with mock.patch.object(usage, "MOST_FULL", 1):
+        with mock.patch.object(security_settings, "MOST_FULL", 1):
             self.zip_of_the_album()
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
 
     def test_a_zip_past_both_marks_is_told_the_louder_alone(self):
-        with mock.patch.object(usage, "MOST_FULL", 1), mock.patch.object(usage, "MOST_LOUD", 2):
+        with mock.patch.object(security_settings, "MOST_FULL", 1), mock.patch.object(usage, "MOST_LOUD", 2):
             self.zip_of_the_album()
         self.assertEqual([(alerts.MANY_DOWNLOADS_AGAIN, 3)], self.told, "one alert, the louder, of all it held")
 
     def test_the_albums_photos_opened_after_its_zip_are_the_same_photos(self):
-        with mock.patch.object(usage, "MOST_FULL", 3):
+        with mock.patch.object(security_settings, "MOST_FULL", 3):
             self.zip_of_the_album()
             for name in ("Shore/dune.jpg", "Shore/pier.jpg", "Shore/Rocks/gull.jpg", "Garden/rose.jpg"):
                 photo = self.wren.get("/library/api/photo-file", base_url=REMOTE, query_string={"id": self.ids[name]})
@@ -402,7 +402,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         """Each link has its own budget, whoever opens it."""
         public, shore = self.app(public=True).test_client(), self.link_path()
         garden = self.published("Garden days", [self.ids["Garden/rose.jpg"]])
-        with mock.patch.object(usage, "MOST_FULL", 1), mock.patch.object(usage, "MOST_VIEWS", 2):
+        with mock.patch.object(security_settings, "MOST_FULL", 1), mock.patch.object(security_settings, "MOST_VIEWS", 2):
             for path in (shore, garden):
                 self.assertEqual(200, public.get(path + "/i/1", base_url=REMOTE, headers=STRANGER).status_code)
             self.assertEqual([], self.told, "one each: two links count apart")
@@ -417,7 +417,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         public = self.app(public=True).test_client()
         wide = self.published("Wide", [self.sized_photo("wide.jpg", 4032, 3024)])
         small = self.published("Small", [self.sized_photo("small.jpg", 500, 375)])
-        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", 0):
+        with mock.patch.object(security_settings, "MOST_FULL", 0), mock.patch.object(security_settings, "MOST_VIEWS", 0):
             self.assertEqual(200, public.get(wide + "/t/1", base_url=REMOTE, headers=STRANGER).status_code)
             self.assertEqual([(alerts.MANY_VIEWS, 1)], self.told, "a 512 px picture of a 4,032 px photo is a view alone")
             self.assertEqual(200, public.get(small + "/t/1", base_url=REMOTE, headers=STRANGER).status_code)
@@ -432,7 +432,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         public = self.app(public=True).test_client()
         wide = self.published("Wide", [self.sized_photo("wide.jpg", 4032, 3024)])
         screen = self.published("Screen", [self.sized_photo("screen.jpg", 2048, 1536)])
-        with mock.patch.object(usage, "MOST_FULL", 0), mock.patch.object(usage, "MOST_VIEWS", 0):
+        with mock.patch.object(security_settings, "MOST_FULL", 0), mock.patch.object(security_settings, "MOST_VIEWS", 0):
             for _ in range(2):
                 self.assertEqual(200, public.get(wide + "/i/1", base_url=REMOTE, headers=STRANGER).status_code)
             self.assertEqual([(alerts.MANY_VIEWS, 1)], self.told, "a 2,048 px picture of a 4,032 px photo is a view alone")
@@ -459,7 +459,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         of them and another in its place between the takes: the link's items are 1 to 3 again, and the new photo is a
         fourth."""
         public, path = self.app(public=True).test_client(), self.link_path()
-        with mock.patch.object(usage, "MOST_FULL", 3):
+        with mock.patch.object(security_settings, "MOST_FULL", 3):
             reply = public.get(path + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
             self.assertEqual(200, reply.status_code)
             for n in (1, 2, 3):
@@ -475,7 +475,7 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
 
 
 class AnAlertNotQueuedIsAskedAgain(Collections):
-    """Six links past the mark in one hour spend the kind's budget (alerts.PER_HOUR): the one not queued is asked again
+    """Six links past the mark in one hour spend the kind's budget (security_settings.PER_HOUR): the one not queued is asked again
     at its first picture RETELL_SECONDS later, never lost for the day and never asked at every picture; what it keeps of
     the day stays bounded by its last mark. The link is one the admin made (share_links.make), its answers counted as
     the public door's after_request counts them (usage.served, by its token's hash)."""
@@ -489,7 +489,7 @@ class AnAlertNotQueuedIsAskedAgain(Collections):
         with mock.patch.object(alerts, "tell", return_value=True):
             made = share_links.make(self.library, "warden", trip)
         self.link_id, self.link = made["id"], (usage.LINK, link_tokens.hash_of(made["token"]))
-        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
+        for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(security_settings, "MOST_FULL", 1),
                         mock.patch.object(usage, "_now", side_effect=lambda: self.now),
                         mock.patch.object(usage._Writer, "_start", return_value="not started")):
             patched.start()
@@ -529,7 +529,7 @@ class AnAlertNotQueuedIsAskedAgain(Collections):
     def test_a_budget_spent_all_day_keeps_the_day_bounded(self):
         """alerts.tell answers False all day: each minute's first thumbnail asks once (the first mark, then the louder),
         and the link's set stops at its last mark plus one however many thumbnails follow."""
-        with mock.patch.object(usage, "MOST_VIEWS", 1), mock.patch.object(usage, "MOST_LOUD", 3), \
+        with mock.patch.object(security_settings, "MOST_VIEWS", 1), mock.patch.object(usage, "MOST_LOUD", 3), \
                 mock.patch.object(alerts, "tell", return_value=False) as tell:
             for n in range(40):
                 self.take(n, usage.VIEW)

@@ -36,7 +36,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.files import holding  # noqa: E402
 from tagpup.jobs import gather_fetch as fetch_job  # noqa: E402
-from tagpup.services import gather_import, gatherings, link_tokens, share_links  # noqa: E402
+from tagpup.services import gather_import, gatherings, link_tokens, security_settings, share_links  # noqa: E402
 from tagpup.services.sources import drop  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from tagpup.web import security, share_routes  # noqa: E402
@@ -1157,9 +1157,9 @@ class AGuestDrops(RemoteDoor):
             self.local.get("/api/drop", base_url=LOCAL).get_json()
         self.assertNotIn(again["passcode"], str(listed), "the passcode is given once, never listed")
         status, told = self.admin_post("/api/drop/make", {"gathering": self.gathering,
-                                                          "closes_at": soon(drop.MOST_DAYS + 1)})
-        self.assertEqual((400, drop.closes()), (status, told.get("error")), "past its longest, told that longest")
-        self.link(closes_at=soon(drop.MOST_DAYS - 1))
+                                                          "closes_at": soon(security_settings.DROP_LONGEST.days + 1)})
+        self.assertEqual((400, drop.closes(self.home.data)), (status, told.get("error")), "past its longest, told that longest")
+        self.link(closes_at=soon(security_settings.DROP_LONGEST.days - 1))
         # A link written with no passcode (as no make writes now) opens nothing: it fails closed.
         token = self.link()
         gather.write(self.gather_path, lambda conn: conn.execute(

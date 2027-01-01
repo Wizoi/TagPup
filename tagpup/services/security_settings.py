@@ -2,23 +2,28 @@
 (docs/plans/security-page.md, "The mechanisms" and "What holds"; the owner's answers Q1 to Q4, 2026-12-31).
 
 - **The file**: FILE beside the home's accounts file, a JSON object of `version` and, by each value's key, a whole
-  number of seconds; a value at its default is not in it. Written whole and renamed into place (`write`), its one caller
+  number: a length's seconds, a count's number; a value at its default is not in it. Written whole and renamed into place (`write`), its one caller
   accounts.change_security_value, which writes the account event and tells the phone. Each reader names the home by its
   accounts file, as every accounts function is given its path: one process a door, each reading the file of its own home.
 - **Read at use** (`value`): every reader asks when it acts, never a copy taken at import. The file is read again only
   when its modification time or size changed (one stat a read, as public_door's switch), and what it holds is checked at
   every read by the same rules as the write: an entry unknown, of the wrong type (a bool, a float, a string) or out of
   bounds is ignored and listed (`read`), its default holding, never clamped; a rule across values broken (IN_ORDER) puts
-  every value of it back to its default. A file that is not there: every default. A file that cannot be read or is not
+  every value of it back to its default; a value given among a few (a public link's default, LINK_LIFETIMES) is one of
+  them. A file that is not there: every default. A file that cannot be read or is not
   an object: the values last read well kept (at a start, none: every default), a warning logged and told once
   (`when_unreadable`, set by tagpup.services.alerts), the trouble said (`read`) until it reads well again. Never
   Unavailable to a reader: a session check that refused would lock the owner out. Windows refuses a rename over the
   file while a reader holds it open, and a reader's open while the rename is under way: each waits the other out
   (`_while_held`), so neither is a refused change nor trouble told; a file held for longer is waited on once.
 - **Only tightening** (the owner's answer Q2): each value's most is its default, read when asked, so a test that needs a
-  value below its bounds patches the default here, the one seam.
+  value below its bounds patches the default here, the one seam. The one exception is the phone's alert budget, whose
+  most is above its default (PER_HOUR_MOST, PER_DAY_MOST, Q2's "3 to 10 [5]" and "10 to 40 [20]"): more alerts loosen
+  nothing. Its least is above 0: none would silence the phone.
 
-Imports only tagpup.core: tagpup.services.alerts and accounts import it (docs/plans/security-page.md).
+Imports only tagpup.core; every reader imports it: tagpup.services.accounts (the sessions and invites),
+link_tokens, share_links and sources.drop (the links), usage, days_changes and alerts (the alarms), and
+security_values (the catalogue) (docs/plans/security-page.md).
 """
 import datetime
 import json
@@ -39,7 +44,7 @@ VERSION = 1
 HOUR = datetime.timedelta(hours=1)
 DAY = durations.DAY
 
-#: The defaults, each the most its value may be set to. A contributor's or an admin's session, sliding.
+#: The defaults, each the most its value may be set to but the alert budget's. A contributor's or an admin's session, sliding.
 SHORT_SESSION = datetime.timedelta(hours=12)
 #: A viewer's session, and anyone's who asked to stay signed in, sliding.
 LONG_SESSION = datetime.timedelta(days=30)
@@ -47,15 +52,44 @@ LONG_SESSION = datetime.timedelta(days=30)
 MOST_SESSION = datetime.timedelta(days=90)
 #: How long an invite works, once.
 INVITE_LIFETIME = datetime.timedelta(days=7)
+#: The lifetimes a public link may be given besides none (until it is revoked), the Share sheet's choices: fixed, and
+#: tagpup.services.share_links.EXPIRY_DAYS is made of them.
+LINK_LIFETIMES = (DAY, 7 * DAY, 30 * DAY)
+#: A public link's lifetime unless another is chosen: one of LINK_LIFETIMES (tagpup.services.share_links.default_days).
+LINK_DEFAULT = 30 * DAY
+#: The longest a link someone other than the admin gives may last (tagpup.services.link_tokens.may_give).
+SHARER_LONGEST = 30 * DAY
+#: The longest a drop link may stay open, from now (tagpup.services.sources.drop).
+DROP_LONGEST = 30 * DAY
+#: Past this many distinct photos sent whole in a day to one person or link, the owner's phone is told, once that day
+#: (tagpup.services.usage; owner, 2026-12-30, Q-H11: "Alert only, never refuse"). Below usage.MOST_LOUD, the louder
+#: mark, as its most is.
+MOST_FULL = 500
+#: Past this many distinct things of any view in a day, the same (owner, 2026-12-30: "Yes, count and alert").
+MOST_VIEWS = 3000
+#: A person's changes touching more photos than this in one day are told to the owner's phone
+#: (tagpup.services.days_changes). The busiest day of photos changed by a person, over the six libraries, was 137
+#: (counted 2026-12-31).
+MANY_PHOTOS_A_DAY = 500
+#: The most alerts of one kind the phone is sent in an hour and in a day (tagpup.services.alerts' budget).
+PER_HOUR = 5
+PER_DAY = 20
+#: The most the alert budget may be raised to: more alerts loosen nothing (the owner's answer Q2).
+PER_HOUR_MOST = 10
+PER_DAY_MOST = 40
 
 
 class Editable(NamedTuple):
-    """A value that may be changed: the constant of this module holding its default (its most), its least, the step it
-    is set in, and what a sentence calls it."""
+    """A value that may be changed: the constant of this module holding its default (its most unless `most` names
+    another), its least, the step it is set in, what a sentence calls it, the few it is one of or None, and the constant
+    holding its most where that is not its default (the alert budget's) or None. A length's least and step are
+    timedeltas, a count's whole numbers."""
     default: str
-    least: datetime.timedelta
-    step: datetime.timedelta
+    least: object
+    step: object
     called: str
+    among: Optional[tuple] = None
+    most: Optional[str] = None
 
 
 #: Each editable value by its key, the catalogue's (tagpup.services.security_values) and the file's.
@@ -64,24 +98,34 @@ EDITABLE = {
     "long_session": Editable("LONG_SESSION", DAY, DAY, "a session that stays signed in"),
     "most_session": Editable("MOST_SESSION", 7 * DAY, DAY, "the longest session"),
     "invite_lifetime": Editable("INVITE_LIFETIME", DAY, DAY, "an invite"),
+    "link_default_days": Editable("LINK_DEFAULT", DAY, DAY, "a public link's lifetime unless another is chosen",
+                                  LINK_LIFETIMES),
+    "sharer_days": Editable("SHARER_LONGEST", DAY, DAY, "the longest link someone other than the admin makes"),
+    "drop_most_days": Editable("DROP_LONGEST", DAY, DAY, "the longest a drop link stays open"),
+    "most_full": Editable("MOST_FULL", 50, 1, "the day's mark of full-size photos one person or link takes"),
+    "most_views": Editable("MOST_VIEWS", 300, 1, "the day's mark of things one person or link views"),
+    "many_photos_a_day": Editable("MANY_PHOTOS_A_DAY", 50, 1, "the day's mark of photos one contributor's changes touch"),
+    "per_hour": Editable("PER_HOUR", 3, 1, "the phone's alerts of one kind in an hour", most="PER_HOUR_MOST"),
+    "per_day": Editable("PER_DAY", 10, 1, "the phone's alerts of one kind in a day", most="PER_DAY_MOST"),
 }
 #: The rules across values: each tuple's values, in order, each at most the next.
 IN_ORDER = (("short_session", "long_session", "most_session"),)
 
 UNKNOWN = "not a value changed here"
-NOT_WHOLE = "not a whole number of seconds"
+NOT_WHOLE = "not a whole number"
 OUT_OF_ORDER = "back to its default: %s is at most %s, and %s at most %s"
 TROUBLE = "The security settings file %s: the values read before it hold, or the defaults."
 
 
 class Bounds(NamedTuple):
-    least: datetime.timedelta
-    most: datetime.timedelta
-    step: datetime.timedelta
+    least: object
+    most: object
+    step: object
+    among: Optional[tuple]
 
 
 class Read(NamedTuple):
-    """What holds now: `values` every editable value's length, `set_here` the keys the file sets, `ignored` each
+    """What holds now: `values` every editable value (a length a timedelta, a count a whole number), `set_here` the keys the file sets, `ignored` each
     (key, why) the file holds but does not set, `trouble` why the file cannot be read now, or None."""
     values: Dict[str, datetime.timedelta]
     set_here: frozenset
@@ -124,22 +168,52 @@ def default(name):
 
 
 def bounds(name):
-    """`name`'s least, most (its default, read now) and step."""
+    """`name`'s least, most (its default, read now, or the alert budget's own most), step, and the few it is one of
+    (those up to its most) or None."""
     editable = EDITABLE[name]
-    return Bounds(editable.least, default(name), editable.step)
+    most = globals()[editable.most] if editable.most is not None else default(name)
+    among = tuple(one for one in editable.among if one <= most) if editable.among is not None else None
+    return Bounds(editable.least, most, editable.step, among)
+
+
+def number(value):
+    """`value` as the file writes it: a length its whole seconds, a count itself."""
+    return durations.seconds_of(value) if isinstance(value, datetime.timedelta) else value
+
+
+def change_said(was, now):
+    """A change from `was` to `now` as its account event says it: "43200 to 7200 seconds", a count's "500 to 200"."""
+    return "%d to %d%s" % (number(was), number(now), " seconds" if isinstance(now, datetime.timedelta) else "")
+
+
+def _of(name, whole):
+    """The value of `name` that the file's whole number `whole` is."""
+    return datetime.timedelta(seconds=whole) if isinstance(default(name), datetime.timedelta) else whole
+
+
+def _said(value):
+    return durations.said(value) if isinstance(value, datetime.timedelta) else "{:,}".format(value)
 
 
 def _whole(step):
+    if not isinstance(step, datetime.timedelta):
+        return "numbers"
     return next(more for size, _one, more in durations.UNITS if size == durations.seconds_of(step))
 
 
-def _out_of_bounds(name, seconds):
-    """Why `seconds` is no value of `name`, or None."""
-    least, most, step = bounds(name)
-    if durations.seconds_of(least) <= seconds <= durations.seconds_of(most) and not seconds % durations.seconds_of(step):
+def _out_of_bounds(name, whole):
+    """Why the file's whole number `whole` is no value of `name`, or None. Asked of the number, never of a length made
+    of it first: a number too large for a length is out of bounds, not an error of every read."""
+    least, most, step, among = bounds(name)
+    called = EDITABLE[name].called.capitalize()
+    if among is not None:
+        if whole in [number(one) for one in among]:
+            return None
+        said = [_said(one) for one in among]
+        return "%s is %s" % (called, " or ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said))
+    if number(least) <= whole <= number(most) and not whole % number(step):
         return None
-    return "%s is %s to %s, in whole %s" % (EDITABLE[name].called.capitalize(), durations.said(least),
-                                            durations.said(most), _whole(step))
+    return "%s is %s to %s, in whole %s" % (called, _said(least), _said(most), _whole(step))
 
 
 def _checked(entries):
@@ -157,7 +231,7 @@ def _checked(entries):
             if why:
                 ignored.append((key, why))
             else:
-                lengths[key] = datetime.timedelta(seconds=entry)
+                lengths[key] = _of(key, entry)
     for rule in IN_ORDER:
         held = [lengths.get(key, default(key)) for key in rule]
         if any(shorter > longer for shorter, longer in zip(held, held[1:])):
@@ -257,16 +331,18 @@ def read(accounts_file):
 
 
 def value(name, accounts_file):
-    """`name`'s length now in the home of `accounts_file`: the file's, checked, else its default."""
+    """`name`'s value now in the home of `accounts_file` (a length a timedelta, a count a whole number): the file's,
+    checked, else its default."""
     lengths, _ignored = _checked(_now(beside(accounts_file)))
     return lengths.get(name, default(name))
 
 
 def _refusal(name, length, held):
-    """Why `name` may not be `length` while the others are `held`, or None: its bounds, then each rule across values."""
-    if name not in EDITABLE:
+    """Why `name` may not be `length` while the others are `held`, or None: its kind (a length or a count, as its
+    default is), its bounds, then each rule across values."""
+    if name not in EDITABLE or type(length) is not type(default(name)):
         return UNKNOWN.capitalize() + "."
-    why = _out_of_bounds(name, durations.seconds_of(length))
+    why = _out_of_bounds(name, number(length))
     if why:
         return why + "."
     for rule in IN_ORDER:
@@ -301,7 +377,7 @@ def _write_file(file, entries):
 
 
 def write(accounts_file, name, length):
-    """`name` set to `length` in the home of `accounts_file`, asked by the rules of every read first (Written): the file
+    """`name` set to `length` (a length, or a count: as its default is) in the home of `accounts_file`, asked by the rules of every read first (Written): the file
     written whole from the values it sets well and this one, so an entry it ignored goes with the write. Its one caller
     is accounts.change_security_value, inside the accounts file's write, which serializes two servers of a home.
     Unavailable when the file cannot be read (a hand edit is never written over) or written."""
@@ -320,7 +396,7 @@ def write(accounts_file, name, length):
         if why:
             return Written(why, None)
         lengths[name] = length
-        kept = {key: durations.seconds_of(held) for key, held in lengths.items() if held != default(key)}
+        kept = {key: number(held) for key, held in lengths.items() if held != default(key)}
         _write_file(file, dict(kept, version=VERSION))
         with _lock:
             _kept.pop(file, None)

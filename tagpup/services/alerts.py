@@ -7,7 +7,8 @@ docs/plans/door-hardening.md, DH4), the one place every kind of alert and its se
   sentence is queued for the server's sender (Sender, one of tagpup.runtime.Background's tasks) and nothing waits on
   ntfy. False when it was not queued: no sender runs in this process (a CLI run, a test), its kind's budget is spent, or
   the queue is full (dropped and counted, `Sender.dropped`).
-- **A budget per kind**: at most PER_HOUR an hour and PER_DAY a day of each kind, so a flood of one kind (thirty requests
+- **A budget per kind**: at most the home's per_hour an hour and per_day a day of each kind (tagpup.services.
+  security_settings, read as each is queued: the admin may lower them, never to none), so a flood of one kind (thirty requests
   to join) leaves another (a sign-in locked) its own. The last one a budget allows says that kind is paused
   (PAUSED_HOUR, PAUSED_DAY). A kind in UNBUDGETED has none: a security value changed is told each time, so changes
   made to spend a budget cannot silence the next (docs/plans/security-page.md, "What holds"). Budgets are this process's: two servers at once (a hand-over, a server run from the
@@ -112,8 +113,7 @@ LOUD = frozenset({MANY_VIEWS_AGAIN, MANY_DOWNLOADS_AGAIN})
 #: The kinds outside every budget: each is told, whatever was sent before it.
 UNBUDGETED = frozenset({SECURITY_CHANGED})
 
-#: The most of one kind sent in an hour and in a day; the last one allowed carries what it says of the pause.
-PER_HOUR, PER_DAY = 5, 20
+#: The last alert of one kind a budget allows (security_settings' per_hour and per_day) carries what it says of the pause.
 HOUR, DAY = 3600.0, 86400.0
 PAUSED_HOUR = " More alerts like this one are paused for up to an hour."
 PAUSED_DAY = " More alerts like this one are paused for up to a day."
@@ -351,29 +351,35 @@ class Sender:
     def put(self, kind, text):
         """Queue `text`, of `kind`, within its budget (none for UNBUDGETED), HIGH for a kind in LOUD: whether it was
         queued."""
+        budget = None if kind in UNBUDGETED else self._budget()
         with self._ready:
             if len(self._queue) >= MOST_QUEUED:
                 self.dropped += 1
                 self._say("full", "Phone alerts: the queue is full; %d dropped since the server started.", self.dropped)
                 return False
-            paused = "" if kind in UNBUDGETED else self._spend(kind)
+            paused = "" if budget is None else self._spend(kind, *budget)
             if paused is None:
                 return False
             self._queue.append((text + paused, HIGH if kind in LOUD else None))
             self._ready.notify_all()
         return True
 
-    def _spend(self, kind):
+    def _budget(self):
+        """(per hour, per day): each kind's budget in the home now, read outside the queue's lock."""
+        held = security_settings.read(accounts_store.file_in(self._data())).values
+        return held["per_hour"], held["per_day"]
+
+    def _spend(self, kind, per_hour, per_day):
         """One of `kind`'s budget taken: "", or what the last one allowed says of the pause; None when it is spent."""
         now = self._clock()
         times = self._spent.setdefault(kind, collections.deque())
         while times and now - times[0] >= DAY:
             times.popleft()
         this_hour = sum(1 for when in times if now - when < HOUR)
-        if this_hour >= PER_HOUR or len(times) >= PER_DAY:
+        if this_hour >= per_hour or len(times) >= per_day:
             return None
         times.append(now)
-        return PAUSED_DAY if len(times) == PER_DAY else PAUSED_HOUR if this_hour + 1 == PER_HOUR else ""
+        return PAUSED_DAY if len(times) == per_day else PAUSED_HOUR if this_hour + 1 == per_hour else ""
 
     def _say(self, what, message, *args):
         now = self._clock()

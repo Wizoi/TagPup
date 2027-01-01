@@ -27,7 +27,7 @@ from test_this_pc_acts_as_its_owner import LOCAL  # noqa: E402
 
 from tagpup.config import data_dir  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.services import accounts, alerts, link_tokens, share_links  # noqa: E402
+from tagpup.services import accounts, alerts, link_tokens, security_settings, share_links  # noqa: E402
 from tagpup.store import collections as collections_store  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
@@ -76,7 +76,7 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
 
     def test_a_sharers_folder_link_ends_within_thirty_days_and_a_big_one_needs_a_passcode(self):
         hall = self.holding(self.wren, "Hall", self.hall)
-        self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=None), link_tokens.ends_within())
+        self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=None), link_tokens.ends_within(data_dir()))
         self.refused(self.make(self.wren, collection=hall, base_url=REMOTE, days=30), link_tokens.NEEDS_A_PASSCODE)
         self.assertEqual([], share_links.listed(data_dir())["shares"], "nothing made")
         self.assertEqual([], self.told, "nor told")
@@ -100,10 +100,10 @@ class ALinkSomeoneElseMakes(links.PublicLinks):
         status, made = self.make(self.wren, collection=few, base_url=REMOTE, days=30)
         self.assertEqual((200, 1), (status, made.get("count")), made)
         status, offered = self.get(self.wren, "/photos", id=few)
-        self.assertEqual({"days": link_tokens.SHARER_DAYS, "most": link_tokens.SHARER_MOST,
+        self.assertEqual({"days": security_settings.SHARER_LONGEST.days, "most": link_tokens.SHARER_MOST,
                           "open": link_tokens.SHARER_OPEN, "live": link_tokens.SHARER_LIVE}, offered["link_limits"],
                          "what her sheet may offer")
-        lifetimes = {"days": list(share_links.EXPIRY_DAYS), "default": share_links.DEFAULT_DAYS}
+        lifetimes = {"days": list(share_links.EXPIRY_DAYS), "default": security_settings.LINK_DEFAULT.days}
         self.assertEqual(lifetimes, offered["link_lifetimes"], "the lifetimes her sheet offers, within her limits")
         status, mine = self.get(self.warden, "/photos", id=self.made(self.warden, "Mine"))
         self.assertIsNone(mine["link_limits"], "the admin has none")
