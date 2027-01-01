@@ -52,8 +52,8 @@ The tool is built as a modular Python application with script wrappers. It relie
 ## 3. Python Dependencies
 
 The packages are two lists, `requirements.txt` (what `tagpup/` imports) and `requirements-test.txt` (what only the
-tests, tools and scripts import), and three hashed locks in `locks/` made from them by `tools/lock_packages.py`
-(which lock is whose: [DEVELOPMENT.md](DEVELOPMENT.md), "Running things").
+tests, tools and scripts import), and five hashed locks in `locks/` made from them by `tools/lock_packages.py`, three
+for Windows and two for Linux (which lock is whose: [DEVELOPMENT.md](DEVELOPMENT.md), "Running things").
 
 ---
 

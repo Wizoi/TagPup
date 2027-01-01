@@ -20,11 +20,14 @@ interpreter by path:
 .venv/Scripts/python.exe -u tagpup_cli.py --db ridge-track.db index "D:\path\to\folder"
 ```
 
-**The packages are two lists and three locks.** `requirements.txt` is the runtime list (what `tagpup/` imports),
+**The packages are two lists and five locks.** `requirements.txt` is the runtime list (what `tagpup/` imports),
 `requirements-test.txt` the test list over it (what only `tests/`, `tools/` and `scripts/` import). A name added to
 either is locked before it is used: `.venv/Scripts/python.exe tools/lock_packages.py` (uv on PATH, or named by `UV`)
-writes `locks/cpu.txt` (GitHub's runs), `locks/cu121.txt` (a server's) and `locks/test.txt`, with hashes, for Windows
-and Python 3.11.9, keeping every version they already pin; `--upgrade-package NAME` takes a newer one.
+writes, with hashes, for Python 3.11.9: `locks/cpu.txt` (GitHub's runs), `locks/cu121.txt` (a server's) and
+`locks/test.txt` for Windows, then `locks/linux-cpu.txt` and `locks/linux-test.txt` for Linux x86_64 at the Windows
+locks' versions. It keeps every version the locks already pin; `--upgrade-package NAME` takes a newer one. It stops at
+the first lock uv refuses, the locks before it already rewritten: a refusal at `locks/linux-cpu.txt` or
+`locks/linux-test.txt` can be a package with no Linux wheel (every lock is of wheels alone).
 `tests/test_github_tests_what_a_server_installs.py` fails a list and a lock that disagree. GitHub installs the locks
 with uv (`tests.yml`); this PC's `.venv` is installed by hand as before, and nothing syncs it.
 
