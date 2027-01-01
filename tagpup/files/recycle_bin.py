@@ -57,7 +57,7 @@ import time
 import uuid
 from typing import NamedTuple
 
-from tagpup.core import mounts, paths
+from tagpup.core import paths
 from tagpup.files import images, lock_owners, names, shares
 
 #: GetDriveType's answers.
@@ -813,25 +813,16 @@ def _own_folder(folder, device):
         raise OSError(NOT_OURS % folder)
 
 
-def _mounts_under(root):
-    """The mount points under `root` (tagpup.core.mounts.read, the one source of the tops a kept folder is at): each the
-    top of a filesystem of its own, a child dataset or a bind mount. The table names where a folder really is, so a root
-    reached through a link is compared by where it leads (os.path.realpath), and each point is spelled under `root` as
-    given, as a delete spells its kept folder. [] where there is no such table (Windows)."""
-    real = os.path.realpath(root)
-    return sorted({paths.stored(os.path.join(root, os.path.relpath(mount.point, real)))
-                   for mount in mounts.read() if paths.is_under(mount.point, real)})
-
-
 def _tops(root, others=()):
-    """The tops of `root`: the root itself, and each mount point under it (_mounts_under) but one at or under another
+    """The tops of `root`: the root itself, and each mount point under it (shares.mount_points_under, spelled under
+    `root` as given, as a delete spells its kept folder, the very points a sync confirms) but one at or under another
     library's root nested in it (`others`: a child dataset the inner library is rooted at, say), which is that
     library's top, its kept folder kept by that library's days. The one rule of a root's tops, read by a delete
     (_top_of) and by the daily job and the storage view (deleted_folders). A delete of this library's photo below such a
     mount is kept at a top above it, a rename the system refuses across the mount (EXDEV), so it is asked
     (names.MoveRefused)."""
     nested = [other for other in others if paths.is_under(other, root)]
-    return [paths.stored(root)] + [point for point in _mounts_under(root) if not any(
+    return [paths.stored(root)] + [point for point in shares.mount_points_under(root) if not any(
         paths.key(point) == paths.key(other) or paths.is_under(point, other) for other in nested)]
 
 

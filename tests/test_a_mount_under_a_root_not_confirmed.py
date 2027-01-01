@@ -5,7 +5,8 @@ The owner's scenario: a NAS dataset a year under the root, the server started be
 catch-up sync runs. A mount a sync confirmed is remembered in the home's mounts file (tagpup.store.mounts_seen); a later
 whole sync that finds it named by no line of the table, showing nothing of its own, or not answering, removes no row,
 says which mount in the log, is not in step and is tried again in an hour, as a share that did not answer is. A mounted
-dataset, and a bind of another folder of the root's own disk, are synced as ever.
+dataset, and a bind of another folder of the root's own disk, are synced as ever. A root added through a link is held
+as one added by where it leads.
 """
 import os
 import sys
@@ -57,9 +58,9 @@ class AMountUnderARoot(unittest.TestCase):
 
     def mounted(self, *lines):
         """The mount table: the root's disk (device 8:1, shown whole at the root), then each (point, device, the folder
-        of that device it shows) of `lines`, as /proc/self/mountinfo spells them."""
+        of that device it shows) of `lines`, as /proc/self/mountinfo spells them: each point where it really is."""
         def spelled(folder):
-            return folder.replace(os.sep, "/").replace(" ", chr(92) + "040")
+            return os.path.realpath(folder).replace(os.sep, "/").replace(" ", chr(92) + "040")
         with open(self.table, "w", encoding="utf-8") as out:
             for n, (point, device, source) in enumerate([(self.pictures, "8:1", "/")] + list(lines)):
                 out.write("%d 1 %s %s %s rw,relatime shared:%d - zfs tank/%d rw\n"
@@ -132,6 +133,31 @@ class AMountUnderARoot(unittest.TestCase):
         again = self.run_sync()
         self.assertEqual(1, again.details["changed"]["removed"], again.details["counts"])
         self.assertEqual(1, self.held())
+
+    def test_a_root_added_through_a_link_remembers_its_mount_and_keeps_its_rows(self):
+        # The root added by a link to where the photos are (a home's Pictures to the pool's dataset, #6727): the table
+        # names each mount where it really is, the rows and the remembered mount are spelled under the link.
+        real = os.path.join(self.home.root, "tank")
+        os.rename(self.pictures, real)
+        if sys.platform == "win32":
+            import _winapi
+            _winapi.CreateJunction(real, self.pictures)    # a junction: a link made with no right asked
+        else:
+            os.symlink(real, self.pictures, target_is_directory=True)
+        self.assertNotEqual(paths.key(os.path.realpath(self.year)), paths.key(self.year))
+        kept, year_photo = os.path.join(self.meet, "IMG_0001.jpg"), os.path.join(self.year, "IMG_0002.jpg")
+        self.photos(kept, year_photo)
+        self.mounted((self.year, "0:50", "/"))
+        first = self.run_sync()
+        self.assertTrue(first.ok and first.details["in_step"], first.details["counts"])
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        self.assertEqual({paths.stored(self.year): day}, mounts_seen.seen(self.mounts_file),
+                         "the mount under a linked root was not remembered under the root's spelling")
+
+        os.remove(year_photo)
+        self.mounted()
+        result = self.synced_logging()
+        self.assert_held_back(result, 2, "was a mount under a root when a sync saw it on %s" % day)
 
     def test_a_dry_run_remembers_no_mount(self):
         self.photos(os.path.join(self.year, "IMG_0002.jpg"))

@@ -333,6 +333,26 @@ MOUNT_GONE_SENTENCE = ("%s was a mount under a root when a sync saw it on %s, an
 Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed")
 
 
+def _under(root, table):
+    """[(point, Mount)] of each mount of `table` (tagpup.core.mounts.read) under `root`, its point spelled under `root` as
+    given (paths.stored), as a row under the root and a kept folder are. The table names where a folder really is, so a
+    root reached through a link is compared by where it leads (os.path.realpath). No look at the root for an empty table
+    (Windows)."""
+    if not table:
+        return []
+    real = os.path.realpath(root)
+    return [(paths.stored(os.path.join(root, os.path.relpath(mount.point, real))), mount)
+            for mount in table if paths.is_under(mount.point, real)]
+
+
+def mount_points_under(root):
+    """The mount points under `root`, each the top of a filesystem of its own (a child dataset, a bind mount), spelled
+    under `root` as given (_under, the one answer of which mounts are under a root, and how they are spelled), sorted.
+    One read of the mount table (tagpup.core.mounts.read, which raises the OSError of a read that fails); [] on Windows.
+    """
+    return sorted({point for point, _mount in _under(root, mounts.read())})
+
+
 def _its_own(mount, table):
     """Does `mount` (a Mount of `table`) show a folder of its own? Not when it is of the filesystem its parent folder is
     on and shows the very folder that filesystem holds at its point: a bind of the folder it is mounted on, holding
@@ -363,7 +383,8 @@ def mount_state(mount, seconds=None):
 
 def mounts_under(folder, seen=None, seconds=None):
     """Mounts of what is mounted under `folder` (a root's first place, there), the shallowest first: each mount the
-    table names under it is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
+    table names under it (_under: a root reached through a link, by where it leads; each point spelled under `folder`)
+    is confirmed when it shows a folder of its own (_its_own) and lists (mount_state, each within
     `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
     remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
     A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
@@ -371,10 +392,9 @@ def mounts_under(folder, seen=None, seconds=None):
     folder."""
     folder = paths.stored(folder)
     table = mounts.read()
-    named = {paths.key(mount.point): mount for mount in table if paths.is_under(mount.point, folder)}
+    named = {paths.key(point): (point, mount) for point, mount in _under(folder, table)}
     confirmed, not_confirmed = [], []
-    for mount in sorted(named.values(), key=lambda mount: len(paths.key(mount.point))):
-        point = paths.stored(mount.point)
+    for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
         if not _its_own(mount, table):
             not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":

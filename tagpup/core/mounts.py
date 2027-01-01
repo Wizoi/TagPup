@@ -2,8 +2,9 @@
 
 A root can span more than one filesystem on a Linux server (a NAS's child dataset for each year, or a second bind mount
 of a container under the first). What is mounted where, and which folder of which filesystem each mount shows, is read
-here alone: by tagpup.files.shares, which confirms each mount under a root before a sync removes a row under it, and by
-tagpup.files.recycle_bin, whose kept folder is at the top of each filesystem a root spans.
+here alone, for tagpup.files.shares alone: it answers which mounts are under a root, spelled under the root as given
+(a root reached through a link by where it leads), for a sync, which confirms each before it removes a row under it, and
+for tagpup.files.recycle_bin, whose kept folder is at the top of each filesystem a root spans.
 
 Windows has no such table: MOUNT_TABLE is not there, and `read` answers no mount.
 """
