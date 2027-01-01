@@ -92,8 +92,8 @@ def _remove_for_good(source):
 class Keeping(NamedTuple):
     """What a library's delete is kept by: its root folders (native), and its settings deleted.keep_days and
     deleted.cap_percent (tagpup.services.settings); `others`, the root folders of the home's other libraries
-    (tagpup.services.photos.kept_roots), whose nested roots' mounts are never this library's tops (_tops). None where a
-    delete has no library (a Just-look file): asked."""
+    (tagpup.services.photos.kept_roots), whose nested roots' mounts are never this library's tops (_tops). Every delete
+    has one, a Just-look file's too (tagpup.services.photos.keeping_of): a file under none of its roots is asked."""
     roots: tuple
     keep_days: int
     cap_percent: int
@@ -179,9 +179,9 @@ def _holds(folder, inner):
 
 
 def _root_of(folder, keeping):
-    """The root of `keeping` (a Keeping, or None) a file in `folder` is kept by: the deepest holding it; None when none
-    does (a Just-look file, or no library), which is asked (UNDER_NO_ROOT_WHY)."""
-    rooted = [paths.stored(root) for root in (keeping.roots if keeping else ()) if _holds(root, folder)]
+    """The root of `keeping` (a Keeping) a file in `folder` is kept by: the deepest holding it; None when none does (a
+    Just-look file outside every root), which is asked (UNDER_NO_ROOT_WHY)."""
+    rooted = [paths.stored(root) for root in keeping.roots if _holds(root, folder)]
     return max(rooted, key=len) if rooted else None
 
 
@@ -402,7 +402,7 @@ def _delete_kept(source, size, for_good, keeping):
     found there under a name already (a delete killed between the move's link and its unlink) finished by
     names.finish_move, so the settle's second send keeps it once. First what is past the age there goes
     (_expire_kept). Asked, NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
-    `keeping`'s roots (or there is no `keeping`), when it is larger than the cap (deleted.cap_percent of its disk), when the
+    `keeping`'s roots, when it is larger than the cap (deleted.cap_percent of its disk), when the
     kept folder's bytes with it would pass the cap, and when its volume will not move it (names.MoveRefused). A kept or
     day folder that is a link or not TagPup's own refuses it (NOT_OURS)."""
     def for_good_or_asked(why, full=False):
@@ -487,9 +487,10 @@ def being_deleted(file_path):
         return key in _under_delete
 
 
-def delete_file(file_path, for_good=False, keeping=None):
+def delete_file(file_path, for_good=False, *, keeping):
     """Delete a photo or clip FILE the one way every delete of one takes: renamed into TagPup's bin by `keeping` (a
-    Keeping: the library's roots and its two settings; None, a Just-look file, asks), _delete_kept. {"for_good": bool,
+    Keeping: the library's roots and its two settings, tagpup.services.photos.keeping_of; required, so no delete is
+    asked "for good" for want of one), _delete_kept. {"for_good": bool,
     "why_for_good": the phrase of why it was deleted for good, or None, "keep_days": the days it is kept, or None}.
     Raises ValueError (problem) or OSError with a sentence; the original is then still there. Deleted for good only with
     `for_good` (the owner was told and confirmed), else NotKept, nothing touched. The file is under delete

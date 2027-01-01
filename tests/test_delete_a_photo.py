@@ -150,7 +150,7 @@ class JustLookDelete(jl.Base):
         self.assert_library_unchanged()
         for path in (self.lighthouse, texts[0], os.path.join(self.lighthouse, "missing.jpg")):   # the function itself
             with self.assertRaises(ValueError, msg=path):
-                recycle_bin.delete_file(path)
+                recycle_bin.delete_file(path, keeping=photo_actions.keeping_of(self.library))
         self.assertTrue(os.path.exists(texts[0]))
         self.assertEqual([], kept_names(self.root))
 

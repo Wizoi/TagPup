@@ -285,7 +285,7 @@ def delete(photo_path, for_good, keeping):
     return result
 
 
-def send(photo_path, for_good, result, keeping=None):
+def send(photo_path, for_good, result, keeping):
     """recycle_bin.delete_file(photo_path, for_good, keeping) into `result`: what it did in its details (`for_good`,
     `why_for_good`, `keep_days`), and the dict; or None, `result` refused -- a file deleted for good only once confirmed,
     unconfirmed (recycle_bin.NotKept: details `not_kept`, its name, and `bin_full`, 1 when only TagPup's bin is full) --

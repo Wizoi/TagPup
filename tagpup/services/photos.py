@@ -1625,7 +1625,7 @@ def _look_of(row):
     return tuple(row.before["stamp"]) if row.before.get("stamp") else None
 
 
-def delete_planned(library, rows, result, keeping=None):
+def delete_planned(library, rows, result, keeping):
     """Carry out the Deletes `rows` (plan_deletes), one at a time: each marked `writing` with the stamp of the file at its
     path (its plan's look, else shares.stamp_of now; with no stamp it is taken out, nothing sent and nothing promised, as a
     settle could not tell it from another file put at its path), moved into TagPup's bin (file_only.send), then
@@ -1649,7 +1649,7 @@ def delete_planned(library, rows, result, keeping=None):
         file_journal.writing(library.path, row.id, stamp if isinstance(stamp, tuple) else None)
         _reached("delete writing")
         if file_only.send(row.path, row.after.get("for_good", False), result, keeping) is None:
-            _by_look(library, row, result, redo=False)
+            _by_look(library, row, result, redo=False, keeping=keeping)
             continue
         _reached("delete sent")
         _forget(library, row, result)
@@ -1694,7 +1694,7 @@ def _forget(library, row, result):
     result.changed += 1
 
 
-def _by_look(library, row, result, redo, keeping=None):
+def _by_look(library, row, result, redo, keeping):
     """Settle the Delete `row`, `writing`, by what is at its path now (shares.stamp_of). Gone: its rows go (_forget).
     On a share that does not answer: left `writing`, never decided on, `result` failed with DELETED_WHEN_THE_SHARE_ANSWERS,
     and False. There: with `redo` (a settle: a stop
@@ -1718,7 +1718,7 @@ def _by_look(library, row, result, redo, keeping=None):
         if file_only.send(row.path, row.after.get("for_good", False), result, keeping=keeping) is not None:
             _forget(library, row, result)
             return True
-        return _by_look(library, row, result, redo=False)
+        return _by_look(library, row, result, redo=False, keeping=keeping)
     file_journal.withdraw(library.path, [row.id])
     return True
 
@@ -1808,7 +1808,7 @@ NOT_FOUND = "were not found or could not be read"
 NO_ANSWER = "were on a share that did not answer"
 
 
-def _resume(library, row, result, kept, keeping=None):
+def _resume(library, row, result, kept, keeping):
     """Delete the photo of `row`, left `planned` by an update's stop, by one look at its file now: the file its plan looked
     at, deleted (delete_planned, with that look); another file at its path, taken out and skipped in `result`; none there,
     one that cannot be read, or one planned with no look, taken out and counted in kept[NOT_FOUND]; on a share that does not
