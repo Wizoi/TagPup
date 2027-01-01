@@ -587,6 +587,12 @@ class Installer(unittest.TestCase):
         """The rest of the server: the Python uv puts in the tools folder."""
         standin(self.env["TEST_UV_PYTHON_FROM"], PYTHON % {"winsw": install_app.WINSW_SHA256})
 
+    def copy_machine_json(self):
+        """The owner's copy of this machine's machine.json into the home, the last file: the installer looks only at
+        whether it is there, and opens nothing of it."""
+        with open(os.path.join(self.tagpup_home, "machine.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+
     def command(self, *args, repo=REPO, home=None, installer=None):
         return [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", installer or self.installer,
                 "-TagPupHome", home or self.tagpup_home, "-Repo", repo, "-Tools", self.tools] + list(args)

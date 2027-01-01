@@ -8,8 +8,9 @@ as NT SERVICE\\TagPup on demand, WinSW's exe quoted its program, SeChangeNotifyP
 then automatic; run again it is read and left; one left on demand with the default privileges (a run ended part way)
 is completed, never set automatic first; one changed to LocalSystem, or automatic with more privileges, stops the run,
 changing nothing of it. A service left automatic is started and its state read back until RUNNING, one running left
-running, but on the run that made its home (no machine.json there yet: not started, said); one whose start is refused
-or that does not reach RUNNING is a refusal naming `sc.exe query TagPup` and WinSW's log, never a success line. On
+running, once its home holds machine.json (the run that made the home, and any run before the owner copies it in: not
+started, said); one whose start is refused or that does not reach RUNNING is said as an install in place whose service
+is not running, naming `sc.exe query TagPup` and WinSW's log, never a success line nor "Nothing was installed". On
 GitHub's elevated runner alone, the real service manager holds the account, the quoted program and the one privilege,
 and the service is removed.
 
@@ -277,9 +278,10 @@ class TheServiceAndItsHome(Installer):
         self.assertEqual(["qc", "qc", "create"] + read + ["privs"] + read + ["config"] + read + ["failure"] + read,
                          calls, "read first; on demand, its privilege read back, then automatic; not started: its "
                          "home was made now")
-        self.assertIn("started      TagPup  (not: its home was made now, empty, and its host would stop at once for "
-                      "want of machine.json. Copy machine.json, machine_roots.json and the libraries into %s, "
-                      "machine.json the last, then " % self.tagpup_home, said)
+        not_started = ("started      TagPup  (not: %s holds no machine.json, and its host would stop at once for want "
+                       "of it. Copy machine_roots.json and the libraries into %s and machine.json the last, then "
+                       % (self.tagpup_home, self.tagpup_home))
+        self.assertIn(not_started, said)
         created = self.logged(self.sc_log)[2]
         self.assertEqual(["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", "NT SERVICE\\TagPup", "start=",
                           "demand", "DisplayName=", "TagPup"], created, "never LocalSystem, not for a moment")
@@ -297,6 +299,17 @@ class TheServiceAndItsHome(Installer):
         self.assertEqual(("Automatic", "true", "delayed-auto"),
                          (xml.find("startmode").text, xml.find("delayedAutoStart").text, self.logged(self.sc_log)[10][3]))
 
+        # Run again before the owner copied machine.json in (the first run stopped after the home was made, or the
+        # not-started line's "run this again"): the home was there before this run and still holds none.
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual([[verb, "TagPup"] for verb in read] * 2, self.logged(self.sc_log), "read, left, not started")
+        self.assertIn(not_started, said)
+        self.assertNotIn("started      TagPup  (STATE", said)
+        self.assertEqual(1, self.state())
+
+        self.copy_machine_json()
         self.sc(state=4, start=2)   # started by the owner since, as registered
         os.remove(self.sc_log)
         code, said = self.run_installer(*self.given())
@@ -318,6 +331,8 @@ class TheServiceAndItsHome(Installer):
                          "its privilege first, then automatic, then started, read while START_PENDING")
         self.assertIn(completed, said)
         self.assertIn("started      TagPup  (STATE 4 RUNNING, read back from the service manager)", said)
+        self.assertRegex(said, r"port +\d+  \(nothing answers yet: the host takes %s from the drop as it starts now "
+                         r"\(this run started it\) only when it is newer" % re.escape(self.version))
         self.assertEqual((self.registered(), 4), (self.service(), self.state()))
 
         for verb, stopped in (("config", {"start": 3, "failure": None}), ("failure", {"start": 2, "failure": None})):
@@ -365,11 +380,13 @@ class TheServiceAndItsHome(Installer):
     def test_a_service_refused_its_start_or_not_reaching_running_is_said_never_a_success(self):
         """I88 (the owner's repair run on a fresh server): the service manager refuses the start (a domain controller's
         account without the right to log on as a service answers so), or the service ends at once (WinSW would not
-        run, its host stopped): the run stops naming `sc.exe query TagPup` and WinSW's log folder, no success line."""
+        run, its host stopped): the run stops naming `sc.exe query TagPup` and WinSW's log folder, no success line, and
+        says what is in place (every file, the service automatic), never "Nothing was installed"."""
         self.machine()
         code, said = self.run_installer(*self.given())   # the home made now: registered, not started
         self.assertEqual(0, code, said)
         self.assertNotIn(["start", "TagPup"], self.logged(self.sc_log))
+        self.copy_machine_json()
         look = ("\" query TagPup says its state, and WinSW's log in %s says why" % self.log_folder())
         for case, given, why in (
                 ("its host ended at once", {"starts_to": 1},
@@ -380,8 +397,10 @@ class TheServiceAndItsHome(Installer):
                 self.sc(start=2, **given)
                 code, said = self.run_installer(*self.given())
                 self.assertEqual(1, code, said)
-                self.assertRegex(said, "(Nothing|No version) was installed: " + re.escape(why + '"')
-                                 + r'[^"]*\\sc\.exe' + re.escape(look))
+                self.assertRegex(said, "Installed, not running: " + re.escape(why + '"') + r'[^"]*\\sc\.exe'
+                                 + re.escape(look + ". Every file is in place and TagPup is registered automatic: "
+                                             "mend that, then "))
+                self.assertNotIn("was installed", said)
                 self.assertNotIn("started      TagPup  (STATE", said, "no success line")
                 self.assertEqual(self.registered(), self.service(), "the service as registered, nothing else set")
 

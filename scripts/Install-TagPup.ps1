@@ -53,8 +53,10 @@ every update. The run
      way (without its restart on failure) is completed; one set otherwise since (disabled, or on demand) is left as it
      is, said, and not started. One left automatic is started (Start-TheService) and its state read back until the
      service manager says RUNNING; one that does not reach it stops the run, naming `sc.exe query TagPup` and WinSW's
-     log. A home made by this run holds no machine.json, and its host would stop at once: that service is not started,
-     said, and the owner starts it (or runs this again) once the home holds machine.json;
+     log, said as an install in place whose service is not running. A home holding no machine.json (the run that made
+     it, or any run before the owner copies it in) would have its host stop at once: that service is not started,
+     said, and the owner starts it (or runs this again) once the home holds machine.json, a name looked at, nothing
+     opened. The port then asked of a service started now is said as its first start;
   7. asks over loopback whether a server answers on -Port (/api/server, Get-Answering): what answers decides nothing,
      and only the version it names as one is printed. The host takes the drop at its next start, when it is newer than
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
@@ -74,7 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Install-TagPup.ps1 -TagPup
 param(
     # The home: a data folder, made here once, empty, with its rights, and nothing in it read or written after. The
     # owner copies machine.json, machine_roots.json and the libraries in after this first run, then starts the service
-    # (docs/DEVELOPMENT.md).
+    # or runs this again (docs/DEVELOPMENT.md); only whether machine.json is there is looked at, by its name.
     [Parameter(Mandatory = $true)][string]$TagPupHome,
     # The repository releases come from, <owner>/<name>, as the administrator types it; the host stops when the home's
     # machine.json names another.
@@ -600,7 +602,7 @@ function Set-Home([string]$folder, [string]$what) {
                          "alone, never /T")
             }
             Say "$($what.PadRight(13))$folder  (made by this installer, its rights as it made them: left as it is$also)"
-            return $false
+            return
         }
         try { [IO.Directory]::Delete($folder, $false) }
         catch {
@@ -624,7 +626,6 @@ function Set-Home([string]$folder, [string]$what) {
     $held = if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $null } else { Read-Home $folder }
     if (-not $held -or $held.Differs.Count -or $held.Extra.Count) { Stop-Install "$folder was made by another account as this run made it: run this again" }
     Say "$($what.PadRight(13))$folder  (made now, empty: $HomeGranted)"
-    return $true
 }
 
 # sc.exe, given `arguments`: (its exit code, its output's lines). Its command line is spelled as a C program reads it,
@@ -745,20 +746,28 @@ function Start-TheService {
     $look = "`"$Sc`" query $ServiceName says its state, and WinSW's log in $(Join-Path $To $ServiceIn) says why"
     $done = Invoke-Sc @('start', $ServiceName)
     $already = $done.Code -eq 1056   # ERROR_SERVICE_ALREADY_RUNNING
+    $why = $null
     if ($done.Code -ne 0 -and -not $already) {
-        Stop-Install "the service manager did not start $ServiceName (sc start, exit $($done.Code)): $("$($done.Out | Select-Object -Last 1)".TrimEnd('.')). $look"
+        $why = "the service manager did not start $ServiceName (sc start, exit $($done.Code)): $("$($done.Out | Select-Object -Last 1)".TrimEnd('.')). $look"
+    } else {
+        $began = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            $asked = Invoke-Sc @('query', $ServiceName)
+            $state = "$(@($asked.Out | Where-Object { $_ -match '^\s*STATE\s*:' }) | Select-Object -First 1)" -replace '^\s*STATE\s*:\s*', '' -replace '\s+', ' '
+            if ($asked.Code -ne 0 -or $state -notmatch '^2\b' -or $began.Elapsed.TotalSeconds -ge 60) { break }   # 2 START_PENDING
+            Start-Sleep -Milliseconds 500
+        }
+        if ($asked.Code -ne 0 -or $state -notmatch '^4\b') {   # 4 RUNNING
+            $said = if ($asked.Code -ne 0) { "sc query, exit $($asked.Code): $($asked.Out | Select-Object -Last 1)" } elseif ($state) { "STATE $state" } else { 'no state' }
+            $why = "the service $ServiceName was started and did not reach RUNNING ($said): $look"
+        }
     }
-    $began = [Diagnostics.Stopwatch]::StartNew()
-    while ($true) {
-        $asked = Invoke-Sc @('query', $ServiceName)
-        $state = "$(@($asked.Out | Where-Object { $_ -match '^\s*STATE\s*:' }) | Select-Object -First 1)" -replace '^\s*STATE\s*:\s*', '' -replace '\s+', ' '
-        if ($asked.Code -ne 0 -or $state -notmatch '^2\b' -or $began.Elapsed.TotalSeconds -ge 60) { break }   # 2 START_PENDING
-        Start-Sleep -Milliseconds 500
+    if ($why) {   # the tools, the drop, the service's files and the service, automatic, are in place: only the start failed
+        Say ("Installed, not running: $why. Every file is in place and $ServiceName is registered automatic: mend that, " +
+             "then `"$Sc`" start $ServiceName, or run this again.")
+        exit 1
     }
-    if ($asked.Code -ne 0 -or $state -notmatch '^4\b') {   # 4 RUNNING
-        $said = if ($asked.Code -ne 0) { "sc query, exit $($asked.Code): $($asked.Out | Select-Object -Last 1)" } elseif ($state) { "STATE $state" } else { 'no state' }
-        Stop-Install "the service $ServiceName was started and did not reach RUNNING ($said): $look"
-    }
+    $script:startedNow = -not $already
     Say "started      $ServiceName  (STATE $state, read back from the service manager$(if ($already) { ': running already, left running' }))"
 }
 
@@ -880,7 +889,7 @@ try {
     # 1. <Tools> set, one run at a time (until the drop and the service's files are put); gh, ffmpeg and uv put there
     # from their pinned zips before any of them runs.
     $gh = Join-Path $Tools "$GhIn\gh.exe"
-    $homeMadeNow, $automatic = $false, $false
+    $automatic, $startedNow = $false, $false
     $ffmpegFolder = Join-Path $Tools $FfmpegIn
     $kept = [IO.Path]::Combine($Tools, $UvIn, 'uv.exe')
     if ((Step $Tools 'set it administrators-only, one run at a time')) {
@@ -888,8 +897,8 @@ try {
         Set-Tools
     }
     if (-not $NoService -and (Step $TagPupHome "make it and $To, each once, empty, granting $Account Modify, Administrators and SYSTEM, no one else")) {
-        $homeMadeNow = Set-Home $TagPupHome 'home'
-        Set-Home $To 'app folder' | Out-Null
+        Set-Home $TagPupHome 'home'
+        Set-Home $To 'app folder'
     }
     if ((Step (Split-Path $gh) "download gh $GhVersion ($GhZip), check its SHA-256 and unpack gh.exe into a folder made anew")) {
         Put-Pinned 'gh' $GhVersion (Get-Pinned 'gh' $GhVersion $GhZip $GhSha256 '') $GhFiles (Split-Path $gh)
@@ -1015,13 +1024,14 @@ try {
         $automatic = Register-TheService
     }
     if ($lock) { $lock.ReleaseMutex() }   # <Tools> is set, the home made, its programs, the drop, the service's files put
-    # ... and started, its state read back, when it is automatic and its home was there before this run.
+    # ... and started, its state read back, when it is automatic and its home holds machine.json, as its host asks
+    # (deploy.machine): the name looked at, nothing opened.
     if (-not $NoService -and ($dry -or $automatic) -and
-            (Step $ServiceName "start it and read its state back until the service manager says RUNNING, unless its home was made now")) {
-        if ($homeMadeNow) {
-            Say ("started      $ServiceName  (not: its home was made now, empty, and its host would stop at once for want of " +
-                 "machine.json. Copy machine.json, machine_roots.json and the libraries into $TagPupHome, machine.json the " +
-                 "last, then `"$Sc`" start $ServiceName, or run this again)")
+            (Step $ServiceName "start it and read its state back until the service manager says RUNNING, once $TagPupHome holds machine.json")) {
+        if (-not [IO.File]::Exists((Join-Path $TagPupHome 'machine.json'))) {
+            Say ("started      $ServiceName  (not: $TagPupHome holds no machine.json, and its host would stop at once for " +
+                 "want of it. Copy machine_roots.json and the libraries into $TagPupHome and machine.json the last, " +
+                 "then `"$Sc`" start $ServiceName, or run this again)")
         } else {
             Start-TheService
         }
@@ -1031,11 +1041,12 @@ try {
     if ((Step "port $Port" "ask over loopback whether a server answers (/api/server), and say when the host takes the drop")) {
         $answering = Get-Answering $Port
         # This run reads no current.txt (the service's account's): the host's condition is said, not judged.
-        $takes = ("the host takes $tag from the drop at its next start only when it is newer than the version " +
+        $when = if ($startedNow) { 'as it starts now (this run started it)' } else { 'at its next start' }
+        $takes = ("the host takes $tag from the drop $when only when it is newer than the version " +
                   "current.txt names, or mends it when it is that version and its folder or environment is " +
                   "missing, and says in WinSW's log when it leaves it")
         if ($null -eq $answering) {
-            Say "port         $Port  (nothing answers: $takes)"
+            Say "port         $Port  (nothing answers$(if ($startedNow) { ' yet' }): $takes)"
         } elseif ($answering) {
             Say ("port         $Port  (TagPup $answering answers: $takes; the server's update check takes a " +
                  "newer release of the channel as it comes)")
