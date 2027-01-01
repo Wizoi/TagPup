@@ -525,10 +525,26 @@ def decoding(door, person, making=None, wait=None):
     return _DECODES.turn(door, person, making, wait)
 
 
+#: A copy at least this long on its long side, in pixels, or at least FULL_SHARE of the photo's long side, is the photo
+#: full-size: a download, as the file itself is; a smaller one is a view (owner, 2026-12-31).
+FULL_SIDE, FULL_SHARE = 2560, 0.8
+
+
+def full_size(copy):
+    """Whether `copy` (an images.Copy: its long side and its photo's) is the photo full-size, FULL_SIDE or more on its long
+    side or FULL_SHARE of the photo's or more: a download, as the file itself is; smaller, a view. A photo whose row holds
+    no size (images.kept_copy: a photo Suggest added and the index never read) is asked FULL_SIDE alone. The one rule a page's copy
+    (page_copy), its thumbnail (tagpup.web.tagpup_routes.photo_thumb) and a public link's picture
+    (tagpup.services.share_links.picture) are counted by."""
+    return copy.side >= FULL_SIDE or copy.photo_side is not None and copy.side >= FULL_SHARE * copy.photo_side
+
+
 def page_copy(photo_path, max_size=None, upright=True):
-    """(bytes, content type) of a photo for a page: the file itself, or with `max_size`
+    """(bytes, content type, whole) of a photo for a page: the file itself, or with `max_size`
     a JPEG no larger than that on a side -- turned upright by its Orientation when
-    `upright`. A copy that cannot be made falls back to the file.
+    `upright`. A copy that cannot be made falls back to the file. `whole` is what was sent, said here alone: True for the
+    file itself (its fallback too) and for a copy full-size (full_size), False for a smaller one (what tagpup.web.bytes_served counts a download or a view; never the
+    request's size).
 
     Refused for a file the servers do not send: the path is the page's to name. A file on a share that did not answer,
     or one there that cannot be read, is Unavailable, try again (shares.reachable_stamp), never NotFound.
@@ -539,11 +555,12 @@ def page_copy(photo_path, max_size=None, upright=True):
         raise NotFound(NO_FILE)
     if max_size:
         try:
-            return images.smaller_copy(photo_path, max_size, upright), "image/jpeg"
+            copy = images.smaller_copy(photo_path, max_size, upright)
+            return copy, "image/jpeg", full_size(copy)
         except Exception as e:
             logger.warning("Could not make a smaller copy of %s: %s", photo_path, e)
     with open(photo_path, "rb") as f:
-        return f.read(), images.content_type(photo_path)
+        return f.read(), images.content_type(photo_path), True
 
 
 #: The most bytes one answer to a range of a video sends (tagpup.web.responses.ranged): a browser playing a video asks
@@ -602,11 +619,11 @@ def shared_photos(library, photo_ids):
 
 
 def shared_row(library, photo_id):
-    """(document_id, native path, mtime, size) of photo `photo_id`, a photo and not a clip, or None: one
-    read by primary key, nothing of its file (what a public link's picture is kept by). paths.RootsError for a photo
-    under a root this machine does not place."""
+    """(document_id, native path, mtime, size, (width, height)) of photo `photo_id`, a photo and not a clip, or None: one
+    read by primary key, nothing of its file (what a public link's picture is kept by, and the size of the picture it
+    is made from). paths.RootsError for a photo under a root this machine does not place."""
     row = _from_index(library, lambda conn: photos.stamped_row(conn, photo_id))
-    return None if row is None or row[2] != "photo" else (row[5], row[1], row[3], row[4])
+    return None if row is None or row[2] != "photo" else (row[5], row[1], row[3], row[4], (row[6], row[7]))
 
 
 def photo_path(library, photo_id, withheld=None):
@@ -793,11 +810,12 @@ _sending_lock = threading.Lock()
 
 
 class Download:
-    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes): close() -- the server's, when the answer
-    ended, was cut or never began -- ends the sender's turn (`download`)."""
+    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes; `holds`, the ids of the photos it is made of,
+    an album's or a link's, for tagpup.web.bytes_served to count): close() -- the server's, when the answer ended,
+    was cut or never began -- ends the sender's turn (`download`)."""
 
-    def __init__(self, name, chunks, key):
-        self.name, self._chunks, self._key = name, chunks, key
+    def __init__(self, name, chunks, key, holds=()):
+        self.name, self._chunks, self._key, self.holds = name, chunks, key, tuple(holds)
 
     def __iter__(self):
         return self
@@ -811,11 +829,11 @@ class Download:
             _sending.discard(self._key)
 
 
-def download(title, chunks, key, most=None):
+def download(title, chunks, key, most=None, holds=()):
     """A Download of the ZIP `chunks` (originals_zip's or pictures_zip's, not begun), named for `title`, the turn of
     `key` (who asks: one ZIP at a time each, both senders) taken here; Refused(ONE_DOWNLOAD) while another of theirs is
     being sent. With `most`, at most so many at once of every key alike but for its last part (a home's link visitors,
-    whatever their addresses): Refused(MANY_DOWNLOADS) past it."""
+    whatever their addresses): Refused(MANY_DOWNLOADS) past it. `holds`: what the ZIP is made of (Download.holds)."""
     with _sending_lock:
         refused = ONE_DOWNLOAD if key in _sending else MANY_DOWNLOADS if most is not None and sum(
             1 for each in _sending if each[:-1] == key[:-1]) >= most else None
@@ -823,7 +841,7 @@ def download(title, chunks, key, most=None):
             chunks.close()
             raise Refused(refused)
         _sending.add(key)
-    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key)
+    return Download((renaming.safe_file_name(title, spare=len(".zip")) or "Album") + ".zip", chunks, key, holds)
 
 
 class _Sink:

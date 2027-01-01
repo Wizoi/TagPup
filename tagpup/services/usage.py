@@ -34,21 +34,23 @@ home's accounts file (tagpup.services.accounts.viewing_event: the admin who did 
 one that cannot be written is logged, and the answer still says what was changed.
 
 What the server sent (docs/plans/door-hardening.md, DV4): `served` is told of each photo's bytes a person or a public
-link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin,
-never this PC). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
+link was sent at a remote door (tagpup.web.bytes_served, read by one after_request of tagpup.web.app; never the admin
+at the private door, never this PC; the admin's session capped at the public door is counted). It counts, in memory under one lock, the distinct things each took this UTC day, the file whole (FULL)
 and any view (a FULL is a view too); past MOST_FULL whole or MOST_VIEWS of any view it tells the owner's phone
-(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, and refuses nothing. A person's photos are also
-folded into the usage file every SERVED_SECONDS (a read is never a write): a photo served today that the page's reports
-have not counted gets its day row's seen, and opened when it was sent whole, at least once, so the admin's Usage holds
-what a script took, which runs no page. A link's are counted in memory only. Each process counts its own (two servers
-at once tell apart), and a restart starts the day's counts again: accepted for an alert, which refuses nothing.
+(tagpup.services.alerts.tell, MANY_DOWNLOADS or MANY_VIEWS) once that day, past MOST_LOUD again, louder
+(MANY_DOWNLOADS_AGAIN, MANY_VIEWS_AGAIN), and refuses nothing. None of it is written
+as a look: seen and opened in the usage file are the page's alone (web/common/usage.js: half on screen for a second,
+shown large), never what the server sent (a grid fetches a row ahead it never shows, a browser's cache sends nothing,
+and a fold of its own counted one look twice whenever it fell before the page's report). Each process counts its own
+(two servers at once tell apart), and a restart starts the day's counts again: accepted for an alert, which refuses
+nothing.
 
 What was sent each day (docs/plans/door-hardening.md, DV8; DECISIONS 2026-12-31): every answer `served` is told of
 also adds to the home's one total of the UTC day it is counted on, people and links together, by a counter of its own in
 the usage file's writer: a FULL once and a VIEW once each answer (not the distinct sets above, which stop at their
 MOST and start again with the process), for an answer from the file's first byte (a clip's later parts add their bytes
 alone), and the answer's bytes; a ZIP adds its bytes alone, when it ends. Kept with recording off, and left by a clear.
-The writer folds the counter into the file with what was served (every SERVED_SECONDS, and at a stop), each day's
+The writer folds the counter into the file (every SERVED_SECONDS, and at a stop), each day's
 delta added to its row in the write's own transaction and taken off the counter only once written, so two servers at
 once (an update's hand-over) each add their own, and a write that fails keeps its delta for the next. The fold deletes
 the days older than DETAIL_DAYS. The admin reads today and the last SENT_DAYS days (looked's `sent`), up to
@@ -66,7 +68,7 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup.core import dates
 from tagpup.core.result import Refused, Unavailable
 from tagpup.services import accounts as accounts_service
-from tagpup.services import activity, alerts
+from tagpup.services import activity, alerts, share_links
 from tagpup.store import db, derived
 from tagpup.store import journal as journal_store
 from tagpup.store import library_view as view_store
@@ -131,6 +133,11 @@ PERSON, LINK = "person", "link"
 MOST_FULL = 500
 #: Past this many distinct things of any view in a day, the same (owner, 2026-12-30: "Yes, count and alert").
 MOST_VIEWS = 3000
+#: Past this many, of either, the phone is told again, louder, once that day (owner, 2026-12-31: "a second, louder
+#: mark at 5,000"): above both marks before it.
+MOST_LOUD = 5000
+#: An alert alerts.tell did not queue is asked again no sooner than this, in seconds, at the next answer past it.
+RETELL_SECONDS = 60
 #: How often what was served is folded into the usage file, in seconds: memory between, never a write a read.
 SERVED_SECONDS = 60
 #: How many days, today the last, the admin's total of what was sent sums (owner, 2026-12-31: "30 days, kept").
@@ -193,56 +200,117 @@ def report(login, library, batch, withheld=None):
 
 
 class _Taken:
-    """The distinct things each person or link was sent this UTC day, by kind, in memory: a kind's set stops growing once
-    its alert is told (at most its MOST plus one a person and kind), and every set is let go at a new day."""
+    """The distinct things each person or link was sent this UTC day, by kind, in memory, and the marks each has passed
+    (`marks`), each told once that day: a kind's set holds at most its last mark plus one, and every set is let go at a
+    new day. One answer's things are all added before it asks (a ZIP tells what it held, not its mark plus one). An alert
+    that was not queued (`untold`) is asked again at the first answer RETELL_SECONDS or more after it. Who passed a mark
+    is recorded once, as the mark is first reached (`_recorded`, apart from `_passed`, which `untold` puts back)."""
 
-    TELLS = {FULL: alerts.MANY_DOWNLOADS, VIEW: alerts.MANY_VIEWS}
+    TELLS = {FULL: (alerts.MANY_DOWNLOADS, alerts.MANY_DOWNLOADS_AGAIN), VIEW: (alerts.MANY_VIEWS, alerts.MANY_VIEWS_AGAIN)}
 
     def __init__(self):
         self._lock = threading.Lock()
-        self._day, self._things, self._told = None, {}, set()
+        self._day, self._things, self._passed, self._asked, self._recorded = None, {}, {}, {}, {}
 
-    def add(self, who, kind, thing):
-        """[(alert kind, n)] to tell now: each kind `thing` takes `who` past its MOST, the first time today."""
-        day = _now().date()
+    @staticmethod
+    def marks(kind):
+        """The counts past which `kind` is told, in order, each with its alert kind (TELLS): a mark is passed only
+        once those before it are."""
+        return (MOST_FULL if kind == FULL else MOST_VIEWS, MOST_LOUD)
+
+    def add(self, who, kind, things):
+        """[(key, passed, reached, alert kind, n, ask, record)]: each kind the answer's `things` take `who` past a mark
+        not yet told today (`ask`), or not yet recorded today (`record`: once, whatever the telling), the highest
+        reached, with `n` the distinct things it counts (a ZIP's past the set's bound counted, not kept); an answer past
+        both marks at once names the louder alone. Not asked for a key asked and not queued less than RETELL_SECONDS
+        ago."""
+        now = _now()
         tell = []
         with self._lock:
-            if day != self._day:
-                self._day, self._things, self._told = day, {}, set()
+            if now.date() != self._day:
+                self._day, self._things, self._passed, self._asked, self._recorded = now.date(), {}, {}, {}, {}
             for each in (VIEW, FULL) if kind == FULL else (VIEW,):
-                key = (who, each)
-                if key in self._told:
+                key, marks = (who, each), self.marks(each)
+                passed = self._passed.get(key, 0)
+                if passed == len(marks):
                     continue
-                things = self._things.setdefault(key, set())
-                things.add(thing)
-                if len(things) > (MOST_FULL if each == FULL else MOST_VIEWS):
-                    self._told.add(key)
-                    del self._things[key]
-                    tell.append((self.TELLS[each], len(things)))
+                held, past = self._things.setdefault(key, set()), 0
+                for thing in things:
+                    if thing in held:
+                        continue
+                    if len(held) <= marks[-1]:
+                        held.add(thing)
+                    else:
+                        past += 1
+                reached = next((i for i, mark in enumerate(marks) if len(held) <= mark), len(marks))   # in order
+                ask = reached > passed and now >= self._asked.get(key, now)
+                record = reached > self._recorded.get(key, 0)
+                if ask:
+                    self._passed[key] = reached
+                if record:
+                    self._recorded[key] = reached
+                if ask or record:
+                    tell.append((key, passed, reached, self.TELLS[each][reached - 1], len(held) + past, ask, record))
         return tell
+
+    def untold(self, key, passed, reached):
+        """`key`'s alert was not queued (alerts.tell answered False): its marks back at `passed`, asked again at its first
+        answer RETELL_SECONDS from now. Nothing when the day turned, or another answer told it, in between."""
+        with self._lock:
+            if self._passed.get(key) == reached:
+                self._passed[key] = passed
+                self._asked[key] = _now() + datetime.timedelta(seconds=RETELL_SECONDS)
 
 
 _taken = _Taken()
 
 
-def served(who, kind, thing, *, home, library=None, sent=0, start=0):
-    """Count that `who`, (PERSON, a login) or (LINK, a link's token hash), was sent `thing` (("photo", id), ("face", id),
-    a link's ("item", n)) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
+def _who_passed(home, who, alert, n):
+    """The accounts event of the home `home` naming who passed the mark of `alert` at `n` (accounts.mark_event): the
+    person, or the public link and its maker (a share row is never deleted: a counted link's hash always names one),
+    whether or not the phone was told. Logged when the file cannot be written, never raised into the answer."""
+    try:
+        if who[0] == PERSON:
+            accounts_service.mark_event(accounts_service.file_in(home), alert, n, who[1])
+        else:
+            link, maker = share_links.maker_of(home, who[1])
+            accounts_service.mark_event(accounts_service.file_in(home), alert, n, maker, link=link)
+    except Unavailable as error:
+        logger.warning("Who set off the alert %r could not be written to the accounts file: %s", alert, error)
+
+
+def served(who, kind, thing, *, home, library=None, sent=0, start=0, holds=()):
+    """Count that `who`, (PERSON, a login) or (LINK, a link's token hash), was sent `thing` (("photo", id) or ("face", id),
+    as tagpup.web.bytes_served names them) as `kind`, FULL, VIEW or ZIP, in `library` (a Library; None: none named), `sent` bytes from the
     file's byte `start` (a range's; 0 for an answer from the first): the answer added to the day's total of the home's
     usage file (the library's; for none, the one of the data folder `home`, which the caller names: tagpup.config is
     the web's), the day's photo or view counted only for an answer from the first byte (a clip's later parts add their
     bytes alone; a ZIP always does); and, for every part of a FULL or a VIEW, from whichever byte, the owner's phone told
-    past MOST_FULL or MOST_VIEWS distinct things, once a day (outside the counter's lock), and a person's photo queued
-    for the usage file unless recording is off: both are sets by thing, so a clip's parts are one clip, and a script that
-    never asks byte 0 is counted as any other. Answers at once and refuses nothing. The alerts told, [(alert kind, n)]."""
+    past MOST_FULL or MOST_VIEWS distinct things, and past MOST_LOUD, each once a day, at most once an answer (outside the counter's lock): a set
+    by thing, so a clip's parts are one clip, and a script that never asks byte 0 is counted as any other. Nothing is written as seen or
+    opened, recording on or off. A person's thing is their library's (its file key): ids start again in
+    each library, so photo 7 of two libraries is two photos; a link's photos are its one album's. An alert alerts.tell did not queue (no sender yet, its queue full, the
+    kind's budget spent) is asked again at the first answer RETELL_SECONDS after. A ZIP's `holds` (its photos, each a
+    thing) are each taken whole toward the alert, as the answer begins, told once with the count after the last, never added to the day's photos: a ZIP adds
+    its bytes alone, which its end tells in a call of its own. Each mark passed is an accounts event naming who passed it
+    (_who_passed), written once a day as it is first reached, the alert queued or not (the owner's record, even when the
+    phone was not told; a restart may write it again). Answers at once and refuses nothing. The alerts told (queued),
+    [(alert kind, n)]."""
     taken = kind in (FULL, VIEW)
-    told = _taken.add(who, kind, thing) if taken else []
-    for alert, n in told:
-        alerts.tell(alert, n)
-    writer = _writer(file_of(library) if library is not None else store.file_in(home))
-    writer.put_sent(kind if taken and start == 0 else None, sent)
-    if taken and library is not None and who[0] == PERSON and thing[0] == "photo":
-        writer.put_served(who[1], library, thing[1], kind == FULL)
+    told = []
+    things = [thing] if taken else holds
+    if things:
+        mine = library is not None and who[0] == PERSON
+        asked = _taken.add(who, kind if taken else FULL, [(library.file_key,) + each if mine else each for each in things])
+        for key, passed, reached, alert, n, ask, record in asked:
+            if ask and alerts.tell(alert, n):
+                told.append((alert, n))
+            elif ask:
+                _taken.untold(key, passed, reached)
+            if record:
+                _who_passed(home, who, alert, n)
+    _writer(file_of(library) if library is not None else store.file_in(home)).put_sent(
+        kind if taken and start == 0 else None, sent)
     return told
 
 
@@ -340,7 +408,6 @@ class _Writer:
         self._flushing = threading.Lock()
         self._queue, self._queued = [], 0
         self._theirs = {}
-        self._served, self._served_count = {}, 0   # {(file key, file, login, day): {photo id: sent whole}}, its photos
         self._sent = {}   # {UTC day: [full, views, bytes]} not yet written: the day's total, whatever recording is
         self.dropped = 0
         self._said = {}
@@ -367,29 +434,9 @@ class _Writer:
                 self._thread = self._start()
         return report.size
 
-    def put_served(self, who, library, photo_id, whole):
-        """Queue a photo sent to the person `who` today in `library` (a Library), `whole` when sent whole, for the next
-        fold of what was served (SERVED_SECONDS). Whether it was queued: not with recording off, or the served photos
-        queued past MOST_QUEUED (dropped and counted)."""
-        key = (library.file_key, library.path, who, _now().strftime("%Y-%m-%d"))
-        with self._queue_lock:
-            if not self.recording:
-                return False
-            photos = self._served.setdefault(key, {})
-            if photo_id not in photos:
-                if self._served_count >= MOST_QUEUED:
-                    self.dropped += 1
-                    self._say("full", "Usage: the queue is full; %d items dropped since the server started", self.dropped)
-                    return False
-                self._served_count += 1
-            photos[photo_id] = photos.get(photo_id, False) or whole
-            if self._thread is None:
-                self._thread = self._start()
-        return True
-
     def put_sent(self, kind, sent):
         """Add one answer to today's total of what was sent: a FULL or a VIEW once (`kind`; None: its bytes alone, a
-        later part or a ZIP) and its `sent` bytes, for the next fold of what was served. Kept with recording off."""
+        later part or a ZIP) and its `sent` bytes, for the next fold of what was sent. Kept with recording off."""
         if kind not in (FULL, VIEW) and not sent:
             return
         day = _now().strftime("%Y-%m-%d")
@@ -424,25 +471,22 @@ class _Writer:
             logger.warning(message, *args)
 
     def flush(self, wait=None, served=True):
-        """Fold the queued reports into the file, and what was served too when `served` (the thread: once a
-        SERVED_SECONDS)."""
+        """Fold the queued reports into the file, and the day's total of what was sent too when `served` (the thread:
+        once a SERVED_SECONDS)."""
         if not self._flushing.acquire(timeout=-1 if wait is None else wait):
             return None
         try:
             with self._queue_lock:
                 reports, self._queue, self._queued, self._theirs = self._queue, [], 0, {}
-                taken, sent = {}, {}
+                sent = {}
                 if served:
-                    taken, self._served, self._served_count = self._served, {}, 0
                     sent = {day: tuple(counts) for day, counts in self._sent.items()}   # a copy: taken off once written
-            # A library no longer in the data folder (removed, or a test's home gone before a stop's flush) is let go.
-            taken = {key: photos for key, photos in taken.items() if os.path.isfile(key[1])}   # unbounded: a library's own file
             if sent and not os.path.isdir(os.path.dirname(os.path.dirname(self.place))):   # unbounded: the home's own folder
                 sent = {}   # a home gone (a test's, before a stop's flush): no data folder to make it in
-            if not reports and not taken and not sent:
+            if not reports and not sent:
                 return None
             try:
-                said = self._write(reports, taken, sent)
+                said = self._write(reports, sent)
             except Exception as error:   # best effort: lost, said, never raised into the writer thread or a stop
                 self._say("failed", "Usage: %d reports could not be written (%s); they are lost, what was sent is kept "
                           "for the next", len(reports), error)
@@ -465,13 +509,11 @@ class _Writer:
                 self._theirs = {}
                 for each in self._queue:
                     self._theirs[each.who] = self._theirs.get(each.who, 0) + each.size
-                self._served = {key: photos for key, photos in self._served.items() if who is not None and key[2] != who}
-                self._served_count = sum(len(photos) for photos in self._served.values())
             if not os.path.isfile(self.place):   # unbounded: the home's usage file, not a photo
                 return 0
             return store.write(self.place, lambda conn: store.clear(conn, who))
 
-    def _write(self, reports, taken=None, sent=None):
+    def _write(self, reports, sent=None):
         now = _now()
         day = now.strftime("%Y-%m-%d")
         seen = _rows(_shown(reports))
@@ -486,7 +528,6 @@ class _Writer:
             self.recording = store.setting(conn, RECORDING) != OFF
             if self.recording:
                 said["seen"] = store.add_seen(conn, seen)
-                said["seen"] += store.add_seen(conn, _served_rows(conn, taken or {}))
             said["sent"] = store.add_sent(conn, [(each,) + tuple(counts) for each, counts in (sent or {}).items()])
             if folding and store.setting(conn, FOLDED_ON) != day:
                 said["folded"] = store.fold(conn, before)
@@ -546,22 +587,6 @@ def _kept(cursor, tag, ids):
     if not tag or not there:
         return there
     return there - view_store.withheld_among(view_store.withhold(cursor.connection, tag), there)
-
-
-def _served_rows(conn, taken):
-    """The day rows that make each photo served today (`taken`, {(file key, file, login, day): {photo id: sent whole}}) seen,
-    and opened when sent whole, at least once: what the day's row already counts (the page's reports) is not counted
-    again. One read of a person's day a library."""
-    rows = []
-    for (library, _file, who, day), photos in taken.items():
-        has = {photo_id: (seen, opened) for _person, photo_id, seen, opened, _ms in
-               store.by_person_photo(conn, library, day, who)}
-        for photo_id, whole in photos.items():
-            seen, opened = has.get(photo_id, (0, 0))
-            add = (0 if seen else 1, 1 if whole and not opened else 0)
-            if any(add):
-                rows.append((library, photo_id, who, day) + add + (0,))
-    return rows
 
 
 def _rows(reports):

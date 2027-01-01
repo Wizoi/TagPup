@@ -397,8 +397,27 @@ def content_type(photo_path):
     return PHOTO_TYPES.get(extension) or VIDEO_TYPES.get(extension, "application/octet-stream")
 
 
+class Copy(bytes):
+    """The JPEG smaller_copy made, with its long side (`side`) and the photo's (`photo_side`), in pixels. Bytes to every
+    caller; whether it is the photo full-size is tagpup.services.photos.full_size's to say."""
+    side = photo_side = 0
+
+
+def kept_copy(jpeg, photo_size):
+    """The Copy of `jpeg`, one smaller_copy made before and kept (a public link's picture, a page's thumbnail,
+    tagpup.files.thumbs): its long side read from its header, nothing decoded, the photo's from `photo_size`, (width,
+    height) as the photo's row holds them (read from the header of the file the copy was made from, which its row's mtime
+    and size the copy is kept by stamp); None when the row holds none (a photo Suggest added and the index never read,
+    tests/photo_rows.add_unread)."""
+    copy = Copy(jpeg)
+    with Image.open(io.BytesIO(jpeg)) as img:
+        copy.side = max(img.size)
+    copy.photo_side = None if None in photo_size else max(photo_size)
+    return copy
+
+
 def smaller_copy(photo_path, max_size, upright):
-    """A JPEG of the photo no larger than `max_size` on a side.
+    """A JPEG of the photo no larger than `max_size` on a side (a Copy: its long side and the photo's).
 
     `upright` turns it by its Orientation first, as a person sees it. The Faces page draws
     face boxes over its photos, in the stored pixels' coordinates, and asks for them as
@@ -419,7 +438,9 @@ def smaller_copy(photo_path, max_size, upright):
         if img.mode != "RGB":
             img = img.convert("RGB")
         img.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
-        return _jpeg(img, 85)
+        copy = Copy(_jpeg(img, 85))
+        copy.side, copy.photo_side = max(img.size), max(width, height)
+        return copy
 
 
 #: The longest side of the picture a public link answers, in pixels (docs/plans/public-share-links.md; as a shared

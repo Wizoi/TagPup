@@ -42,11 +42,11 @@ class TwoLibraries(status.AHomeBeingUpdated):
         self.robin_id = self.person("robin", {"library.db": accounts.CONTRIBUTOR, "meadow.db": accounts.CONTRIBUTOR})
         self.person("tern", {"meadow.db": accounts.CONTRIBUTOR})
 
-    def photo_in(self, name, folder="Kite day", file="kite.jpg"):
+    def photo_in(self, name, folder="Kite day", file="kite.jpg", size=(60, 30)):
         """(path, id) of a photo in `folder`, held by the library `name`."""
         path = os.path.join(self.home.root, name + " photos", folder, file)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        Image.new("RGB", (60, 30)).save(path)
+        Image.new("RGB", size).save(path)
         conn = db.connect(self.home.library(name + ".db"))
         try:
             photo_id = photo_rows.add_read(conn, path, {})

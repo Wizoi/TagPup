@@ -127,6 +127,20 @@ function eventFilters(at, { people }, kinds) {
         select('door', 'Address', DOORS), select('days', 'When', WHEN)]);
 }
 
+//: The kind of the event of a day's mark passed (tagpup.services.accounts.MARK_PASSED, mark_event): a link's names the
+//: link and its maker in its detail ("through link 7, made by person 2"), its person none.
+const MARK_PASSED = "passed a day's mark";
+
+/** Who did `event`, by `names` (display names by id): its person; a link's mark, the link and the name of who made it
+ * (none when they were removed since); else someone unknown (a failed sign-in). */
+function whoOf(event, names) {
+    if (names.has(event.person_id)) return names.get(event.person_id);
+    const link = event.kind === MARK_PASSED && /through link (\d+)(?:, made by person (\d+))?/.exec(event.detail || '');
+    if (!link) return 'Someone unknown';
+    const maker = link[2] && names.get(Number(link[2]));
+    return maker ? `Link ${link[1]}, made by ${maker}` : `Link ${link[1]}`;
+}
+
 /** The events the filters ask for, or, `older`, those before the last one shown, beneath it. */
 function readEvents(at, older = false) {
     const chosen = Object.entries(state.adminPeople.events).filter(([, value]) => value);
@@ -140,7 +154,7 @@ function readEvents(at, older = false) {
         return [eventFilters(at, data, said.kinds),
             state.adminPeople.events.door ? muted(since) : null,
             at.events.length ? table(['Time', 'Who', 'Kind', 'What'], at.events.map(event => [[utc(event.at),
-                names.get(event.person_id) || 'Someone unknown', event.kind,
+                whoOf(event, names), event.kind,
                 Object.values(eventWords(event, logins)).filter(Boolean).join(', ')], { event: event.id }]), 'signin-events')
                 : muted('No event matches.'),
             said.more ? button('Show older', 'The events before these', () => readEvents(at, true), 'btn-secondary', 'older') : null];

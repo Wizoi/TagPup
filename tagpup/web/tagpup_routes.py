@@ -41,7 +41,7 @@ from tagpup.services import tags as tags_service
 from tagpup.services import thumbnails
 from tagpup.services import today as on_this_day
 from tagpup.services import recent
-from tagpup.web import auth, desktop, responses, security, state
+from tagpup.web import auth, bytes_served, desktop, responses, security, state
 
 logger = logging.getLogger(__name__)
 
@@ -1035,7 +1035,9 @@ def photo_thumb():
     """A photo's thumbnail by id, from the cache (tagpup.services.thumbnails). The URL carries the file's stamp
     (`v`, the modified time the card holds), so a thumbnail whose `v` is the file's is kept by the browser for a
     year; any other is revalidated by its ETag. A clip's is its poster frame. A photo that cannot be shown is a small placeholder (header
-    X-TagPup-Thumb says which: damaged, unreadable, last known); an id with no photo is a 404 sentence."""
+    X-TagPup-Thumb says which: damaged, unreadable, last known); an id with no photo is a 404 sentence. It says whether
+    it is the photo full-size (bytes_served.sent: photos.full_size of its copy, a photo of 375 px or less), as every copy
+    does."""
     library = state.require()
     photo_id, refusal = _id_asked()
     if refusal is not None:
@@ -1060,7 +1062,7 @@ def photo_thumb():
         reply.set_etag(thumb.etag)
     reply.headers["Cache-Control"] = ("private, max-age=%d, immutable" % THUMB_CACHE_SECONDS
                                       if thumb.kind == thumbnails.OK and thumb.etag and stamped else "no-cache")
-    return reply
+    return bytes_served.sent(reply, thumb.copy is not None and photo_actions.full_size(thumb.copy))
 
 
 #: What /api/video-file, /api/clip/convert-plan and /api/clip/convert answer a request naming its clip by neither or

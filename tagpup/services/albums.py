@@ -780,4 +780,5 @@ def download(library, asker, collection_id, withheld=None):
     files = collections.files_of(library, items, withheld)
     if not files and album["owner"] != asker:
         raise NotFound(NO_SUCH)
-    return photos.download(album["title"], photos.originals_zip(files), ("person", asker))
+    return photos.download(album["title"], photos.originals_zip([path for _photo_id, path in files]), ("person", asker),
+                           holds=[photo_id for photo_id, _path in files])

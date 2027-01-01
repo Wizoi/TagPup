@@ -176,13 +176,13 @@ def resolved(library, items, withheld=None):
 
 
 def files_of(library, items, withheld=None):
-    """[native path] of one collection's photos and clips in the views' order (`items`, as tagpup.store.collections.items
-    reads them), less what `withheld` hides: `resolved`'s read, with each photo's file (an album's Download). It asks
-    nobody's right to look, as `resolved` does not."""
+    """[(photo id, native path)] of one collection's photos and clips in the views' order (`items`, as
+    tagpup.store.collections.items reads them), less what `withheld` hides: `resolved`'s read, with each photo's file (an
+    album's Download). It asks nobody's right to look, as `resolved` does not."""
     def read(conn):
         ids = _resolved(conn, items)[0]
         held = view_store.held_rows(conn, ids)
-        return [held[photo_id][0] for photo_id in ids if photo_id in held]
+        return [(photo_id, held[photo_id][0]) for photo_id in ids if photo_id in held]
     return _reading(library, withheld, read) if items else []
 
 

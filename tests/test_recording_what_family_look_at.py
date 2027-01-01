@@ -60,9 +60,9 @@ class Recording(RemoteDoor):
         no_thread.start()
         self.addCleanup(no_thread.stop)
 
-    def add_photo(self, name, subjects=()):
+    def add_photo(self, name, subjects=(), size=(40, 20)):
         path = os.path.join(self.home.root, name)
-        Image.new("RGB", (40, 20)).save(path)
+        Image.new("RGB", size).save(path)
         conn = db.connect(self.library.path)
         try:
             photo_id = photo_rows.add_read(conn, path, {"XMP:Subject": list(subjects)} if subjects else {})
@@ -240,6 +240,11 @@ class AUsageFileThatIsNotADatabase(Recording):
 class WhatTheServerSentEachDay(Recording):
     """The home's one total a UTC day of what the remote doors sent (sent_days), people and links together."""
 
+    def setUp(self):
+        super().setUp()
+        # Larger than a page's 300: a copy at 300 is made smaller (a view); at or past its long side it is whole.
+        self.photo_id = self.add_photo("estuary.jpg", size=(600, 300))
+
     def sent(self, client, path, **kwargs):
         reply = self.get(client, path, **kwargs)
         self.assertIn(reply.status_code, (200, 206), reply.data[:300])
@@ -289,6 +294,7 @@ class WhatTheServerSentEachDay(Recording):
     def test_clearing_a_person_leaves_the_days_total(self):
         wren, _ = self.signed_in("wren")
         first = self.a_morning(wren)
+        self.send(wren, {"seen": [self.photo_id], "opened": [[self.photo_id, 1000]]})   # what the page counted
         usage.flush(self.place)
         then = self.a_morning(wren)   # counted, not yet written, as the admin clears
         self.assertGreater(usage.clear(self.place, "wren", self.accounts), 0, "wren's photos were recorded")

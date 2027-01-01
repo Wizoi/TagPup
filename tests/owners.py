@@ -1091,7 +1091,9 @@ SCENARIOS = {
              "passkey, told once."),
     "I104": ("apps", "A script signed in as a relative lists the library's ids and fetches every original: every answer "
              "is sent, nothing refused, the owner's phone hears of it once that day (again the next day), and Usage "
-             "holds what it took; the admin and this PC are not counted, and a public link is counted by its link. "
+             "holds only what the page counted as looked at; the admin and this PC are not counted, and a public "
+             "link is counted by its link, through the public door. An album's ZIP, or a link's, is each photo it "
+             "holds taken whole, as it begins, even when cut half way. "
              "Every answer also adds to the home's total of the day, which the admin reads at the top of Looked at "
              "(today and the last 30 days): recording off still adds, clearing a person leaves it, a clip's later "
              "parts and a ZIP add their bytes alone, a version 1 usage file keeps its rows, a day past 90 is deleted."),
@@ -1321,7 +1323,8 @@ _SCENARIO_FILES = {
     "I111": "test_a_viewers_script_leaves_this_pc_its_photos",
     "I103": "test_a_new_passkey_is_confirmed_and_announced test_a_new_passkey_is_shown_on_my_account_in_a_browser",
     "I104": ("test_a_script_that_takes_every_original_is_told_once test_recording_what_family_look_at "
-             "test_the_admin_sees_what_was_sent_in_a_browser scenario-the-admin-sees-what-family-looked-at"),
+             "test_the_admin_sees_what_was_sent_in_a_browser test_the_admin_reads_which_link_passed_a_mark_in_a_browser "
+             "scenario-the-admin-sees-what-family-looked-at"),
     "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
             "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I48": "test_the_owner_runs_a_done_source_again",
@@ -1721,6 +1724,7 @@ _SIZES = {
         "test_going_through_status_s_tabs_in_a_browser "
         "test_the_admin_syncs_a_library_from_its_row_in_a_browser "
         "test_the_admin_undoes_a_change_of_another_library_in_a_browser test_the_admin_sees_what_was_sent_in_a_browser "
+        "test_the_admin_reads_which_link_passed_a_mark_in_a_browser "
         "test_the_admin_watches_the_card_and_follows_a_log_in_a_browser "
         "test_the_faces_header_fits_a_phone_in_a_browser "
         "test_finishing_a_gathering_in_a_browser test_the_admin_s_accounts_in_a_browser "

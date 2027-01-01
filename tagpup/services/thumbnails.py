@@ -80,11 +80,12 @@ class Thumb:
     """One answer: `content` (JPEG bytes), `kind` (one of KINDS), `etag` (names this picture: None for a
     placeholder), `mtime` (the file's, None when it is not there), `kept` -- whether it is in the cache -- and
     `unwritable`: not kept because the cache could not be written (a picture not kept because its file could not be
-    looked at again, or had changed, is not that)."""
+    looked at again, or had changed, is not that). `copy`, set by serve: `content` as the images.Copy of a photo (its
+    long side and the photo's, what photos.full_size asks), None for a placeholder or a clip's poster frame."""
 
     def __init__(self, content, kind, etag=None, mtime=None, kept=False, unwritable=False):
         self.content, self.kind, self.etag, self.mtime, self.kept = content, kind, etag, mtime, kept
-        self.unwritable = unwritable
+        self.unwritable, self.copy = unwritable, None
 
     def is_version(self, version):
         """Is `version` -- the mtime a page was told of the file, in its url -- the file's (store.photos.same_mtime)?"""
@@ -216,7 +217,8 @@ def serve(library, photo_id, find_ffmpeg, withheld=None):
     is asked only for a clip). Raises NotFound -- with its sentence -- for an id the library has no photo of, or one
     whose file is not there and was never shown; Unavailable when the file cannot be reached; paths.RootsError for a
     photo under a root this machine does not place. A photo a viewer is not shown (`withheld`, photos.photo_path's) is no
-    photo to them."""
+    photo to them. A photo's thumbnail, made now or kept, carries its `copy` (images.kept_copy: its side from its
+    header, the photo's from its row), so what is sent is counted by the rule every copy is (photos.full_size)."""
     # An id SQLite cannot hold names no photo: a sentence, not an overflow.
     row = None
     if 0 < photo_id < 2 ** 63:
@@ -231,11 +233,15 @@ def serve(library, photo_id, find_ffmpeg, withheld=None):
     stamp = shares.reachable_stamp(row.path, "video" if row.kind == "video" else "photo")
     if stamp is None:
         last = thumbs.newest(root, photo_id, _hash_of(row.row_path))
-        if last is not None:
-            return Thumb(last, LAST_KNOWN)
-        raise NotFound("The file of photo %d (%s) is not there, and no thumbnail of it was kept." % (
-            photo_id, os.path.basename(row.path)))
-    return _make(root, photo_id, row.row_path, row.path, stamp, row.kind, find_ffmpeg)
+        if last is None:
+            raise NotFound("The file of photo %d (%s) is not there, and no thumbnail of it was kept." % (
+                photo_id, os.path.basename(row.path)))
+        thumb = Thumb(last, LAST_KNOWN)
+    else:
+        thumb = _make(root, photo_id, row.row_path, row.path, stamp, row.kind, find_ffmpeg)
+    if row.kind == "photo" and thumb.kind in (OK, LAST_KNOWN):   # a clip's poster frame is never the clip: a view
+        thumb.copy = images.kept_copy(thumb.content, row.size)
+    return thumb
 
 
 # ---- Taking one away -----------------------------------------------------------------------------
@@ -371,7 +377,7 @@ def warm(library, find_ffmpeg, folder=None, limit=None, apply=False, progress=No
                     break
                 after = batch[-1][0]
                 jobs = []
-                for photo_id, row_path, path, kind in batch:
+                for photo_id, row_path, path, kind, _size in batch:
                     counts["photos"] += 1
                     stamp = walk.stamp_of(path)   # a share found away is asked once, its photos skipped
                     if stamp is shares.UNANSWERED:
