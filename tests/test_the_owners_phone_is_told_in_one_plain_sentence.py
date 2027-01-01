@@ -174,6 +174,10 @@ class ADaysSecondMarkIsLouder(Home):
         for _ in range(alerts.PER_HOUR):
             alerts.tell(alerts.MANY_DOWNLOADS, 501)
         self.assertTrue(alerts.tell(alerts.MANY_DOWNLOADS_AGAIN, 5001), "the louder kind's budget is its own")
+        sent = alerts.PER_HOUR + 2   # the hour's downloads, and the louder kind's two
+        said = self.ntfy.messages(sent)   # every one sent before the test ends: none reaches the next test's ntfy
+        self.assertEqual(sent, len(said), said)
+        self.assertTrue(said[-2].endswith(alerts.PAUSED_HOUR), said[-2])
 
 
 class AnNtfyServerThatDoesNotAnswerDelaysNothing(Home):
