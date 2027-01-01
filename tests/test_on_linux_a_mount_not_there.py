@@ -1,7 +1,8 @@
 """A root across two filesystems on a Linux server (Files, F25; docs/plans/linux-install.md, M1): the mounts under a root
-are read from this process's own mount table, and a mount is confirmed only by the devices as Linux gives them, its
-own not its parent folder's, and a listing (tagpup.files.shares.not_confirmed). Linux only: on Windows no mount table is
-read and this file skips; the rule a sync keeps with these facts is tests/test_sync.py's AMountUnderARoot.
+are read from this process's own mount table, and a mount is confirmed only by its line there -- a filesystem of its
+own, or a folder of its parent's disk other than the one it is mounted on -- and a listing
+(tagpup.files.shares.not_confirmed). Linux only: on Windows no mount table is read and this file skips; the rule a sync
+keeps with these facts is tests/test_sync.py's AMountUnderARoot.
 """
 import os
 import sys
@@ -22,23 +23,33 @@ class TheMountsUnderARootOnLinux(unittest.TestCase):
         self.year = os.path.join(self.root, "2025")
         os.mkdir(self.year)
         self.addCleanup(os.rmdir, self.year)
+        self.table = shares._mount_table()
+        # The filesystem the root is on, as the table gives it: a bind of the year's folder shows that folder of it.
+        self.on = shares._on(self.root, self.table)
+
+    def with_the_year(self, source, device=None):
+        """The table with the year's folder a mount of `device` (the root's filesystem's) showing its folder `source`:
+        a line a container started with the folder bound on its own has."""
+        return self.table + [shares.Mount(self.year, self.on.kind, device or self.on.device, source)]
 
     def test_the_mount_table_is_this_processs_own(self):
-        table = dict(shares._mount_table())
-        self.assertIn("/", table)
-        self.assertEqual("proc", table.get("/proc"), table)
-
-    def test_a_mount_is_there_by_its_own_device_and_a_folder_nothing_is_mounted_on_is_not(self):
+        kinds = {mount.point: mount.kind for mount in self.table}
+        self.assertIn("/", kinds)
+        self.assertEqual("proc", kinds.get("/proc"), kinds)
+        self.assertTrue(shares._its_own(shares._on("/proc", self.table), self.table))
         self.assertEqual("there", shares.mount_state("/proc"))
-        self.assertEqual("not there", shares.mount_state(self.year))
 
-    def test_a_year_nothing_is_mounted_on_yet_is_named_and_the_root_itself_is_confirmed(self):
+    def test_a_year_nothing_of_its_own_is_mounted_on_yet_is_named_and_the_root_itself_is_confirmed(self):
         self.assertEqual([], shares.not_confirmed(self.root))
-        # The year's mount point is in the table (a child dataset, or a bind mount a container was started with) and
-        # nothing is mounted on it yet: the folder seen is the one on the root's own disk.
-        table = shares._mount_table() + [(self.year, "zfs")]
-        with mock.patch.object(shares, "_mount_table", return_value=table):
+        # The year's folder bound on its own, its dataset not mounted: the mount shows the very folder of the root's
+        # filesystem it is mounted on.
+        shown = os.path.join(self.on.source, os.path.relpath(self.year, self.on.point))
+        with mock.patch.object(shares, "_mount_table", return_value=self.with_the_year(shown)):
             self.assertEqual([(self.year, shares.MOUNT_NOT_THERE_SENTENCE % self.year)], shares.not_confirmed(self.root))
+
+    def test_a_year_bound_from_another_folder_of_the_roots_disk_is_confirmed(self):
+        with mock.patch.object(shares, "_mount_table", return_value=self.with_the_year("/srv/archive/2025")):
+            self.assertEqual([], shares.not_confirmed(self.root))
 
 
 if __name__ == "__main__":

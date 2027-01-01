@@ -388,8 +388,8 @@ def _removable(conn, candidates, by_key, on_disk, walked, not_there=None):
     walked above it) is a folder (shares.folder_state), and the walk found a file of that root's rows. An unplugged
     drive, a root gone, or a root repointed at an empty or wrong folder confirms nothing. A row under none of the
     library's roots is not removed (1 row of photo_index, an .mp4 stored on the C drive outside every root, of 304 C drive rows under no root, counted 2026-11-30).
-    Nor is a row under what of its root is not confirmed (shares.not_confirmed, Linux): a mount under the root that is
-    not mounted or did not answer, a root on a network filesystem. Each that held a row back is put in `not_there`,
+    Nor is a row under what of its root is not confirmed (shares.not_confirmed, Linux): a mount under the root that
+    shows nothing of its own or did not answer, a root on a network filesystem. Each that held a row back is put in `not_there`,
     {key: (place, the sentence saying why)}, for the sync to say."""
     if not candidates:
         return []
@@ -825,8 +825,8 @@ def in_step(counts, result=None):
     """Is the library in step with its folders by what a sync found (`counts`) and, once
     applied, did (`result`)? Nothing new, nothing changed, moved or to remove left unwritten, nothing
     unreadable, no picture to check, no folder it could not look at. A missing file whose root sync could not confirm
-    there (an unplugged drive), or found by a sync of one folder, does not count: it is reported, and removed by the next
-    whole sync that confirms it. A sync refused found nothing to say so."""
+    there (an unplugged drive, or a mount under the root that shows nothing of its own or does not answer), or found by
+    a sync of one folder, does not count: it is reported, and removed by the next whole sync that confirms it. A sync refused found nothing to say so."""
     if not counts:
         return False
     if (counts.get("new") or counts.get("unreadable") or counts.get("to_check") or counts.get("moved_changed")
