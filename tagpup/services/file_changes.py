@@ -1837,7 +1837,7 @@ def _finish(library, change, fields):
         from tagpup.services import convert
         return convert.settle_change(library, change, fields)
     if change.operation == file_journal.DELETE:
-        # Photos sent to the Recycle Bin, settled by a look at each (tagpup.services.photos); never undone.
+        # Photos moved into TagPup's bin, settled by a look at each (tagpup.services.photos); never undone.
         from tagpup.services import photos as photo_service
         return photo_service.settle_delete(library, change)
     try:

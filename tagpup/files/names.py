@@ -20,7 +20,7 @@ def _field(meta, *names):
 
 def numbered(name, n):
     """`name` (a file's name or path) as the `n`-th file of that name in one place: itself for 1, else
-    `stem (n).ext` -- `IMG_0001 (2).jpg`. The one spelling of a name made free by a number: the Recycle Bin's mirror,
+    `stem (n).ext` -- `IMG_0001 (2).jpg`. The one spelling of a name made free by a number: TagPup's bin's day folder,
     an album's ZIP and an event gathering's import each count up through it to the first name not taken."""
     if n == 1:
         return name
