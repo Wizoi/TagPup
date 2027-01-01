@@ -72,8 +72,15 @@ class Folder(NamedTuple):
 def _kept_by_disk(home):
     """[[the kept folders on one disk]] of the TagPup bin in the root folders of the home's libraries, each library's
     read from its settings (tagpup.services.settings.read, which writes nothing), asked of the bin's owner
-    (recycle_bin.deleted_folders: a root that does not answer is left out, never counted as holding none)."""
-    roots = [root for library in home.libraries for root in library_settings.read(library).roots]
+    (recycle_bin.deleted_folders: a root that does not answer is left out, never counted as holding none). A library
+    whose roots this machine does not place (paths.UnmappedRoot: brought here before the Roots dialog placed them) has
+    no folder here to keep a delete in, so none to look at; the other libraries' rows and every other row stand."""
+    roots = []
+    for library in home.libraries:
+        try:
+            roots += library_settings.read(library).roots
+        except paths.UnmappedRoot:
+            continue
     found = {}
     for kept in recycle_bin.deleted_folders(roots)[0]:
         found.setdefault(kept.device, []).append(kept.folder)

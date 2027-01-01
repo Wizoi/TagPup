@@ -1489,8 +1489,15 @@ def expire_deleted(library):
     """Remove for good what the TagPup bin keeps in `library`'s root folders past its days (recycle_bin.expire), under
     the lock of changes of photo files: the daily job's (tagpup.jobs.recurring). Reads no row and writes none. Result:
     `changed` the files removed; details `days`, `bytes`, `left` (entries a removal left: another filesystem), `away`
-    (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of)."""
-    keeping = keeping_of(library)
+    (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of), and
+    nothing, said in `unplaced`, for a library whose roots this machine does not place yet (paths.UnmappedRoot): a
+    known state, no delete can have been kept here, never a failed run retried each hour."""
+    try:
+        keeping = keeping_of(library)
+    except paths.UnmappedRoot:
+        result = Result(attempted=0)
+        result.details.update(unplaced=True)
+        return result
     if keeping is None:
         return Result(attempted=0)
     with file_changes.exclusively():

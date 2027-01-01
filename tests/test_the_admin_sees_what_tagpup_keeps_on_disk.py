@@ -4,7 +4,8 @@ its own -- its size, files, oldest item and its disk's free space -- the holding
 waits for, a photo two relatives sent to two gatherings under each; a folder of thousands is cut at the bound, "at
 least"; a folder that cannot be read says so, never 0; a file or folder gone mid-walk is passed over; the answer is kept,
 Look again walks now, and two asking at once walk once. TagPup's bin (docs/plans/linux-install.md, "The TagPup bin"):
-the kept folders of two libraries' roots on one disk are one row, none while there is none. Through Flask's test client,
+the kept folders of two libraries' roots on one disk are one row, none while there is none; a library whose roots
+this machine does not place takes no row with it (the first cut answered 500 for every row). Through Flask's test client,
 in a home of its own; nothing is written by looking.
 """
 import io
@@ -165,6 +166,26 @@ class AHomeLookedAt(unittest.TestCase):
         self.assertEqual(1, len(rows), "one row for the disk both lie on")
         self.assertEqual((sorted(os.path.normpath(folder) for folder in kept), 2, 600, True),
                          (sorted(rows[0]["paths"]), rows[0]["files"], rows[0]["bytes"], rows[0]["there"]))
+
+    def test_a_library_whose_roots_are_not_placed_here_leaves_the_others_rows_standing(self):
+        # Brought to this machine before the Roots dialog placed its roots: it has no folder here to keep a delete in.
+        second = self.home.library("second.db")
+        library_actions.create(second)
+        root = os.path.join(self.home.root, "Pictures")
+        os.makedirs(root)
+        self.assertTrue(library_settings.change(self.library, {library_settings.ROOTS: root}).ok)
+        put(os.path.join(root, paths.DELETED_FOLDER, "2027-01-01", "IMG_0001.jpg"), 300)
+        read = library_settings.read
+
+        def unplaced(library):
+            if paths.key(library.path) == paths.key(second):
+                raise paths.UnmappedRoot("the root 'family' is not placed on this machine")
+            return read(library)
+        with mock.patch.object(library_settings, "read", side_effect=unplaced):
+            answer = self.asked(again=True)
+        self.assertTrue({"holding", "backups", "logs", "cache"} <= set(self.rows(answer)), "every other row stands")
+        deleted = [row for row in answer["folders"] if row["key"] == "deleted"]
+        self.assertEqual([(1, 300)], [(row["files"], row["bytes"]) for row in deleted])
 
     def test_a_held_clips_poster_and_an_upload_under_way_are_counted(self):
         picnic, clip = self.gathering("library.db"), jpeg(40)

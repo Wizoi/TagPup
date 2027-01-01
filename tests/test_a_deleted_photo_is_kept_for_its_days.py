@@ -342,6 +342,11 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertEqual((0, 1), (result.changed, result.details["away"]))
         self.assertTrue(os.path.isdir(old))
 
+    def test_the_daily_job_of_a_library_whose_roots_are_not_placed_here_does_nothing_and_says_so(self):
+        with mock.patch.object(library_settings, "read", side_effect=paths.UnmappedRoot("not placed")):
+            result = photo_actions.expire_deleted(self.library)
+        self.assertEqual((True, 0, True), (result.ok, result.changed, result.details["unplaced"]))
+
     # ---- tops: one kept folder per filesystem a root spans -----------------------------------------------------------
 
     def mounted(self, *points):
