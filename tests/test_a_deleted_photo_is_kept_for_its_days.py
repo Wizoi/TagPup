@@ -22,7 +22,10 @@ so a link planted at the kept name with nothing behind it was taken as free and 
 from the taken name ("IMG_0001 (3) (2).jpg"); a link planted as a folder of the day was moved through
 (test_a_link_planted_as_a_folder_of_the_day_...); and a listing's DirEntry gives st_dev 0 on Windows, so nothing was
 summed or expired where the kept arm runs there; and a delete killed between the move's link and its unlink was kept
-twice by the settle's send (test_killed_between_the_moves_link_and_its_unlink_...).
+twice by the settle's send (test_killed_between_the_moves_link_and_its_unlink_...); and a delete found its top by
+each folder's own filesystem walking up while the daily job and the storage view looked at the mount table's points,
+so a photo on a bind mount under its root was kept where neither looked, and a root reached through a link matched
+no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...).
 """
 import datetime
 import os
@@ -338,6 +341,53 @@ class APhotoDeletedOffWindows(unittest.TestCase):
             result = photo_actions.expire_deleted(self.library)
         self.assertEqual((0, 1), (result.changed, result.details["away"]))
         self.assertTrue(os.path.isdir(old))
+
+    # ---- tops: one kept folder per filesystem a root spans -----------------------------------------------------------
+
+    def mounted(self, *points):
+        """This process's mount table naming `points` (real paths), a space in one escaped as the table writes it."""
+        table = os.path.join(self.home.root, "mountinfo")
+        with open(table, "w", encoding="utf-8") as out:
+            out.write("22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n")
+            for n, point in enumerate(points):
+                spelled = os.path.realpath(point).replace(os.sep, "/").replace(" ", chr(92) + "040")
+                out.write("%d 22 0:%d / %s rw,relatime shared:%d - zfs tank/photos%d rw\n" % (40 + n, 40 + n, spelled,
+                                                                                           2 + n, n))
+        patcher = mock.patch.object(recycle_bin, "MOUNT_TABLE", table)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_a_photo_on_a_mount_under_the_root_is_kept_at_the_mount_where_the_daily_job_finds_and_expires_it(self):
+        # A child dataset (or a bind mount) at "2026 Harbour": a rename from it to the root's kept folder would cross
+        # it, so it is kept at the mount's own, and the daily job and the storage view look there by the same table.
+        mount = os.path.join(self.root, "2026 Harbour")
+        self.mounted(mount)
+        _photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        self.assertTrue(self.delete(path).ok)
+        at_mount = os.path.join(mount, paths.DELETED_FOLDER)
+        self.assertTrue(os.path.isfile(os.path.join(at_mount, os.path.basename(self.today), "IMG_0001.jpg")))
+        self.assertFalse(os.path.lexists(self.kept), "never the root's, across the mount")
+        found, away = recycle_bin.deleted_folders([self.root, mount])
+        self.assertEqual(([paths.key(at_mount)], []), ([paths.key(kept.folder) for kept in found], away),
+                         "found where it was written, once though two roots reach it")
+        keeping = photo_actions.keeping_of(self.library)
+        self.assertEqual(1, recycle_bin.expire(keeping, now=NOW + 31 * DAY).files)
+        self.assertFalse(os.path.exists(os.path.join(at_mount, os.path.basename(self.today))))
+
+    def test_a_root_reached_through_a_link_keeps_at_its_mounts_as_the_table_names_them(self):
+        # The table names where a folder really is; a root that is a link to it is spelled as the library gives it.
+        mount = os.path.join(self.root, "2026 Harbour")
+        self.mounted(mount)
+        linked = os.path.join(self.home.root, "Linked Pictures")
+        _winapi.CreateJunction(self.root, linked)
+        path = os.path.join(linked, "2026 Harbour", "IMG_0002.jpg")
+        make_jpeg(path, size=(16, 16))
+        went = recycle_bin.delete_file(path, keeping=recycle_bin.Keeping((linked,), 30, 5))
+        self.assertFalse(went["for_good"])
+        at_mount = os.path.join(linked, "2026 Harbour", paths.DELETED_FOLDER)
+        self.assertTrue(os.path.isfile(os.path.join(at_mount, os.path.basename(self.today), "IMG_0002.jpg")))
+        found, _away = recycle_bin.deleted_folders([linked])
+        self.assertEqual([paths.key(at_mount)], [paths.key(kept.folder) for kept in found])
 
 
 class OnWindows(unittest.TestCase):

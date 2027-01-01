@@ -776,6 +776,9 @@ NOT_MOVED_WHY = "TagPup could not move it into its bin: %s"
 NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPup's user and open to no one else): "
             "nothing was deleted. Move it away by hand, and TagPup makes its own.")
 
+#: Linux's table of this process's mounts: the one source of the tops a kept folder is at (_mounts_under).
+MOUNT_TABLE = "/proc/self/mountinfo"
+
 _used_lock = threading.Lock()
 _used = {}   # {paths.key of a kept folder: its bytes, summed once a process (deleted_bytes) and counted on since}
 
@@ -811,41 +814,46 @@ def _own_folder(folder, device):
 
 
 def _mounts_under(root):
-    """The mount points under `root` (Linux's /proc/self/mountinfo, its fifth field with its octal escapes): each the top
-    of a filesystem of its own, a child dataset or a bind mount. [] where there is no such file (Windows)."""
+    """The mount points under `root` (MOUNT_TABLE, its fifth field with its octal escapes): each the top of a filesystem
+    of its own, a child dataset or a bind mount. The table names where a folder really is, so a root reached through a
+    link is compared by where it leads (os.path.realpath), and each point is spelled under `root` as given, as a delete
+    spells its kept folder. [] where there is no such table (Windows)."""
     try:
-        with open("/proc/self/mountinfo", encoding="utf-8") as table:
+        with open(MOUNT_TABLE, encoding="utf-8") as table:
             lines = table.read().splitlines()
     except OSError:
         return []
-    found = set()
+    real, found = os.path.realpath(root), set()
     for line in lines:
         parts = line.split(" ")
         if len(parts) > 4:
             point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), parts[4])
-            if paths.is_under(point, root):
-                found.add(paths.stored(point))
+            if paths.is_under(point, real):
+                found.add(paths.stored(os.path.join(root, os.path.relpath(point, real))))
     return sorted(found)
 
 
 def _top_of(folder, root):
-    """The highest folder from `folder` up to `root` on `folder`'s own filesystem: the root itself, or the mount point
-    under it of the filesystem `folder` is on. A rename into a kept folder there never crosses a filesystem."""
-    device = os.lstat(folder).st_dev
-    top = folder
-    while paths.key(top) != paths.key(root):
-        parent = os.path.dirname(top)
-        if os.lstat(parent).st_dev != device:
-            break
-        top = parent
-    return top
+    """The top a photo in `folder` is kept at: the deepest mount point under `root` (_mounts_under) holding `folder`, else
+    the root itself -- the very tops deleted_folders looks at, so what a delete keeps the daily job expires and the
+    storage view counts. A rename that would still cross a filesystem the table names no mount of (a btrfs subvolume)
+    is refused EXDEV by the system, and asked (names.MoveRefused)."""
+    holding = [top for top in _mounts_under(root) if paths.key(top) == paths.key(folder) or paths.is_under(folder, top)]
+    return max(holding, key=len) if holding else paths.stored(root)
+
+
+def _device(top):
+    """The filesystem of the top `top`: os.stat, following a root that is a link to where its photos are, as a rename
+    into it does; a kept folder and its days below it are each asked by lstat, never followed."""
+    return os.stat(top).st_dev
 
 
 def deleted_folders(roots):
     """([Kept], [the roots that did not answer]): each kept folder of the bin at a top inside `roots` -- the root itself
     or a mount point under it (_mounts_under) -- that is there and TagPup's own (_ours) on its top's filesystem. A root
     is looked at once, bounded (shares.bounded); one that does not answer is said, never taken as holding none. A kept
-    folder of another library's root nested inside one of `roots` is at no top of these, so never one of them."""
+    folder of another library's root nested inside one of `roots` is at no top of these, so never one of them. A kept
+    folder two of `roots` reach (a root and a mount point under it that is a root too) is given once."""
     found, away, seen = [], [], set()
     for root in roots:
         root = paths.stored(root)
@@ -858,11 +866,14 @@ def deleted_folders(roots):
             continue
         for top in [root] + _mounts_under(root):
             folder = os.path.join(top, paths.DELETED_FOLDER)
+            if paths.key(folder) in seen:
+                continue
             try:
-                top_st, st = os.lstat(top), os.lstat(folder)
+                device, st = _device(top), os.lstat(folder)
             except OSError:
                 continue
-            if _ours(st) and st.st_dev == top_st.st_dev:
+            if _ours(st) and st.st_dev == device:
+                seen.add(paths.key(folder))
                 found.append(Kept(folder, root, st.st_dev))
     return found, away
 
@@ -1018,7 +1029,7 @@ def _delete_kept(source, size, for_good, keeping):
         return for_good_or_asked(UNDER_NO_ROOT_WHY)
     root = max(rooted, key=len)
     top = _top_of(os.path.dirname(source), root)
-    device = os.lstat(top).st_dev
+    device = _device(top)
     kept = Kept(os.path.join(top, paths.DELETED_FOLDER), root, device)
     now = time.time()
     if os.path.lexists(kept.folder):

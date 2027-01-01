@@ -4,7 +4,9 @@ A photo deleted is renamed into <root>/.tagpup-deleted/<the UTC day>/..., and th
 made 0700, owned by TagPup's user, so a file-share user cannot read what was deleted or plant in it. A kept folder that
 is a symlink, or open to its group or others, refuses the delete with a sentence, nothing moved. A share user who
 could still plant a symlink in the bin (root, or TagPup's own user) plants one in an old day folder: expiry removes the
-link and never what it points at, and a day folder that is itself a symlink is never followed. The rest of the bin, on
+link and never what it points at, and a day folder that is itself a symlink is never followed. A root that is a
+symlink onto another filesystem keeps its deletes at its one kept folder (the first cut took the link's disk for the
+photos': refused directly in it, a kept folder per first-level folder below it, never expired). The rest of the bin, on
 any machine: tests/test_a_deleted_photo_is_kept_for_its_days.py. Files made here, in a folder of the test's own.
 """
 import os
@@ -102,6 +104,26 @@ class TheBinOnLinux(unittest.TestCase):
         os.utime(old, (then, then))
         self.assertEqual(0, recycle_bin.expire(self.keeping).files)
         self.assertTrue(os.path.isdir(old))
+
+    def test_a_root_that_is_a_symlink_onto_another_filesystem_keeps_its_deletes_where_the_daily_job_finds_them(self):
+        # /srv/photos -> /mnt/tank/photos: the link is on one disk, its photos on another, and a rename into the bin
+        # follows the link. Kept at the root's one kept folder, directly in it and a folder down alike, and expired.
+        elsewhere = "/dev/shm"
+        if not os.path.isdir(elsewhere) or os.stat(elsewhere).st_dev == os.stat(self.folder).st_dev:
+            self.skipTest("no second filesystem to link a root onto")
+        target = tempfile.mkdtemp(prefix="tagpup_tank_", dir=elsewhere)
+        self.addCleanup(shutil.rmtree, target, True)
+        os.symlink(target, self.root)
+        flat = self.file(os.path.join(self.root, "IMG_0001.jpg"))
+        down = self.photo("IMG_0002.jpg")
+        for photo in (flat, down):
+            self.assertFalse(recycle_bin.delete_file(photo, keeping=self.keeping)["for_good"])
+        day = os.path.join(self.kept, time.strftime(recycle_bin.DAY_FORMAT, time.gmtime()))
+        self.assertTrue(os.path.isfile(os.path.join(day, "IMG_0001.jpg")))
+        self.assertTrue(os.path.isfile(os.path.join(day, "2026 Harbour", "IMG_0002.jpg")))
+        found, _away = recycle_bin.deleted_folders([self.root])
+        self.assertEqual([self.kept], [kept.folder for kept in found])
+        self.assertEqual(2, recycle_bin.expire(self.keeping, now=time.time() + 31 * DAY).files)
 
 
 if __name__ == "__main__":
