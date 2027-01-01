@@ -342,7 +342,7 @@ def _under(root, table):
         return []
     real = os.path.realpath(root)
     return [(paths.stored(os.path.join(root, os.path.relpath(mount.point, real))), mount)
-            for mount in table if paths.is_under(mount.point, real)]
+            for mount in mounts.under(real, table)]
 
 
 def mount_points_under(root):

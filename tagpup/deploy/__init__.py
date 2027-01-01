@@ -109,10 +109,27 @@ def program_file(name):
     return name + ".exe" if os.name == "nt" else name
 
 
+#: The variants with a lock on Linux: locks/linux-cpu.txt alone (tools/lock_packages.py; no Linux server TagPup runs on
+#: has a card's lock).
+LINUX_VARIANTS = ("cpu",)
+
+
 def lock_name(variant):
     """The file of the lock of `variant` (machine.json's) for this platform, in a version's LOCKS: `<variant>.txt` on
-    Windows, as every release has named it; `linux-<variant>.txt` on Linux."""
-    return "%s.txt" % variant if os.name == "nt" else "linux-%s.txt" % variant
+    Windows, as every release has named it; `linux-<variant>.txt` on Linux. MachineError, in a sentence, for a variant
+    with no lock on Linux (cu121): the host refuses it at its start, and an install before it opens the zip."""
+    if os.name == "nt":
+        return "%s.txt" % variant
+    if variant not in LINUX_VARIANTS:
+        raise MachineError("%s's variant is %s, and a release holds no %s lock for Linux: TagPup's container runs "
+                           "the %s variant (\"variant\": \"%s\")" % (MACHINE_FILE, variant, variant,
+                                                                     LINUX_VARIANTS[0], LINUX_VARIANTS[0]))
+    return "linux-%s.txt" % variant
+
+
+def lock_names():
+    """The files of the locks of every variant this platform has (`lock_name`), in a version's LOCKS."""
+    return tuple(lock_name(variant) for variant in VARIANTS if os.name == "nt" or variant in LINUX_VARIANTS)
 
 
 def program(name, environ=None):

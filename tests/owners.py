@@ -1022,6 +1022,14 @@ SCENARIOS = {
             "within the deadline; an ffmpeg stopped ends with what it started, never with its group, the server's; a "
             "server killed outright takes its conversion's ffmpeg with it; a process list that cannot be read is "
             "never 'nothing runs'."),
+    "I90": ("apps", "The owner's NAS restarts TagPup's container while an index runs: the container's stop (SIGINT) is "
+            "heard as WinSW's Ctrl+C, even started with it ignored; a version bringing another host has its server "
+            "drained and stopped before the host ends; stopped for the owner, the host stays up idle, its reason said, "
+            "until the container stops, and ends 0. Its server is given an allow-list alone (PATH the tools folders "
+            "and /usr/bin:/bin, HOME and the caches in the installed volume, LANG, TZ; no LD_*, no PYTHON*), and the "
+            "local door refuses the sidecar's name; refused at start, each in a sentence naming its fix: "
+            "TAGPUP_ALLOWED_HOSTS, the cu121 variant, a volume its group or others may write, a volume on a network "
+            "or FUSE filesystem, the server's own network (`network_mode: host`), and a fact not read."),
     "I107": ("apps", "The admin opens Status > Libraries in a home of two libraries while an index writes one and another "
              "program holds the other whole: each row gives its file's size with its -wal, and its photos' size as "
              "indexed beside the count; the one held says it cannot be read just now and still gives its file's size, "
@@ -1346,6 +1354,7 @@ _SCENARIO_FILES = {
     "I91": "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser",
     "I92": "test_on_linux_a_sealed_value",
     "I94": "test_on_linux_a_process_tree_ends",
+    "I90": "test_on_linux_the_host_in_a_container test_the_host_keeps_the_server_running",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_repairs_trusting_only_its_tools_folder",
@@ -1797,7 +1806,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_on_linux_a_sealed_value test_on_linux_the_service_account "
-        "test_on_linux_a_process_tree_ends "
+        "test_on_linux_a_process_tree_ends test_on_linux_the_host_in_a_container "
         "test_a_visitor_is_told_no_length_or_limit "
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
         "test_ten_guests_send_large_clips_at_once_and_the_door_keeps_its_threads "

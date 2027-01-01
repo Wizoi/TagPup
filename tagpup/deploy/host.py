@@ -56,6 +56,17 @@ installer wrote.
   Windows gives a virtual account); never PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
   (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
   version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
+- Off Windows the host runs only in TagPup's container (IN_A_CONTAINER; docs/plans/linux-install.md, "The container"),
+  where its server's variables are an allow-list alike: PATH the tools folder's program folders and /usr/bin:/bin
+  (POSIX_PATH), HOME and the Hugging Face and torch caches in the installed folder (the image's root is read-only),
+  LANG and TZ (FROM_POSIX), and serving.CONTAINER, set by this host alone; never LD_* nor PYTHON*. A machine.json
+  giving TAGPUP_ALLOWED_HOSTS stops it, said: the local door answers the container's own loopback alone, with no
+  sign-in, and the sidecar reaches the remote door by TAGPUP_REMOTE_HOSTS' names (security.refusal refuses them at
+  the local door). Stopped for the owner -- refused at its start, or any reason `Host._stop` keeps -- it stays up,
+  idle, until the container is stopped (`stay_stopped`): an exit would have the runtime's `restart: unless-stopped`
+  start it again and say the reason again, each round. It hears SIGINT, the image's STOPSIGNAL, as KeyboardInterrupt
+  (`hear_the_stop`), as it hears WinSW's Ctrl+C. When a version brings another host, the server is drained and stopped
+  before the host exits serving.HOST_CHANGED: the container ends with its host, and would end the server mid-write.
 - The tools folder is the one the XML names (--tools), which Install-TagPup.ps1 set administrators-only and unpacked
   each program's pinned zip into; nothing in the installed folder names it. A program no longer in its folder (a tool
   uninstalled) is said, and the server started all the same: what needs it says so (the update check on Admin, a
@@ -93,6 +104,7 @@ import argparse
 import hashlib
 import json
 import os
+import signal
 import struct
 import subprocess
 import sys
@@ -135,13 +147,27 @@ INSTALL_MOST = 2 * 3600
 #: What the host is, as copied into a folder of HOST: what it imports and nothing else
 #: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
 HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
-              "tagpup/core/serving.py", "tagpup/deploy/__init__.py", "tagpup/deploy/account.py",
-              "tagpup/deploy/host.py")
+              "tagpup/core/serving.py", "tagpup/core/mounts.py", "tagpup/core/paths.py", "tagpup/deploy/__init__.py",
+              "tagpup/deploy/account.py", "tagpup/deploy/host.py")
 #: Windows' own variables, which a Python child needs to run at all; any other is the host's to give.
 FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "USERDOMAIN",
                 "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
                 "PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
                 "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "OS")
+#: Off Windows the host runs only in TagPup's container (the module's doc; owner: "Id want an appcontainer").
+IN_A_CONTAINER = not account.WINDOWS
+#: A container's own variables a server is given from the host's: its language and its time zone.
+FROM_POSIX = ("LANG", "TZ")
+#: The system's program folders a container's server has on PATH, after the tools folder's.
+POSIX_PATH = ("/usr/bin", "/bin")
+#: In the installed folder, in a container: the servers' HOME, and the Hugging Face and torch caches (HF_HOME,
+#: TORCH_HOME), which the models fill; the image's root is read-only.
+SERVER_HOME, HF_CACHE, TORCH_CACHE = "home", os.path.join("cache", "huggingface"), os.path.join("cache", "torch")
+#: The door variable a container refuses (deploy.DOOR_VARIABLES): the names the local door would answer besides its
+#: loopback's, with no sign-in.
+ALLOWED_HOSTS = "TAGPUP_ALLOWED_HOSTS"
+#: How long the host of a container, stopped for the owner, sleeps between looks: it only waits to be stopped.
+IDLE_LOOK = 3600
 #: Starts in a row of a new version that did not come up before it is rolled back.
 START_TRIES = 3
 #: The wait before a start after a failure, doubling up to MOST_WAIT; a server that ran STEADY starts the count again.
@@ -168,6 +194,7 @@ from tagpup.deploy import host  # noqa: E402
 
 CODE = host.bootstrap(HERE, sys.argv[1:])
 if CODE is None:
+    host.stay_stopped()   # in a container, idle until stopped
     sys.exit(0)   # refused, and said: an exit WinSW does not restart
 if CODE != OWN:   # the installed folder's host is newer: it is imported in this one's place
     for name in [name for name in sys.modules if name == "tagpup" or name.startswith("tagpup.")]:
@@ -178,10 +205,15 @@ sys.exit(host.main(sys.argv[1:]))
 '''
 
 
-def environment(installed, home, machine, tools, environ=None):
-    """The variables a server the host starts has, and no other (the module's doc); `tools` the tools folder."""
+def _said(line):
+    print("%s %s" % (dates.recorded(), line), flush=True)
+
+
+def environment(installed, home, machine, tools, environ=None, container=IN_A_CONTAINER):
+    """The variables a server the host starts has, and no other (the module's doc); `tools` the tools folder.
+    `container`: the container's arm (IN_A_CONTAINER), else Windows'."""
     environ = os.environ if environ is None else environ
-    given = {name: environ[name] for name in FROM_WINDOWS if name in environ}
+    given = {name: environ[name] for name in (FROM_POSIX if container else FROM_WINDOWS) if name in environ}
     given.update({"TAGPUP_HOME": home, "TAGPUP_SERVERS": os.path.join(installed, "servers"),
                   "TAGPUP_RESOURCES": os.path.join(installed, "resources"), deploy.UNDER_HOST: "1",
                   "TEMP": os.path.join(installed, TEMP), "TMP": os.path.join(installed, TEMP),
@@ -190,17 +222,42 @@ def environment(installed, home, machine, tools, environ=None):
     for _name, folder in PROGRAMS:
         if os.path.normpath(os.path.join(tools, folder)) not in folders:
             folders.append(os.path.normpath(os.path.join(tools, folder)))
-    given.update({"PATH": os.pathsep.join(folders + [os.path.join(environ["SYSTEMROOT"], "System32")]),
+    system = list(POSIX_PATH) if container else [os.path.join(environ["SYSTEMROOT"], "System32")]
+    given.update({"PATH": os.pathsep.join(folders + system),
                   "UV_PYTHON_INSTALL_DIR": os.path.join(tools, UV_PYTHON), "UV_PYTHON_PREFERENCE": UV_PYTHON_PREFERENCE,
                   "UV_CACHE_DIR": os.path.join(installed, UV_CACHE)})
+    if container:
+        given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
+                      "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1"})
     given.update(machine.doors)
     return given
+
+
+def hear_the_stop():
+    """Off Windows, hear SIGINT -- the container's stop, the image's STOPSIGNAL -- as KeyboardInterrupt, as WinSW's
+    Ctrl+C is heard, even in a process started with it ignored (Python leaves an ignored SIGINT ignored)."""
+    if not account.WINDOWS:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
+def stay_stopped(container=IN_A_CONTAINER, sleep=time.sleep, say=_said):
+    """The host stopped for the owner, its reason said: in a container, stay up, idle, until stopped (KeyboardInterrupt),
+    so the runtime does not start it again to say the reason again (the module's doc); elsewhere return at once: WinSW
+    does not restart the host's exit."""
+    if not container:
+        return
+    try:   # a stop heard while it is said is the stop too
+        say("TagPup stays stopped until its container is stopped or restarted, once what stopped it is put right.")
+        while True:
+            sleep(IDLE_LOOK)
+    except KeyboardInterrupt:
+        return
 
 
 def missing(tools):
     """The programs of PROGRAMS not in their folder of the tools folder `tools`: (name, its folder) each."""
     return [(name, os.path.normpath(os.path.join(tools, folder))) for name, folder in PROGRAMS
-            if not os.path.isfile(os.path.join(tools, folder, name + ".exe"))]  # unbounded: a program's folder
+            if not os.path.isfile(os.path.join(tools, folder, deploy.program_file(name)))]  # unbounded: a program's folder
 
 
 def tools_refusal(tools):
@@ -209,7 +266,7 @@ def tools_refusal(tools):
     if not tools or not os.path.isabs(tools):
         return "no full path names the tools folder"
     gone = missing(tools)
-    return "%s.exe is not in %s" % gone[0] if gone else None
+    return "%s is not in %s" % (deploy.program_file(gone[0][0]), gone[0][1]) if gone else None
 
 
 def service_sid(name):
@@ -227,6 +284,7 @@ def bootstrap(here, argv, facts=None):
     started. `facts`: on Windows the token's (its user SID, whether Administrators is enabled in it), else the
     process's (account.PosixFacts, the installed folder and the home judged), read by the judge (`token_facts`,
     `posix_facts`) unless a test gives them: GitHub's runner is an elevated administrator."""
+    hear_the_stop()
     args = _arguments(argv)
     if account.WINDOWS:
         user, administrator = account.token_facts() if facts is None else facts
@@ -339,16 +397,18 @@ class Host:
     the Python of a version's code folder (its lock's environment); `output`: where its servers' output goes (the
     host's own, which WinSW writes to its log); `tools`: the tools folder the XML names; `repo`: the repository the
     XML names (--repo), `channel` its --channel; `base`: the Python a drop is installed on, the host's own unless a
-    test gives another."""
+    test gives another; `container`: whether it lives as a container's host (IN_A_CONTAINER: stopped, it stays up idle;
+    it drains its server before HOST_CHANGED; it refuses TAGPUP_ALLOWED_HOSTS), its server's variables being this
+    platform's (`environment`) whatever a test gives."""
 
     def __init__(self, installed, home, port, tools=None, environ=None, python=None, output=None, sleep=time.sleep,
-                 clock=time.monotonic, say=None, repo=None, base=None, channel=None):
+                 clock=time.monotonic, say=None, repo=None, base=None, channel=None, container=IN_A_CONTAINER):
         self.installed, self.home, self.port, self.tools, self.repo = installed, home, port, tools, repo
-        self.channel = channel
+        self.channel, self.container = channel, container
         self.base = base or sys.executable
         self.environ, self.output, self.sleep, self.clock = environ, output, sleep, clock
         self.python = python or self._python
-        self.say = say or (lambda line: print("%s %s" % (dates.recorded(), line), flush=True))
+        self.say = say or _said
         self.server, self.found, self.variant, self.env, self.machine = None, None, None, None, None
 
     # ---- what the host keeps ---------------------------------------------------------------------------------------
@@ -381,9 +441,11 @@ class Host:
         self._write(STATE, state)
 
     def _stop(self, reason):
-        """Stop for the owner: the reason kept, and an exit WinSW does not restart."""
+        """Stop for the owner: the reason kept, and an exit WinSW does not restart; in a container, once stopped
+        (`stay_stopped`)."""
         self.say("Stopped: " + reason)
         self._keep(stopped=reason, running=None)
+        stay_stopped(self.container, self.sleep, self.say)
         return 0
 
     # ---- a version ------------------------------------------------------------------------------------------------
@@ -402,7 +464,7 @@ class Host:
 
     def _environment_of(self, code):
         """The folder of the environment of machine.json's variant's lock of the version at `code`. OSError."""
-        with open(os.path.join(code, deploy.LOCKS, self.variant + ".txt"), "rb") as handle:
+        with open(os.path.join(code, deploy.LOCKS, deploy.lock_name(self.variant)), "rb") as handle:
             lock = handle.read()
         return deploy.folder_of(os.path.join(self.installed, deploy.ENVS), lock)
 
@@ -427,9 +489,10 @@ class Host:
         """Set the variables the servers have (`environment`) and make their TEMP and gh's config folder; a program
         not in its folder of the tools folder is said."""
         for name, folder in missing(self.tools):
-            self.say("%s not found at %s: run the installer again (Install-TagPup.ps1)." % (name, folder))
+            self.say("%s not found at %s: %s." % (name, folder, "pull TagPup's image again" if IN_A_CONTAINER
+                                                  else "run the installer again (Install-TagPup.ps1)"))
         self.env = environment(self.installed, self.home, self.machine, self.tools, self.environ)
-        for folder in (TEMP, GH_CONFIG):
+        for folder in (TEMP, GH_CONFIG) + ((SERVER_HOME,) if IN_A_CONTAINER else ()):
             os.makedirs(os.path.join(self.installed, folder), exist_ok=True)
 
     def _start(self, name):
@@ -631,8 +694,14 @@ class Host:
         is judged before, by START (`bootstrap`)."""
         try:
             machine = deploy.machine(self.home)
+            deploy.lock_name(machine.variant)   # a variant with no lock on this platform (cu121 on Linux), said
         except deploy.MachineError as e:
             return self._stop(str(e))
+        if self.container and ALLOWED_HOSTS in machine.doors:
+            return self._stop("%s gives %s, and a container's local door answers its own loopback alone, with no "
+                              "sign-in: the names the sidecar reaches TagPup by are TAGPUP_REMOTE_HOSTS', the remote "
+                              "door's; nothing was started" % (os.path.join(self.home, deploy.MACHINE_FILE),
+                                                               ALLOWED_HOSTS))
         if machine.repo.casefold() != (self.repo or "").casefold():   # GitHub's names ignore case, as the installer's
             return self._stop("%s says releases come from %s, and this service was set up for %s (--repo): nothing "
                               "was fetched or started" % (os.path.join(self.home, deploy.MACHINE_FILE), machine.repo,
@@ -680,6 +749,10 @@ class Host:
                         self.say("TagPup %s answers on port %d." % (current, self.port))
                         self._keep(running=current, stopped=None)
                         if self._took_host(current):
+                            if self.container:   # the container ends with its host: its server is drained first
+                                self.say("The container ends with this host: TagPup %s is stopped first, and the "
+                                         "new host starts it." % current)
+                                self.stop()
                             return serving.HOST_CHANGED
                         continue
                     failures += 1
@@ -755,6 +828,7 @@ def _arguments(argv):
 
 
 def main(argv=None):
+    hear_the_stop()
     args = _arguments(argv)
     if args.files:
         print("\n".join(HOST_FILES))

@@ -43,7 +43,8 @@ from collections import namedtuple
 from tagpup import config, launcher
 from tagpup.core import byte_lock, paths, processes, serving
 from tagpup.core.result import Unavailable
-from tagpup.deploy import ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VARIANTS, VERSIONS, account, environments, host, release
+from tagpup.deploy import (ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VERSIONS, MachineError, account, environments, host,
+                           lock_name, lock_names, release)
 
 #: Versions kept by a prune: the newest three (and those `to_remove` never removes).
 KEEP = 3
@@ -170,8 +171,8 @@ def prune(installed, new, say=print):
     removed = remove_versions(installed, _removing(installed, new, say), say)
     for name in removed:
         say("removed      %s" % os.path.join(installed, VERSIONS, name))
-    kept = [os.path.join(installed, VERSIONS, name, LOCKS, each + ".txt") for name in versions(installed)
-            for each in VARIANTS]
+    kept = [os.path.join(installed, VERSIONS, name, LOCKS, each) for name in versions(installed)
+            for each in lock_names()]
     for gone in environments.remove_unused(envs, kept):
         say("removed      %s (no version kept uses it)" % os.path.join(envs, gone))
     return removed
@@ -193,11 +194,15 @@ def _member(archive, name):
 def _holds(zip_path, variant):
     """(the version the zip's VERSION.txt names, the bytes of its code, its lock of `variant`): what it is installed as
     and the room it needs, read once the zip is the file SHA256SUMS names, before `take` checks it whole."""
+    try:
+        member = "%s/%s" % (LOCKS, lock_name(variant))   # not a path: a zip member's name
+    except MachineError as e:   # a variant this platform has no lock of: refused before the zip is read
+        raise release.ReleaseRefused(str(e)) from None
     release.check_hash(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS))
     try:
         with zipfile.ZipFile(zip_path) as archive:
             name = _member(archive, config.VERSION_FILE).decode("utf-8").splitlines()[0].strip()
-            lock = _member(archive, "%s/%s.txt" % (LOCKS, variant))
+            lock = _member(archive, member)
             return name, sum(info.file_size for info in archive.infolist()), lock
     except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile) as e:
         raise release.ReleaseRefused("%s is not a release's zip holding a %s and a %s lock (%s)" % (
@@ -268,7 +273,7 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
                                                    local_build=local_build)
     go_on()
     python = environments.python_of(environments.environment(
-        envs, os.path.join(folder, LOCKS, variant + ".txt"), sha256=(manifest.get("locks") or {}).get(variant + ".txt"),
+        envs, os.path.join(folder, LOCKS, lock_name(variant)), sha256=(manifest.get("locks") or {}).get(lock_name(variant)),
         run=run))
     go_on()
     why = (starts or launcher.starts)(python, folder, home)
