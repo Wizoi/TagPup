@@ -582,7 +582,9 @@ def remove(data_folder, asker, account_id, away_removes=False):
     another admin's (the same answer; nothing asked of the service); refused with a sentence, nothing changed, when the
     service does not answer the revocation, unless `away_removes` (remove_every): then removed all the same, not
     revoked; details["revoked"] whether it was revoked there, and details["said"], a sentence when it could not be
-    (Microsoft). Unavailable when the gather file cannot be read."""
+    (Microsoft, or a token not opened here). A token that cannot be opened for want of a key (sealing.NoKey) is one
+    not opened: removed and dropped all the same, not revoked, so an admin lowered keeps none. Unavailable when the
+    gather file cannot be read."""
     result = Result(attempted=1)
     path = _gather_file(data_folder)
     row = gather.read(path, lambda cursor: None if store.one(cursor, account_id, asker) is None
@@ -590,7 +592,11 @@ def remove(data_folder, asker, account_id, away_removes=False):
     if row is None or row[1] == gather.REMOVED:
         return result
     service, _status, _name, kept = row
-    held = _opened(kept, account_id) if kept is not None else None
+    try:
+        held = _opened(kept, account_id) if kept is not None else None
+    except sealing.NoKey as e:
+        logger.warning("A %s connection (%d) is removed with its token not opened: %s", LABELS[service], account_id, e)
+        held = None
     revoke = ENDPOINTS[service]["revoke"]
     result.details["revoked"] = False
     if revoke is None:

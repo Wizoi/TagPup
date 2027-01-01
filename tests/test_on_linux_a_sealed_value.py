@@ -7,7 +7,8 @@ A sign-in providers file carried over from an older TagPup, its secrets plain, i
 A key that is not there, or one TagPup must not trust (a link or a folder, not 32 bytes, readable by others, writable
 by TagPup or TagPup running as root, a file lying on its folder's device rather than a secret mounted on its own),
 refuses a connection before it begins, with the sentence that names the fix; a token kept is then neither opened nor
-marked, and nothing plain is stored. The key lost and made again, each client shows its id and no secret set until the admin
+marked, and nothing plain is stored, but a connection is still removed, by the admin or with an admin lowered, its
+token dropped unrevoked. The key lost and made again, each client shows its id and no secret set until the admin
 pastes it again, and a save of one keeps the other as it was, so the first key put back opens it again.
 
 Linux only (GitHub's ubuntu job): the key's modes are POSIX's; on Windows sealing is DPAPI's until L8w. A test
@@ -27,9 +28,9 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from tagpup.core import sealing  # noqa: E402
-from tagpup.services import connected_accounts, oauth_clients  # noqa: E402
+from tagpup.services import accounts, connected_accounts, oauth_clients  # noqa: E402
 from tagpup.store import gather  # noqa: E402
-from test_connecting_accounts import CLIENTS, LOCAL, SIGNED, Connecting  # noqa: E402
+from test_connecting_accounts import CLIENTS, LOCAL, PASSWORD, SIGNED, Connecting  # noqa: E402
 
 #: The real look at the key's mount, which every other test takes as given.
 MOUNTED_ALONE = sealing._mounted_alone
@@ -112,6 +113,25 @@ class TheOwnerConnectsAccountsOnTheServer(OnALinuxServer):
         with self.assertRaises(sealing.NoKey):
             connected_accounts.access_token(self.home.data, before[0][0])
         self.assertEqual(before, self.stored())
+
+    def test_with_no_key_a_connection_is_still_removed_and_its_token_dropped(self):
+        self.connect(self.local, "google", "g-1001", "ada.warden@example.org")
+        self.connect(self.local, "google", "g-2002", "ada.at.home@example.org")
+        (first, _, _), (second, _, _) = self.stored()
+        other = accounts.add_person(self.accounts, "bram", "Bram Okafor").details["person_id"]
+        accounts.accept_invite(self.accounts, accounts.invite(self.accounts, other).details["token"], PASSWORD, "test")
+        self.assertEqual(1, accounts.set_admin(self.accounts, other, True, by=self.admin).changed)
+        os.remove(self.key)
+        # The admin's Remove: removed here, not revoked at Google (its token not opened), and said.
+        answer = self.check(self.local.post("/api/connected/remove", base_url=LOCAL, headers=SIGNED,
+                                            json={"id": first}))
+        self.assertEqual((1, False, connected_accounts.NOT_CONFIRMED % "Google"),
+                         (answer["changed"], answer["revoked"], answer["said"]))
+        # The admin lowered by the other: their connection removed all the same (owner, 2026-12-20).
+        lowered = accounts.set_admin(self.accounts, self.admin, False, by=other)
+        self.assertEqual((1, 1), (lowered.changed, lowered.details["connections_removed"]))
+        self.assertEqual([(first, "removed", None), (second, "removed", None)], self.stored())
+        self.assertEqual([], self.services.revoked)
 
     def test_each_key_tagpup_must_not_trust_refuses_with_its_fix(self):
         os.remove(self.key)
