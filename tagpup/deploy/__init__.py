@@ -6,7 +6,8 @@ library alone: the variable that says a process runs under the host, the one rea
 values, `machine.json` in the home, where in an installed folder a version's Python is (`folder_of`, `python_of`) and whether it is built
 (`ready`), the
 line a version's `--check` prints of the libraries, which of two versions is newer (`newer`, by VERSION_NAME's
-STAMP), where the programs an install runs are (`program`: gh and uv), and where the installer drops the release the
+STAMP), where the programs an install runs are (`program`: gh and uv), how this platform spells a program's file and a
+lock's name (`program_file`, `lock_name`), and where the installer drops the release the
 host installs at a start (DROP).
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
@@ -103,19 +104,31 @@ def newer(tag, than):
     return tag[:STAMP] > than[:STAMP]
 
 
+def program_file(name):
+    """The file of the program `name` on this platform: `<name>.exe` on Windows, `<name>` elsewhere."""
+    return name + ".exe" if os.name == "nt" else name
+
+
+def lock_name(variant):
+    """The file of the lock of `variant` (machine.json's) for this platform, in a version's LOCKS: `<variant>.txt` on
+    Windows, as every release has named it; `linux-<variant>.txt` on Linux."""
+    return "%s.txt" % variant if os.name == "nt" else "linux-%s.txt" % variant
+
+
 def program(name, environ=None):
-    """The full path of the program `name` (gh, uv): `<name>.exe` in the first folder of PATH holding it. Never the
+    """The full path of the program `name` (gh, uv): its `program_file` in the first folder of PATH holding it. Never the
     working folder, which CreateProcess (and Python 3.11's shutil.which on Windows) looks in before PATH, a server's
     being its home; nor a folder PATH names relatively or by a drive's working folder (`.`, `bin`, `\\bin`, `C:bin`).
+    Off Windows a path has no drive: every absolute folder is looked in.
     FileNotFoundError when no folder holds it: its callers say the program is not installed."""
     environ = os.environ if environ is None else environ
     for folder in environ.get("PATH", "").split(os.pathsep):
         folder = folder.strip().strip('"')
-        if os.path.splitdrive(folder)[0] and os.path.isabs(folder):
-            path = os.path.join(folder, name + ".exe")
+        if os.path.isabs(folder) and (os.name != "nt" or os.path.splitdrive(folder)[0]):
+            path = os.path.join(folder, program_file(name))
             if os.path.isfile(path):   # unbounded: a folder of this machine's PATH
                 return path
-    raise FileNotFoundError("%s.exe is in no folder of PATH" % name)
+    raise FileNotFoundError("%s is in no folder of PATH" % program_file(name))
 
 
 def folder_of(envs, lock):
@@ -124,8 +137,9 @@ def folder_of(envs, lock):
 
 
 def python_of(folder):
-    """The Python of the environment at `folder` (TagPup runs on Windows, as GitHub tests it)."""
-    return os.path.join(folder, "Scripts", "python.exe")
+    """The Python of the environment at `folder`, where this platform's `uv venv` puts it: `Scripts/python.exe` on
+    Windows, `bin/python` elsewhere."""
+    return os.path.join(folder, "Scripts" if os.name == "nt" else "bin", program_file("python"))
 
 
 #: In an environment's folder: the mark that it is built, holding the folder's name (tagpup.deploy.environments writes it
