@@ -875,7 +875,8 @@ class TheHost(unittest.TestCase):
                               stopped)
                 self.assertIn("Stopped: " + stopped, self.said)
                 self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
-            shutil.rmtree(os.path.dirname(added))   # the next: the version whole, its lock not the image's
+            if os.path.isdir(os.path.dirname(added)):
+                shutil.rmtree(os.path.dirname(added))   # the next: the version whole, its lock not the image's
 
     # ---- I85: the installer's drop -----------------------------------------------------------------------------------
 
