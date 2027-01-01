@@ -36,7 +36,7 @@ import build_release  # noqa: E402
 import install_app  # noqa: E402
 
 sys.path.insert(0, ROOT)
-from tagpup import config  # noqa: E402
+from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.deploy import release  # noqa: E402
 
@@ -294,7 +294,7 @@ class TheReleaseWorkflow(unittest.TestCase):
                          step["env"], "no GH_TOKEN: verified as a server is, never signed in")
         ran = shlex.split(step["run"].replace("\\\n", " "))
         self.assertEqual('GH_CONFIG_DIR=$(mktemp -d)', ran[0])
-        with mock.patch.object(release, "program", lambda name: name):
+        with mock.patch.object(deploy, "program", lambda name, environ=None: name):   # attestation.command's
             asked = release.attestation_command("dist/" + release.ZIP % "$VERSION", "$REPO")
         self.assertEqual([each.replace(os.sep, "/") for each in asked], ran[1:])
 

@@ -8,7 +8,7 @@ has attested the others). `take` installs one, refusing it at the first check it
 1. the zip's SHA-256 is the one SHA256SUMS names for it;
 2. its attestation, through the `verify` the caller passes: `attested_by(repo)` runs `gh attestation verify --bundle`
    with the bundle beside the zip, which proves this repository's release workflow, on main, on GitHub's own runners,
-   built the zip. It needs no token nor sign-in (a service's account cannot sign in to gh). A zip with no bundle
+   built the zip (gh's flags are tagpup.deploy.attestation's, which the host of a container asks too). It needs no token nor sign-in (a service's account cannot sign in to gh). A zip with no bundle
    beside it is refused, never looked up another way; gh missing, offline or past its time refuses: it never skips.
    A zip built here has no attestation and is refused unless the caller says it is a local build (LOCAL_BUILD says
    what is then proven);
@@ -36,7 +36,6 @@ import os
 import shutil
 import sqlite3
 import stat
-import subprocess
 import urllib.parse
 import zipfile
 from collections import namedtuple
@@ -44,17 +43,15 @@ from collections import namedtuple
 from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
-from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, ZIP, MachineError, is_loopback, newer,
-                           program)
+from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, ZIP, MachineError, attestation,
+                           is_loopback, newer)
+from tagpup.deploy.attestation import BUNDLE, GH_SECONDS, MARK, SIGNER_WORKFLOW, SOURCE_REF, bundle_of  # noqa: F401
 from tagpup.services import https_json
 from tagpup.store import schema
 
 #: The newest release.json format this reads (scripts/build_release.py FORMAT); a newer one is refused.
 FORMAT = 1
 MANIFEST, SUMS = "release.json", "SHA256SUMS"
-#: The attestation's Sigstore bundle, an asset of every release by this name (release.yml copies the attest step's file
-#: to it; scripts/Install-TagPup.ps1 spells it too: the tests hold both equal), and kept beside the zip it attests.
-BUNDLE = "attestation.jsonl"
 #: The verdicts of schema.opens a release is taken with: every library opens, or is brought forward (MIGRATES, let
 #: through for the updater's idle rule). Any other refuses it: `take`'s and the updater's one rule (refusing).
 TAKEN = (schema.OPENS, schema.MIGRATES)
@@ -62,15 +59,10 @@ TAKEN = (schema.OPENS, schema.MIGRATES)
 #: when every push published one there were about 420 in 30 days (counted 2026-12-27). Now only a stage end starts
 #: one (release.yml), so ten pages reach far past a month of them.
 PAGE, MOST_PAGES = 100, 10
-SIGNER_WORKFLOW = ".github/workflows/release.yml"
-SOURCE_REF = "refs/heads/main"
-GH_SECONDS = 120
-#: Inside a version's folder: the SHA-256 of the zip it was unpacked from, written before the folder takes its name.
-MARK = "release.sha256"
-#: The most of an API answer read, and of an asset downloaded. The bundle (about 11 KB, measured 2026-12-29) is at most
-#: an answer's: `attested_by` refuses a larger one before gh reads it, however it came beside the zip (fetch's download,
-#: the installer's, a zip given by hand); fetch stops downloading one there only to save the bytes.
-MOST_ANSWER, MOST_ASSET = 4 << 20, 1 << 30
+#: The most of an API answer read, and of an asset downloaded. The bundle is at most an answer's (attestation.MOST_BUNDLE):
+#: `attested_by` refuses a larger one before gh reads it, however it came beside the zip (fetch's download, the
+#: installer's, a zip given by hand); fetch stops downloading one there only to save the bytes.
+MOST_ANSWER, MOST_ASSET = attestation.MOST_BUNDLE, 1 << 30
 
 LOCAL_BUILD = ("a zip given by hand has no attestation: its SHA256SUMS proves only that the zip is the one they were "
                "written for, not who built it nor from which commit. It is installed only when the caller says it is a "
@@ -260,42 +252,20 @@ def check_hash(zip_path, sums_path):
     return digest
 
 
-def bundle_of(zip_path):
-    """The attestation's bundle a release's zip is verified against: BUNDLE beside it, as SHA256SUMS is."""
-    return os.path.join(os.path.dirname(zip_path), BUNDLE)
-
-
 def attestation_command(zip_path, repo):
-    """What `attested_by` runs: the zip built by `repo`'s release workflow, from main, on GitHub's own runners, proven
-    by the bundle beside it (never by GitHub's API, which would need a token, nor against a trusted root of anyone
-    else's: no --custom-trusted-root); gh by its full path (tagpup.deploy.program: FileNotFoundError when no folder of
-    PATH holds it)."""
-    return [program("gh"), "attestation", "verify", zip_path, "--repo", repo,
-            "--signer-workflow", "%s/%s" % (repo, SIGNER_WORKFLOW), "--source-ref", SOURCE_REF,
-            "--deny-self-hosted-runners", "--bundle", bundle_of(zip_path)]
+    """What `attested_by` runs for a download: attestation.command, against Sigstore's trusted root, fetched (no
+    --custom-trusted-root: that is a container's, its image's)."""
+    return attestation.command(zip_path, repo)
 
 
-def attested_by(repo, run=processes.run):
-    """A `verify` for `take`: refuses a zip with no bundle beside it, or one larger than any (MOST_ANSWER), before gh
-    runs (nothing is looked up another way), a zip `gh attestation verify` does not prove `repo`'s release workflow
-    built, and refuses when gh cannot answer (missing, offline, past GH_SECONDS): never a skip."""
+def attested_by(repo, run=processes.run, signer=None, trusted_root=None):
+    """A `verify` for `take`: ReleaseRefused for what attestation.gh_refusal refuses (no bundle beside the zip, or one
+    larger than any, before gh runs; a zip gh does not prove `repo`'s release workflow built, `signer` when given;
+    gh missing, offline or past its time: never a skip); `trusted_root` a container's, its image's."""
     def verify(zip_path):
-        bundle = bundle_of(zip_path)
-        if not os.path.isfile(bundle):   # unbounded: the download's own folder, or a zip given here
-            raise ReleaseRefused("%s has no %s beside it, the attestation's bundle its release publishes: it is not "
-                                 "verified any other way" % (os.path.basename(zip_path), BUNDLE))
-        if os.path.getsize(bundle) > MOST_ANSWER:   # unbounded: the download's own folder, or a zip given here
-            raise ReleaseRefused("%s is larger than any attestation's bundle (%d bytes): gh is not given it"
-                                 % (BUNDLE, MOST_ANSWER))
-        try:
-            done = run(attestation_command(zip_path, repo), capture_output=True, text=True, timeout=GH_SECONDS)
-        except FileNotFoundError:
-            raise ReleaseRefused("gh is not installed, so the release's attestation cannot be checked") from None
-        except (OSError, subprocess.SubprocessError) as e:
-            raise ReleaseRefused("gh could not check the release's attestation (%s)" % type(e).__name__) from None
-        if done.returncode:
-            said = (done.stderr or done.stdout or "").strip().splitlines()
-            raise ReleaseRefused("gh refused the release's attestation%s" % (": " + said[-1] if said else ""))
+        why = attestation.gh_refusal(zip_path, repo, signer, trusted_root, run)
+        if why:
+            raise ReleaseRefused(why)
     return verify
 
 

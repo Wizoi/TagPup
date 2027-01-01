@@ -7,17 +7,24 @@ owner, it stays up idle until the container is stopped, and then ends 0. It refu
 naming its fix: machine.json's cu121 variant (no release holds a Linux lock of it), a volume its group or others may
 write (chmod go-w), a volume on a network's or a program's (FUSE) filesystem, where SQLite's write-ahead log is not
 safe, and the server's own network (`network_mode: host`), where every program of the server reaches the local door;
-a fact it cannot read (the mount table, the interfaces) refuses. The lock's and the programs' names are Linux's.
+a fact it cannot read (the mount table, the interfaces) refuses. The lock's and the programs' names are Linux's. A
+restart after a link was put in the app volume (L7b): a version holding a link, or one that is a link, is not its
+release's unpack; and start.py runs the image's host, never a newer one a process running as the uid wrote into the
+volume.
 
 One read of each fact is real: a folder this test made 0777, the filesystem this test's home is on as the mount table
 says, this process's own interfaces. The common side (the server's allow-list, the local door refusing the sidecar's
-name, the stop before a new host) is tests/test_the_host_keeps_the_server_running.py's. Runs on GitHub's Linux job
-only; on Windows it skips.
+name, a version with a file changed or added refused at its start) is tests/test_the_host_keeps_the_server_running.py's,
+the check on a release's zip tests/test_a_release_is_installed_whole.py's. Runs on GitHub's Linux job only; on Windows
+it skips.
 """
+import io
 import os
 import signal
 import sys
 import unittest
+import zipfile
+from contextlib import redirect_stdout
 from unittest import mock
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -25,12 +32,12 @@ ROOT = os.path.dirname(TESTS)
 sys.path.insert(0, TESTS)
 import own_home  # noqa: E402
 from free_port import free_port  # noqa: E402
-from test_on_linux_the_service_account import TAGPUP, started, volume  # noqa: E402
+from test_on_linux_the_service_account import OWN, TAGPUP, started, volume  # noqa: E402
 from waiting import wait_until  # noqa: E402
 
 from tagpup import deploy  # noqa: E402
 from tagpup.core import mounts, processes  # noqa: E402
-from tagpup.deploy import account, release  # noqa: E402
+from tagpup.deploy import account, attestation, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 
@@ -181,6 +188,50 @@ class TheHostInAContainer(unittest.TestCase):
         os.kill(child.pid, signal.SIGINT)
         self.assertEqual(0, wait_until(lambda: child.poll() is not None and (child.returncode,), what="it ended")[0])
         self.assertTrue(os.path.isfile(ended), "the stop heard as KeyboardInterrupt, and the idle left")
+
+    def test_a_version_holding_a_link_or_that_is_a_link_is_not_its_release(self):
+        """A process running as the uid links a version's file (or the version) to one it writes: refused at the next
+        start, the link never followed."""
+        name = "20270101-101000-bbbbbbbbbbbb"
+        versions = os.path.join(self.home.root, "app", deploy.VERSIONS)
+        code = os.path.join(versions, name)
+        os.makedirs(os.path.join(code, "tagpup"))
+        for inside, text in ((attestation.VERSION_FILE, name + "\n"), ("serve.py", "print('serving')\n"),
+                             ("tagpup/__init__.py", "")):
+            with open(os.path.join(code, inside), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        zip_path = os.path.join(self.home.root, deploy.ZIP % name)
+        with zipfile.ZipFile(zip_path, "w") as archive:
+            for inside in (attestation.VERSION_FILE, "serve.py", "tagpup/__init__.py"):
+                archive.write(os.path.join(code, inside), inside)
+        self.assertIsNone(attestation.unlike(code, zip_path, name))
+        planted = os.path.join(self.home.root, "planted.py")
+        os.replace(os.path.join(code, "serve.py"), planted)   # its bytes the release's: only the link differs
+        os.symlink(planted, os.path.join(code, "serve.py"))
+        self.assertEqual("serve.py is a link", attestation.unlike(code, zip_path, name))
+        os.remove(os.path.join(code, "serve.py"))
+        os.replace(planted, os.path.join(code, "serve.py"))
+        os.symlink(os.path.join(self.home.root, "elsewhere"), os.path.join(code, "tagpup", "extra"))
+        self.assertEqual("tagpup/extra is a link", attestation.unlike(code, zip_path, name))
+        os.remove(os.path.join(code, "tagpup", "extra"))
+        os.replace(code, code + ".real")
+        os.symlink(code + ".real", code)
+        self.assertEqual("its folder is a link", attestation.unlike(code, zip_path, name))
+
+    def test_start_py_runs_the_images_host_never_a_newer_one_in_the_app_volume(self):
+        """The app volume is written by the uid the server runs as: a host a process running as it put there, naming a
+        newer version than the image's, is never run."""
+        self.assertTrue(hosts.IN_A_CONTAINER, "off Windows the host is a container's")
+        app, here = os.path.join(self.home.root, "app"), os.path.join(self.home.root, "tools", hosts.HOST)
+        newer = "29991231-000000-ffffffffffff"
+        for folder, name in ((here, OWN), (os.path.join(app, hosts.HOST), newer)):
+            os.makedirs(os.path.join(folder, name))
+            with open(os.path.join(folder, hosts.CODE), "w", encoding="utf-8") as handle:
+                handle.write(name)
+        arguments = ["--installed", app, "--home", self.home.root, "--port", "8091", "--tools", os.path.dirname(here)]
+        with redirect_stdout(io.StringIO()):
+            code = hosts.bootstrap(here, arguments, facts=started(owners=(volume(app), volume(self.home.root))))
+        self.assertEqual(os.path.join(here, OWN), code, "the image's own host")
 
 
 if __name__ == "__main__":

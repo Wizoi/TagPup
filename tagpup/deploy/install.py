@@ -7,16 +7,22 @@ In order, each step refusing with none of the later ones done:
 1. room: the disk of the environments holds the version's code, and an environment when the lock's is not ready there,
    and the disk of uv's cache (UV_CACHE_DIR) that environment's packages (environments.room);
 2. `release.take` under INSTALL_LOCK: the zip checked (its hash, its attestation, its members, the manifest inside it,
-   each library of the home) and unpacked into `versions/<version>`;
+   each library of the home) and unpacked into `versions/<version>`; then, in the same hold, the zip and its bundle kept
+   beside the version (`keep`: `releases/<version>`, attestation.kept_zip), which a container's host checks the version
+   against at every start;
 3. the environment of the version's lock of `variant`, from wheels alone and only from the bytes the checked
    release.json names (environments.environment), outside the lock: a build may take an hour, and the lock held over it
-   would keep a by-hand install (600 s) and the switch waiting for it;
+   would keep a by-hand install (600 s) and the switch waiting for it. In a container (host.IN_A_CONTAINER) none: the
+   image owns the Python environment, so a release whose lock is not the image's is refused, "needs a newer image",
+   before anything is checked or written, and its attestation is verified as the host's start verifies it, offline
+   against the image's trust root and by the repository and signer the image names (tagpup.deploy.attestation), a zip
+   given by hand (a local build) among them;
 4. the version's own `--check`, on that environment (launcher.starts);
 5. under INSTALL_LOCK again, the version's folder still there (another install may have pruned it during the build):
    the prune: the versions but the newest KEEP, never the new one, the one current.txt names,
    the host's `previous` (what it rolls back to while an update has not come up) and `rolled_back.to` (what it rolled
-   back to), one a server's record names or a running Python has open; then the environments no kept version's lock
-   names (environments.remove_unused). Another install holding the lock longer than this one waits leaves the prune to
+   back to), one a server's record names or a running Python has open; then the kept zips of the versions gone, and
+   the environments no kept version's lock names (environments.remove_unused). Another install holding the lock longer than this one waits leaves the prune to
    the next install. Then, in the same hold, the caller's `then`.
 
 It never writes current.txt itself: `install_app.py --release` does as its `then`, and the switch at an update's end
@@ -36,6 +42,7 @@ the host's (tagpup.deploy.account, which start.py asks too).
 """
 import contextlib
 import os
+import shutil
 import stat
 import zipfile
 from collections import namedtuple
@@ -43,8 +50,8 @@ from collections import namedtuple
 from tagpup import config, launcher
 from tagpup.core import byte_lock, paths, processes, serving
 from tagpup.core.result import Unavailable
-from tagpup.deploy import (ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VERSIONS, MachineError, account, environments, host,
-                           lock_name, lock_names, release)
+from tagpup.deploy import (ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VERSIONS, MachineError, account, attestation,
+                           environments, host, lock_name, lock_names, release)
 
 #: Versions kept by a prune: the newest three (and those `to_remove` never removes).
 KEEP = 3
@@ -171,6 +178,10 @@ def prune(installed, new, say=print):
     removed = remove_versions(installed, _removing(installed, new, say), say)
     for name in removed:
         say("removed      %s" % os.path.join(installed, VERSIONS, name))
+    kept, there = os.path.join(installed, attestation.KEPT), set(versions(installed))
+    for name in sorted(os.listdir(kept)) if os.path.isdir(kept) else ():   # unbounded: the installed copy's own
+        if name not in there and not is_link(os.path.join(kept, name)):   # a version gone, or one an unpack cut short
+            shutil.rmtree(os.path.join(kept, name), ignore_errors=True)
     kept = [os.path.join(installed, VERSIONS, name, LOCKS, each) for name in versions(installed)
             for each in lock_names()]
     for gone in environments.remove_unused(envs, kept):
@@ -228,6 +239,18 @@ def refusal(facts=None, folders=()):
                                                  ", elevated" if administrator else ""))
 
 
+def keep(installed, name, zip_path):
+    """Keep the zip version `name` was unpacked from, and its bundle when it has one, beside it (attestation.kept_zip),
+    each written whole. The caller holds INSTALL_LOCK."""
+    target = attestation.kept_zip(installed, name)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    for source, kept in ((zip_path, target), (attestation.bundle_of(zip_path), attestation.bundle_of(target))):
+        if os.path.abspath(source) == os.path.abspath(kept) or not os.path.isfile(source):   # unbounded: a local build
+            continue
+        shutil.copyfile(source, kept + PARTIAL)
+        os.replace(kept + PARTIAL, kept)
+
+
 def _still_there(folder, name):
     """Refused when the version this install unpacked is gone: another install's prune removed it during the build."""
     if not os.path.isdir(folder):   # unbounded: the installed copy's own versions folder
@@ -254,6 +277,16 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     name = tag or named
     envs = os.path.join(installed, ENVS)
     python = environments.python_of(environments.folder_of(envs, lock))
+    if host.IN_A_CONTAINER:   # the image's environment and trust (the module's 3)
+        image = attestation.IMAGE
+        why = attestation.needs_a_newer_image(lock, image)
+        if why:
+            raise release.ReleaseRefused("TagPup %s was not installed: %s" % (name, why))
+        try:
+            repo, signer = attestation.signer_of(image)
+        except ValueError as e:
+            raise release.ReleaseRefused(str(e)) from None
+        python, verify = image.python, release.attested_by(repo, run, signer, image.trust_root)
     say("install      %s  (release %s)" % (os.path.join(installed, VERSIONS, name), os.path.basename(zip_path)))
     say("home         %s  (data/)" % home)
     say("python       %s  (the %s lock's environment)" % (python, variant))
@@ -266,15 +299,17 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
         say("\nDry run. Nothing was changed. Re-run with --apply to install.")
         return Installed(name, None, python, [])
     go_on = go_on or (lambda: None)
-    environments.room(envs, code_bytes, lock, cache=os.environ.get("UV_CACHE_DIR"))
+    environments.room(envs, code_bytes, None if host.IN_A_CONTAINER else lock, cache=os.environ.get("UV_CACHE_DIR"))
     with held(installed, wait):
         folder, manifest, _verdicts = release.take(zip_path, os.path.join(os.path.dirname(zip_path), release.SUMS),
                                                    name, os.path.join(installed, VERSIONS), home, verify=verify,
                                                    local_build=local_build)
+        keep(installed, name, zip_path)
     go_on()
-    python = environments.python_of(environments.environment(
-        envs, os.path.join(folder, LOCKS, lock_name(variant)), sha256=(manifest.get("locks") or {}).get(lock_name(variant)),
-        run=run))
+    if not host.IN_A_CONTAINER:
+        python = environments.python_of(environments.environment(
+            envs, os.path.join(folder, LOCKS, lock_name(variant)),
+            sha256=(manifest.get("locks") or {}).get(lock_name(variant)), run=run))
     go_on()
     why = (starts or launcher.starts)(python, folder, home)
     if why:

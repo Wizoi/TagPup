@@ -45,12 +45,20 @@ drop: the version that last came up is kept to roll back to.
 I90: the owner's NAS restarts TagPup's container while an index runs. The host of a container gives its server an
 allow-list alone: the container's language and time zone, PATH the tools folder's program folders and /usr/bin:/bin,
 HOME and the model caches in the installed folder, the variable that says it is in a container; never a loader's
-(LD_*) nor Python's (PYTHON*) variable. With the doors it is given, a request at the local door by the sidecar's name
+(LD_*) nor Python's (PYTHON*) variable but the two it sets (no bytecode, no user site). With the doors it is given, a request at the local door by the sidecar's name
 is refused (security.refusal, the Host). A machine.json giving TAGPUP_ALLOWED_HOSTS stops it before anything starts,
-said and kept, and it stays up idle until the container is stopped, when it ends 0. A version bringing another host:
-the server is drained and stopped before the host ends, its host taken to start it. The Linux side of it (the lock
-names, SIGINT, the volumes' modes and filesystems, the server's own network) is
-tests/test_on_linux_the_host_in_a_container.py's.
+said and kept, and it stays up idle until the container is stopped, when it ends 0. A restart after a file in the app
+volume changed (L7b): the version is checked before it starts, against the zip kept beside it (gh, the tools folder's,
+asked with the image's trust root) or the image's own drop; one with a file changed is refused in a sentence and the
+version before it started, itself checked; one with a file added, or whose lock is not the image's ("needs a
+newer image"), with no version before it, stops the host idle, nothing started; the bytecode a Python the host did not
+start wrote beside a version's files (the CLI by `docker exec`) is removed before the check, said, and the version
+started. After a rollback, an image of the release rolled back from installs it (nothing older than the image's release
+starts); its drop failing over an older version stops the host, said, never "started". A version bringing another host
+is served by the image's host, the volume's never run by start.py nor put there. The Linux side of it (the lock names,
+SIGINT, the volumes' modes and filesystems, the server's own network, a link in a version) is
+tests/test_on_linux_the_host_in_a_container.py's; the check itself, on a release's real zip, is
+tests/test_a_release_is_installed_whole.py's.
 """
 import ast
 import builtins
@@ -58,6 +66,7 @@ import contextlib
 import io
 import json
 import os
+import py_compile
 import runpy
 import shutil
 import subprocess
@@ -79,7 +88,7 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes, serving  # noqa: E402
-from tagpup.deploy import account, environments, release  # noqa: E402
+from tagpup.deploy import account, attestation, environments, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.store import schema  # noqa: E402
 import not_elevated  # noqa: E402
@@ -291,9 +300,9 @@ class TheHost(unittest.TestCase):
             json.dump({"previous": previous, "running": None}, handle)
 
     def host(self, until, clock=time.monotonic, environ=None, stop=None, repo=REPO, channel="prerelease",
-             container=False):
+             container=False, image=None):
         """A host whose waits are short and which is left (Enough) once `until()` holds, or stopped as the service stops
-        it (Ctrl+C) once `stop()` does; `container`, a container's host."""
+        it (Ctrl+C) once `stop()` does; `container`, a container's host, holding `image`."""
         deadline = time.monotonic() + 60
 
         def sleep(_seconds):
@@ -305,7 +314,49 @@ class TheHost(unittest.TestCase):
             time.sleep(0.05)
         return hosts.Host(self.installed, self.home.root, self.port, tools=self.tools, environ=environ,
                           python=lambda code: sys.executable, output=subprocess.DEVNULL, sleep=sleep, clock=clock,
-                          say=self.said.append, repo=repo, channel=channel, container=container)
+                          say=self.said.append, repo=repo, channel=channel, container=container, image=image)
+
+    def image(self, lock=LOCK):
+        """What a container's image holds, made in the home: its trust root, the file naming the repository and signer,
+        its environment's lock; and the release it bakes in the tools folder's drop, older than every version here."""
+        folder = os.path.join(self.home.root, "image")
+        os.makedirs(folder, exist_ok=True)
+        image = attestation.Image(os.path.join(folder, "trusted_root.jsonl"), os.path.join(folder, "signer.json"),
+                                  sys.executable, os.path.join(folder, "lock.txt"))
+        for path, data in ((image.trust_root, b"{}\n"), (image.lock, lock), (image.signer, json.dumps(
+                {"repo": REPO, "signer": REPO + "/" + attestation.SIGNER_WORKFLOW}).encode("utf-8"))):
+            with open(path, "wb") as handle:
+                handle.write(data)
+        os.makedirs(os.path.join(self.tools, deploy.DROP, BOOTSTRAP), exist_ok=True)
+        return image
+
+    def released(self, name):
+        """Version `name` as its release's unpack: its VERSION.txt, the zip of its files kept beside it, as the install
+        keeps it, with its bundle."""
+        code = os.path.join(self.installed, deploy.VERSIONS, name)
+        with open(os.path.join(code, attestation.VERSION_FILE), "w", encoding="utf-8") as handle:
+            handle.write(name + "\n")
+        kept = attestation.kept_zip(self.installed, name)
+        os.makedirs(os.path.dirname(kept), exist_ok=True)
+        with zipfile.ZipFile(kept, "w", zipfile.ZIP_DEFLATED) as archive:
+            for top, _dirs, files in os.walk(code):
+                for each in files:
+                    archive.write(os.path.join(top, each), os.path.relpath(os.path.join(top, each), code))
+        with open(attestation.bundle_of(kept), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+
+    def baked(self, tag, does="install"):
+        """The release `tag` a container's image bakes in its drop: dropped (`drop`), its zip beside the drop's code,
+        of the version the install puts in `versions`, with its VERSION.txt."""
+        folder = self.drop(tag, does=does)
+        prepared = os.path.join(self.prepared, tag)
+        with open(os.path.join(prepared, attestation.VERSION_FILE), "w", encoding="utf-8") as handle:
+            handle.write(tag + "\n")
+        with zipfile.ZipFile(os.path.join(folder, deploy.ZIP % tag), "w", zipfile.ZIP_DEFLATED) as archive:
+            for top, _dirs, files in os.walk(prepared):
+                for each in files:
+                    archive.write(os.path.join(top, each), os.path.relpath(os.path.join(top, each), prepared))
+        return folder
 
     def doors(self, **doors):
         """machine.json giving `doors`, and the machine it is."""
@@ -736,8 +787,11 @@ class TheHost(unittest.TestCase):
         self.assertEqual({"LANG", "TZ", "PATH", "HOME", "HF_HOME", "TORCH_HOME", serving.CONTAINER, "TAGPUP_HOME",
                           "TAGPUP_SERVERS", "TAGPUP_RESOURCES", deploy.UNDER_HOST, "TEMP", "TMP", "GH_CONFIG_DIR",
                           "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TAGPUP_REMOTE_HOSTS",
-                          "TAGPUP_PUBLIC_HOST"}, set(given))
-        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1"), (given["LANG"], given["TZ"], given[serving.CONTAINER]))
+                          "TAGPUP_PUBLIC_HOST", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE"}, set(given))
+        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1", "1", "1"), (
+            given["LANG"], given["TZ"], given[serving.CONTAINER], given["PYTHONDONTWRITEBYTECODE"],
+            given["PYTHONNOUSERSITE"]), "no .pyc written beside a version's files; no user site under HOME, the app "
+                                        "volume's, whatever the image's Python is")
         path = given["PATH"].split(os.pathsep)
         self.assertEqual(["/usr/bin", "/bin"], path[-2:], "the system's program folders last, the planted none")
         self.assertTrue(all(folder.startswith(self.tools) for folder in path[:-2]), path)
@@ -777,16 +831,154 @@ class TheHost(unittest.TestCase):
         self.assertIn("TagPup stays stopped until its container is stopped or restarted, once what stopped it is put "
                       "right.", self.said)
 
-    def test_in_a_container_a_version_bringing_another_host_is_drained_and_stopped_before_the_host_ends(self):
-        """The container ends with its host: the server, mid-index, is asked to finish first, and the host taken, the
-        one the container's start.py runs next, starts it again."""
+    def test_in_a_container_a_version_bringing_another_host_is_served_by_the_images_host_never_the_volumes(self):
+        """The app volume is written by the uid the server runs as: the host start.py runs is the image's, and a
+        version's host is never put in the volume, which start.py would run in its place."""
         self.version(V2, host=("from tagpup.core import dates, extra, processes, serving\n", "tagpup/core/extra.py"))
+        self.released(V2)
         serving.write_current(self.installed, V2)
-        self.assertEqual(serving.HOST_CHANGED, self.host(until=lambda: False, container=True).run())
-        wait_until(lambda: not serving.answering(self.port), what="the server stopped before the host ended")
-        self.assertIn("Stopping: asking TagPup %s to finish what it is doing." % V2, self.said)
-        self.assertIsNone(self.state()["running"])
-        self.assertEqual(V2, hosts.host_in(os.path.join(self.installed, hosts.HOST))[0], "its host taken")
+        host = self.host(until=lambda: self.answers(V2), container=True, image=self.image())
+        with self.assertRaises(Enough):
+            host.run()
+        host.stop()
+        self.assertEqual((None, None), hosts.host_in(os.path.join(self.installed, hosts.HOST)), "no host put there")
+        newer = "29991231-000000-ffffffffffff"
+        os.makedirs(os.path.join(self.installed, hosts.HOST, newer))
+        with open(os.path.join(self.installed, hosts.HOST, hosts.CODE), "w", encoding="utf-8") as handle:
+            handle.write(newer)   # as a process running as the uid could write it
+        here = os.path.join(self.tools, hosts.HOST)
+        for container, runs in ((True, here), (False, self.installed)):
+            with self.subTest(container=container), mock.patch.object(hosts, "IN_A_CONTAINER", container):
+                self.assertTrue(hosts.bootstrap(here, self.arguments(), facts=(SERVICE, False)).startswith(runs))
+
+    def test_in_a_container_a_version_with_a_file_changed_is_refused_and_the_version_before_started_itself_checked(self):
+        """A restart after a file in the app volume changed, mid-update: the version current.txt names is refused in a
+        sentence, nothing of it run, and the version before it is checked and started."""
+        self.version(V1)
+        self.version(V2)
+        self.released(V1)
+        self.released(V2)
+        with open(os.path.join(self.installed, deploy.VERSIONS, V2, "tagpup_web.py"), "a", encoding="utf-8") as handle:
+            handle.write("# a line a process running as the uid wrote\n")
+        self.updating(V1, V2)
+        with self.assertRaises(Enough):
+            self.host(until=lambda: self.answers(V1), container=True, image=self.image()).run()
+        refused = "TagPup %s is refused at its start: tagpup_web.py is not its release's" % V2
+        self.assertIn(refused + ".", self.said)
+        self.assertEqual([V1, V1], self.checks(), "the version before's, at the rollback and at its start; the "
+                                                  "refused one's never")
+        self.assertEqual(V1, serving.read_current(self.installed))
+        self.assertEqual({"from": V2, "to": V1}, {k: self.state()["rolled_back"][k] for k in ("from", "to")})
+        self.assertIn(refused, self.state()["rolled_back"]["why"])
+
+    def test_in_a_container_a_file_added_or_a_lock_not_the_images_with_no_version_before_stops_it_nothing_started(self):
+        """No version before it is kept (the last update ran steady): the host stops, said, idle until the container
+        stops, never trying again; a release whose lock is not the image's needs a newer image."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        added = os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup", "usercustomize.py")
+        with open(added, "wb") as handle:
+            handle.write(b"# planted\n")
+        for lock, why in ((LOCK, "tagpup/usercustomize.py is not a file of its release"),
+                          (b"flask==3.1.0\n", "it needs a newer image: its lock is not the one the image's Python "
+                                              "environment was built from (pull the new image)")):
+            with self.subTest(why):
+                self.said.clear()
+                self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True,
+                                              image=self.image(lock)).run())
+                stopped = self.state()["stopped"]
+                self.assertIn("TagPup %s is refused at its start: %s. No version before it is kept" % (V1, why),
+                              stopped)
+                self.assertIn("Stopped: " + stopped, self.said)
+                self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
+            if os.path.isfile(added):
+                os.remove(added)   # the next: the version whole, its lock not the image's
+
+    def test_in_a_container_bytecode_a_python_not_the_hosts_wrote_is_removed_before_the_check_and_the_version_started(self):
+        """The owner ran the CLI by `docker exec` (the image's environment, not the host's): Python wrote bytecode beside
+        the version's files. At the next restart, the last update steady, that bytecode is removed, said, and the
+        version checked and started; a .pyc is never run in its source's place."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        code = os.path.join(self.installed, deploy.VERSIONS, V1)
+        written = [py_compile.compile(os.path.join(code, *each.split("/")), doraise=True)
+                   for each in ("tagpup/deploy/host.py", "tagpup/core/serving.py")]
+        self.assertTrue(all(os.path.isfile(each) for each in written), written)
+        host = self.host(until=lambda: self.answers(V1), stop=lambda: bool(self.state().get("stopped")),
+                         container=True, image=self.image())
+        with self.assertRaises(Enough, msg=self.said):
+            host.run()
+        host.stop()
+        self.assertIn("TagPup %s: 2 bytecode folders (__pycache__) a Python the host did not start wrote beside its "
+                      "files were removed before its check." % V1, self.said)
+        self.assertEqual([], [each for each in written if os.path.exists(os.path.dirname(each))])
+        self.assertEqual([V1], self.checks())
+
+    def test_in_a_container_bytecode_another_user_wrote_stops_it_saying_how_to_remove_it(self):
+        """The owner ran the CLI by `docker exec -u root`: the bytecode is root's, which TagPup's uid cannot remove.
+        No version before it is kept: the host stops, and what it says names the command that removes it."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        code = os.path.join(self.installed, deploy.VERSIONS, V1)
+        py_compile.compile(os.path.join(code, "tagpup", "core", "serving.py"), doraise=True)
+        remove = shutil.rmtree
+
+        def roots(path, *args, **kwargs):   # Windows has no directory of another user's to make here
+            if os.path.basename(path) == "__pycache__":
+                raise PermissionError(13, "Permission denied")
+            return remove(path, *args, **kwargs)
+
+        with mock.patch.object(attestation.shutil, "rmtree", roots):
+            self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True,
+                                          image=self.image()).run())
+        self.assertIn("its tagpup/core/__pycache__ could not be removed (PermissionError): a Python run as another user "
+                      "wrote it (docker exec -u root); remove it (docker exec -u root <TagPup's container> find %s "
+                      "-name __pycache__ -exec rm -rf {} +), then restart the container" % code, self.state()["stopped"])
+        self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
+
+    def test_in_a_container_an_image_of_the_release_rolled_back_from_installs_it_though_the_gate_would_leave_it(self):
+        """The update to V2 did not come up and was rolled back to V1; the owner pulls the image published for V2. V1 is
+        below that image's floor, so the image's release is installed and started, never left for the gate."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        hosts.Host(self.installed, self.home.root, self.port)._keep(previous=None, running=V1, rolled_back={
+            "from": V2, "to": V1, "why": "..."})
+        image = self.image()
+        drop = self.baked(V2)
+        host = self.host(until=lambda: self.answers(V2), stop=lambda: bool(self.state().get("stopped")),
+                         container=True, image=image)
+        with self.assertRaises(Enough, msg=self.said):
+            host.run()
+        host.stop()
+        self.assertIn("Installing TagPup %s from %s (newer than %s, and the release this image holds: taken though TagPup "
+                      "%s did not start here and was rolled back from, since a container starts no version older than "
+                      "its image's); what it says goes to %s." % (
+                          V2, drop, V1, V2, os.path.join(self.installed, hosts.HOST, hosts.INSTALL_LOG)), self.said)
+        self.assertEqual((V2, V1), (serving.read_current(self.installed), self.state()["previous"]),
+                         "V1 kept to roll back to, as after any install of the drop")
+
+    def test_in_a_container_a_drop_that_fails_over_an_older_version_stops_it_saying_the_next_start_installs_it(self):
+        """The version current.txt names is older than the image's release: its start would refuse it, so the failed
+        install stops the host, said with its last line, never "started"."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        image = self.image()
+        self.baked(V2, does="fail")
+        self.assertEqual(0, self.host(until=lambda: False, stop=lambda: bool(self.state().get("stopped")),
+                                      container=True, image=image).run())
+        stopped = self.state()["stopped"]
+        self.assertTrue(stopped.startswith("TagPup %s, which the installer dropped, was not installed (it exited with 1): "
+                                           "Nothing was installed: the disk of the environments is full. TagPup %s, "
+                                           "which current.txt names, is not started: it is older than TagPup %s, the "
+                                           "release this image holds" % (V2, V1, V2)), stopped)
+        self.assertTrue(stopped.endswith("the container's next start installs TagPup %s again" % V2), stopped)
+        self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
+        self.assertFalse([line for line in self.said if "is started" in line], self.said)
 
     # ---- I85: the installer's drop -----------------------------------------------------------------------------------
 
@@ -814,6 +1006,11 @@ class TheHost(unittest.TestCase):
         self.assertIn("%s holds no %s: TagPup's server maps no root of the libraries until it is copied there."
                       % (self.home.root, deploy.MACHINE_ROOTS_FILE), self.said, "said, not refused")
         self.assertEqual(config.MACHINE_ROOTS_FILE, deploy.MACHINE_ROOTS_FILE)
+        nowhere = os.path.join(self.home.root, "programs")   # config may not import deploy: its spelling held to it
+        os.makedirs(nowhere)
+        open(os.path.join(nowhere, deploy.program_file("tagpup-on-no-path")), "w").close()
+        self.assertEqual(os.path.join(nowhere, deploy.program_file("tagpup-on-no-path")),
+                         config._program("tagpup-on-no-path", [nowhere]), "a program's file spelled as deploy spells it")
         self.assertEqual((None, None), (self.state().get("previous"), self.state().get("stopped")))
 
     def test_a_newer_drop_put_while_the_server_was_stopped_is_installed_keeping_the_one_before(self):
