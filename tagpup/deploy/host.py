@@ -82,7 +82,8 @@ installer wrote.
   then tagpup.deploy.attestation's `refusal`: no older than the image's release, its kept zip verified by
   gh offline against the image's trust root, every file that zip's member and no other, its lock the image's). A
   version refused is said in a sentence and never tried again: the version before it (`previous`) is started, itself
-  checked, or with none the host stops, said. The check stops persistence across a restart only.
+  checked, or with none the host stops, said. The check stops persistence across a restart through a version's
+  files only: not through the model caches in the app volume (attestation's doc).
 - The tools folder is the one the XML names (--tools), which Install-TagPup.ps1 set administrators-only and unpacked
   each program's pinned zip into; nothing in the installed folder names it. A program no longer in its folder (a tool
   uninstalled) is said, and the server started all the same: what needs it says so (the update check on Admin, a

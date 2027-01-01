@@ -25,8 +25,10 @@ version before it starts it, and before a rollback starts the version before:
    2027-01-01): a release with another lock needs a newer image (`needs_a_newer_image`, asked at install too).
 
 A check that cannot read (gh missing or past its time, the bundle, the image's files or a version's file unreadable)
-refuses, never accepts. It stops persistence across a restart only: a process running as the uid while the server runs
-is not stopped by it, nor a file changed between the check and the server reading it.
+refuses, never accepts. It stops persistence across a restart through a version's files only: a process running as the
+uid while the server runs is not stopped by it, nor a file changed between the check and the server reading it, nor
+the model files the servers load from the app volume's caches (host.environment's HF_HOME and TORCH_HOME), which
+nothing checks yet: where they come from in a container is the image's unit's to decide (L9).
 """
 import hashlib
 import json
