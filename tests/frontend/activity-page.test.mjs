@@ -27,7 +27,7 @@ const SYNC = {
     { name: "harbour", last_in_step: "2026-09-26 09:00:00", review_folders: 0,
       review: { looked_for: "2026-09-26 08:59:00", folders: [] },
       last_whole: { id: 3, started: "2026-09-26 08:59:00", finished: "2026-09-26 09:00:00", seconds: 60, whole: true,
-                    in_step: true, found: {}, changed: { rows: 0 }, change: null, run: "sync:harbour:20260926T085900",
+                    in_step: false, found: { renaming: 2 }, changed: { rows: 0 }, change: null, run: "sync:harbour:20260926T085900",
                     logs: ["tagpup_web.log"] },
       last_folder: { id: 4, started: "2026-09-26 09:10:00", finished: "2026-09-26 09:10:02", seconds: 2, whole: false,
                      in_step: false, found: { not_looked_at: 1309, folders_not_looked_at: 1 }, changed: { rows: 0 },
@@ -330,8 +330,10 @@ describe("the other sections", () => {
     assert.match(asleep.textContent, /share not answering since 08:33/, "since when, to the minute");
     assert.doesNotMatch(asleep.textContent, /missing/);
     // A sync that could not look at a folder on a share asleep says so, and is not in step.
-    assert.match(sync.textContent, /1 folder not looked at \(share not answering or not listable\)/);
+    assert.match(sync.textContent, /1 folder not looked at \(a share not answering, a folder not listable, or a mount not confirmed\)/);
     assert.match(sync.textContent, /not in step/);
+    // A whole sync held by a rename stopped part way says so, and what settles it.
+    assert.match(sync.textContent, /2 names held by a rename not finished \(TagPup's next start settles it\)/);
     assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
     assert.match(document.getElementById("libraries-body").textContent, /, snapshots 2\.8 GB/);

@@ -274,6 +274,13 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         self.assertEqual({1: 1, 2: 3}[nth], counts["renaming"], counts)
         self.assertFalse(result.details["in_step"], "a rename not finished is work left")
         self.assertEqual(before, self.rows("SELECT id, path FROM photos ORDER BY id"))
+        # The owner runs `sync` to see why: it names the held names and what settles them, never a share.
+        said = CliRunner().invoke(tagpup_cli.cli, ["--db", self.library.path, "sync"])
+        self.assertEqual(0, said.exit_code, said.output)
+        self.assertIn("%d name(s) held by a rename not finished" % counts["renaming"], " ".join(said.output.split()))
+        self.assertIn("--apply brings the rest in step.", said.output)
+        if "held back" in said.output:     # the index's work owed in the folder waits for the rename too
+            self.assertIn("or a rename not finished holds a name there", " ".join(said.output.split()))
         self.assert_renamed_at_the_next_start(change, 2)
 
     def test_a_sync_killed_in_the_first_pass_finds_no_new_photo_and_removes_none(self):

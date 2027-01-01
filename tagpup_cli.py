@@ -1443,8 +1443,18 @@ def _not_looked_at(counts):
     """What `sync` says of the folders it could not look at, or None when it looked at every one."""
     if not counts.get("folders_not_looked_at"):
         return None
-    return ("%d folder(s) not looked at (share not answering or not listable): %d row(s) under them are neither missing nor moved;"
-            " not in step until a sync looks at them." % (counts["folders_not_looked_at"], counts["not_looked_at"]))
+    return ("%d folder(s) not looked at (a share not answering, a folder not listable, or a mount under a root not"
+            " confirmed, named above): %d row(s) under them are neither missing nor moved; not in step until a sync looks"
+            " at them." % (counts["folders_not_looked_at"], counts["not_looked_at"]))
+
+
+def _renaming(counts):
+    """What `sync` says of the names a rename not finished holds (sync.look's count `renaming`), or None when none."""
+    if not counts.get("renaming"):
+        return None
+    return ("%d name(s) held by a rename not finished (a Smart Rename stopped part way, or still being written): neither"
+            " new nor missing, nothing indexed there; not in step until the rename ends or TagPup's next start settles"
+            " it." % counts["renaming"])
 
 
 #: What `sync` says of the work the index owes (photo_fingerprints.owed), counts only: a photo may owe two (a stale
@@ -1453,8 +1463,8 @@ OWED_LINE = ("%d photo(s) in %d folder(s) the index owes work: %d with no photo 
              "vector was made (the index keeps a vector whose picture is the same), %d never examined for faces, %d whose "
              "file the index's bake writes (its picture never fingerprinted). Their folders go to the index.")
 #: Said after OWED_LINE of the folders among them sync holds back.
-OWED_HELD_BACK = (" %d of those folder(s) are held back: a new file in each may be a copy of a missing photo; settle that"
-                  " first.")
+OWED_HELD_BACK = (" %d of those folder(s) are held back: a new file in each may be a copy of a missing photo, or a rename"
+                  " not finished holds a name there; settle that first.")
 
 #: What `sync` says of each thing it counts.
 SYNC_FOUND = (("new", "new file(s), in %d folder(s)", "new_folders"), ("changed", "changed file(s)", None),
@@ -1485,8 +1495,9 @@ def sync(ctx, folder, apply_):
         counts["rows"], counts["files"], counts["folders_walked"]))
     for what, text, second in SYNC_FOUND:
         console.print("  %d %s" % (counts[what], text % counts[second] if second else text))
-    if _not_looked_at(counts):
-        console.print("  " + _not_looked_at(counts), markup=False, soft_wrap=True)
+    for held in (_not_looked_at(counts), _renaming(counts)):
+        if held:
+            console.print("  " + held, markup=False, soft_wrap=True)
     if counts["review_folders"]:
         console.print("  %d folder(s) under the library's roots hold %d photo(s) and no indexed one: to review in"
                       " Admin (Status, Libraries, the library's Folders to review), never indexed on their own."
@@ -1514,8 +1525,8 @@ def sync(ctx, folder, apply_):
     if not apply_:
         console.print(maintenance.rehearsed(result), markup=False, soft_wrap=True)
         console.print("In step." if result.details["in_step"] else
-                      "Nothing changed. --apply brings what it looked at in step." if _not_looked_at(counts) else
-                      "Nothing changed. --apply brings it in step.")
+                      "Nothing changed. --apply brings the rest in step." if _not_looked_at(counts) or _renaming(counts)
+                      else "Nothing changed. --apply brings it in step.")
         return
     changed = result.details["changed"]
     console.print("Wrote %d row(s): %d read again, %d moved, %d removed with %d face(s), %d of them named. %s" % (
@@ -1531,7 +1542,8 @@ def sync(ctx, folder, apply_):
         for folder_path in result.details["reveal"]["new_folders"]:
             console.print("  %s" % queue.status(folder_path)["message"], markup=False)
     console.print("In step." if result.details["in_step"] else
-                  "Not in step: some folders were not looked at (share not answering or not listable)." if _not_looked_at(counts) else
+                  "Not in step: some folders were not looked at (above)." if _not_looked_at(counts) else
+                  "Not in step: a rename not finished holds names (above)." if _renaming(counts) else
                   "Not yet in step: sync again once indexing is done.")
     if result.errors:
         raise SystemExit(1)
