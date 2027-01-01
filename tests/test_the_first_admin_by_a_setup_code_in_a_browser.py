@@ -6,6 +6,8 @@ a password, and asks nothing of the door but its own files while nobody has an a
 which would be 503, are not asked), each answered; the notes for signing in are not shown, and the footer's pages open;
 a wrong code is told in the server's sentence and the form stays; the right one
 shows the sign-in form with the login filled in, and signing in goes on to the site. At a desk's width and a phone's.
+The printed address opened again after the admin was made (the line stays in the container's log) shows the sign-in
+form, saying the admin is made already, not a form that can never work.
 Chromium (Playwright) loads the page, every request answered by the private door through Flask's test client: no port,
 no thread. Each in a home of its own; fictional names and example.org only.
 """
@@ -103,6 +105,25 @@ class TheSetupPageInABrowser(AContainersFirstStart):
 
     def test_at_a_phones_width_the_owner_pastes_the_code_makes_the_admin_and_signs_in(self):
         self.walk(PHONE, "rook")
+
+    def test_the_printed_address_opened_after_the_admin_is_made_shows_the_sign_in_form(self):
+        code = self.start()
+        self.assertEqual(200, self.claim(code, login="rook").status_code)
+        page = self.page(PHONE)
+        page.fill("#setup-code", code)
+        page.fill("#setup-login", "warden")
+        page.fill("#setup-name", "Ada Warden")
+        page.fill("#setup-password", PASSWORD)
+        page.click("#setup-form button[type=submit]")
+        page.locator("#signin-form").wait_for(timeout=SETTLED_MS)
+        self.assertIn(("POST", "/api/accounts/first-admin", 404), self.answered)
+        self.assertFalse(page.locator("#setup").is_visible())
+        self.assertEqual("The admin account is made already. Sign in with it.",
+                         page.locator("#signin-said").text_content())
+        self.assertEqual("", page.input_value("#signin-login"))
+        self.assertEqual("", page.evaluate("() => location.hash"))
+        self.shot(page, "setup-after-the-admin-%d.png" % PHONE["width"])
+        self.assertEqual(["rook"], [person["login"] for person in accounts.people(self.accounts)])
 
 del AContainersFirstStart  # the import is the harness, not tests of this file
 

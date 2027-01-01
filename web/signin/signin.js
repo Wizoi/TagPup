@@ -8,7 +8,8 @@
  *
  * Opened as `/signin#setup` (the address a container's first start prints with its setup code), the page asks for the
  * code, the admin's login, name and password instead, sent to POST /api/accounts/first-admin; made, it is the sign-in
- * page with the login filled in. The sign-in form is wired only then: while nobody has an account the door answers
+ * page with the login filled in. A 404 there is the admin made already (the route answers one once anyone has an
+ * account, the printed line staying in the container's log): the sign-in page, saying so. The sign-in form is wired only then: while nobody has an account the door answers
  * nothing else (tagpup/web/auth.py, SETTING_UP), so its providers and passkey would only fail.
  */
 import { api } from '../common/api.js';
@@ -35,18 +36,25 @@ export function nextAddress(search, origin = location.origin) {
 /** POST `body` to `route` under no library: the server's reply, or one with `success` false and a sentence. */
 export async function ask(route, body) {
     let reply;
+    let status = 0;
     try {
-        reply = await api.site.json(route, {
+        const res = await api.site.fetch(route, {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
         });
+        status = res.status;
+        reply = await res.json();
     } catch (err) {
         reply = { success: false, error: 'TagPup did not answer. Try again in a moment.' };
     }
-    return reply && reply.success ? reply : { success: false, error: (reply && reply.error) || 'That did not work.' };
+    return reply && reply.success ? reply
+        : { success: false, error: (reply && reply.error) || 'That did not work.', status };
 }
 
-/** POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses. */
-export async function send(route, body, said) {
+/**
+ * POST `body` to `route` under no library; the server's sentence shown in `said` when it refuses, or a 404 (the route
+ * not there) handed to `notThere` instead when it is given.
+ */
+export async function send(route, body, said, notThere = null) {
     said.textContent = '';
     // The form's button holds still while the server answers, so a second press sends nothing twice.
     const form = said.closest('form');
@@ -59,7 +67,8 @@ export async function send(route, body, said) {
     }
     const reply = await ask(route, body);
     if (button) button.disabled = false;
-    if (!reply.success) said.textContent = reply.error;
+    if (!reply.success && reply.status === 404 && notThere) notThere();
+    else if (!reply.success) said.textContent = reply.error;
     return reply.success;
 }
 
@@ -224,30 +233,33 @@ function wireSignIn(form) {
 
 /**
  * The first admin made by the setup code (`#setup`): sent once, the button held while the server answers; made, the
- * hash is dropped and the sign-in form shown with the login filled in, then wired.
+ * hash is dropped and the sign-in form shown with the login filled in, then wired. Answered 404, the admin was made
+ * already: the sign-in form, empty, saying so.
  */
 function wireSetup(setup, signIn, form) {
     setup.hidden = false;
     signIn.hidden = true;
     const field = (id) => document.getElementById(id);
+    const toSignIn = (sentence, login) => {
+        history.replaceState(null, '', location.pathname + location.search);
+        setup.hidden = true;
+        signIn.hidden = false;
+        if (login) field('signin-login').value = login;
+        const said = field('signin-said');
+        said.textContent = sentence;
+        said.classList.add('signin-told');
+        form.addEventListener('submit', () => said.classList.remove('signin-told'), { once: true });
+        wireSignIn(form);
+        field(login ? 'signin-password' : 'signin-login').focus();
+    };
     field('setup-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const login = field('setup-login').value.trim();
         const made = await send('/api/accounts/first-admin', {
             code: field('setup-code').value.trim(), login, display_name: field('setup-name').value,
             password: field('setup-password').value,
-        }, field('setup-said'));
-        if (!made) return;
-        history.replaceState(null, '', location.pathname + location.search);
-        setup.hidden = true;
-        signIn.hidden = false;
-        field('signin-login').value = login;
-        const said = field('signin-said');
-        said.textContent = 'The admin account is made. Sign in with it.';
-        said.classList.add('signin-told');
-        form.addEventListener('submit', () => said.classList.remove('signin-told'), { once: true });
-        wireSignIn(form);
-        field('signin-password').focus();
+        }, field('setup-said'), () => toSignIn('The admin account is made already. Sign in with it.'));
+        if (made) toSignIn('The admin account is made. Sign in with it.', login);
     });
     if (matchMedia('(hover: hover) and (min-width: 52rem)').matches) field('setup-code').focus();
 }
