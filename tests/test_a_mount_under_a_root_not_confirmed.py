@@ -11,9 +11,12 @@ as one added by where it leads.
 And a root's very first whole sync (#6769, M3): a Linux server's first sync with a year's dataset not mounted sees its
 mount point as a folder emptied, and nothing seen before says otherwise. It removes no row, records the mounts it sees
 under each root (none, for a root with no mount: it never holds back for ever), says so, and is tried again in an hour;
-the next removes what is really gone, one undoable change. A library or a root added later is first in its turn; a
-second library holding a recorded root's folder is not. On Windows no root waits, and the mounts file is never written.
+the next removes what is really gone, one undoable change. A library or a root added later is first in its turn, and so
+is a second library at a root another library recorded, or at a folder under it: the record is the library's. A first
+sync told of a mount under a root it could not confirm records no root, so a later sync that no longer sees the mount
+is first again. On Windows no root waits, and the mounts file is never written.
 """
+import contextlib
 import os
 import sys
 import time
@@ -101,7 +104,7 @@ class _ARootOnADisk(unittest.TestCase):
         result = self.synced_logging()
         self.assertTrue(result.ok, result.message())
         self.assertEqual(1, result.details["counts"]["roots_not_recorded"], result.details["counts"])
-        self.assertIn(paths.key(self.pictures), {paths.key(root) for root in mounts_seen.recorded(self.mounts_file)})
+        self.assertIn(paths.key(self.pictures), {paths.key(root) for root in mounts_seen.recorded(self.mounts_file, self.library.file_key)})
 
     def held(self, db_path=None):
         conn = db.connect(db.readonly_uri(db_path or self.db_path), uri=True)
@@ -172,7 +175,7 @@ class AMountUnderARoot(_ARootOnADisk):
         day = time.strftime("%Y-%m-%d", time.gmtime())
         self.assertEqual({paths.stored(self.year): day}, mounts_seen.seen(self.mounts_file),
                          "the mount under a linked root was not remembered under the root's spelling")
-        self.assertEqual({paths.stored(self.pictures): day}, mounts_seen.recorded(self.mounts_file),
+        self.assertEqual({paths.stored(self.pictures): day}, mounts_seen.recorded(self.mounts_file, self.library.file_key),
                          "the linked root was not recorded under its own spelling")
 
         os.remove(year_photo)
@@ -185,7 +188,7 @@ class AMountUnderARoot(_ARootOnADisk):
         self.mounted((self.year, "0:50", "/"))
         self.assertTrue(self.run_sync(apply=False).ok)
         self.assertEqual({}, mounts_seen.seen(self.mounts_file))
-        self.assertEqual({}, mounts_seen.recorded(self.mounts_file))
+        self.assertEqual({}, mounts_seen.recorded(self.mounts_file, self.library.file_key))
         self.assertFalse(os.path.exists(self.mounts_file), "a dry run made the mounts file")
 
     def test_a_mounts_file_that_cannot_be_read_removes_nothing_and_says_so(self):
@@ -277,7 +280,7 @@ class ARootsFirstSync(_ARootOnADisk):
         self.assertTrue(any("were recorded for the first time (0 mount(s) newly remembered), and no row was removed"
                             in line for line in self.logged), self.logged)
         self.assertEqual([paths.key(self.pictures)],
-                         [paths.key(root) for root in mounts_seen.recorded(self.mounts_file)])
+                         [paths.key(root) for root in mounts_seen.recorded(self.mounts_file, self.library.file_key)])
 
         # The next sync removes what is really gone (the dataset still unmounted: what the owner chose), as one change.
         second = self.run_sync()
@@ -313,38 +316,67 @@ class ARootsFirstSync(_ARootOnADisk):
         self.assert_first(first, 2)
         self.assertIn("The mounts under the roots were not remembered (The mounts file cannot be written); the next "
                       "sync remembers them.", first.details["warnings"])
-        self.assertEqual({}, mounts_seen.recorded(self.mounts_file))
+        self.assertEqual({}, mounts_seen.recorded(self.mounts_file, self.library.file_key))
         self.assert_first(self.synced_logging(), 2)
         self.assertEqual(1, self.run_sync().details["changed"]["removed"])
 
-    def test_a_library_added_later_is_first_at_a_root_of_its_own_and_not_at_one_held_with_another(self):
+    def test_a_library_at_or_under_a_root_another_library_recorded_is_first_at_its_own_first_sync(self):
         self.photos(os.path.join(self.meet, "IMG_0001.jpg"))
         self.mounted()
         self.recorded()
-        # A second library added later at the recorded root, holding its folders too: their mounts are recorded.
-        kept = self.home.library("kept.db")
-        library_actions.create(kept)
-        held_with = Library(kept)
-        both = [os.path.join(self.meet, name) for name in ("PANO_0004.jpg", "IMG_0005.jpg")]
-        self.photos(*both, db_path=kept)
-        os.remove(both[0])
-        result = self.run_sync(library=held_with)
-        self.assertEqual(1, result.details["changed"]["removed"], result.details["counts"])
-        self.assertEqual(0, result.details["counts"]["roots_not_recorded"])
+        # A second library moved here later at the recorded root, and a third at a folder under it, the 2025 dataset
+        # not mounted: each holds rows the first library's record never looked at, and its own first sync only records.
+        for n, (file_name, root, name) in enumerate((("kept.db", self.pictures, rl.NAME), ("under.db", self.year, "year"))):
+            db_path = self.home.library(file_name)
+            library_actions.create(db_path)
+            # A file of the root found, so that the root is confirmed there: an emptied root removes nothing anyway.
+            year_photos = [os.path.join(self.year, "IMG_%d%03d.jpg" % (n + 1, k)) for k in (1, 2, 3)]
+            self.photos(*year_photos, db_path=db_path, root=root, name=name)
+            for path in year_photos[1:]:
+                os.remove(path)
+            other = Library(db_path)
+            with self.assertLogs("tagpup.services.sync", "INFO") as logs:
+                first = self.run_sync(library=other, roots=[root])
+            self.logged = logs.output
+            self.assert_first(first, 3, db_path=db_path)
+            # Its next sync removes what is really gone (the dataset still unmounted: what the owner chose).
+            second = self.run_sync(library=other, roots=[root])
+            self.assertEqual(2, second.details["changed"]["removed"], (file_name, second.details["counts"]))
+            os.remove(year_photos[0])     # not a file the next library's rows could be taken to have moved to
+        self.assertEqual({paths.stored(self.pictures)}, set(mounts_seen.recorded(self.mounts_file, self.library.file_key)),
+                         "a library's record was written under another's")
 
-        # A third library at a root of its own, added later: its first sync only records.
-        scans = os.path.join(self.home.root, "Scans")
-        os.makedirs(scans)
-        later = self.home.library("later.db")
-        library_actions.create(later)
-        gone = os.path.join(scans, "SCAN_0001.jpg")
-        self.photos(gone, os.path.join(scans, "SCAN_0002.jpg"), db_path=later, root=scans, name="scans")
-        os.remove(gone)
-        with self.assertLogs("tagpup.services.sync", "INFO") as logs:
-            first = self.run_sync(library=Library(later), roots=[scans])
-        self.logged = logs.output
-        self.assert_first(first, 2, db_path=later)
-        self.assertEqual(1, self.run_sync(library=Library(later), roots=[scans]).details["changed"]["removed"])
+    def first_told_of_a_mount_not_confirmed(self, line, answering=True):
+        """The server's very first sync with the 2025 folder named by the line `line` of the table, and that mount not
+        confirmed (or, not `answering`, reading it failing with EIO); then the container started without that line."""
+        kept = os.path.join(self.meet, "IMG_0001.jpg")
+        year_photos = [os.path.join(self.year, name) for name in ("IMG_0002.jpg", "IMG_0003.jpg")]
+        self.photos(kept, *year_photos)
+        for path in year_photos:
+            os.remove(path)
+        self.mounted(line)
+        failing = mock.patch.object(shares, "_mounted", side_effect=OSError(5, "Input/output error"))
+        with failing if not answering else contextlib.nullcontext():
+            first = self.synced_logging()
+        self.assert_first(first, 3)
+        self.assertEqual(2, first.details["counts"]["folders_not_looked_at"], first.details["counts"])
+        self.assertEqual({}, mounts_seen.recorded(self.mounts_file, self.library.file_key),
+                         "a root was recorded with a mount the table names under it not confirmed")
+        self.assertEqual({}, mounts_seen.seen(self.mounts_file))
+
+        # The line gone (the container started without it, the dataset still not mounted): the root is first again.
+        self.mounted()
+        self.assert_first(self.synced_logging(), 3)
+        # Recorded now, no mount named and none not confirmed: the next removes what is gone, as the owner chose.
+        self.assertEqual(2, self.run_sync().details["changed"]["removed"])
+        self.assertEqual(1, self.held())
+
+    def test_a_first_sync_shown_the_years_folder_of_the_roots_own_disk_records_no_root(self):
+        # The 2025 folder bound into the container on its own, its dataset not mounted: the root's disk, its folder.
+        self.first_told_of_a_mount_not_confirmed((self.year, "8:1", "/2025"))
+
+    def test_a_first_sync_whose_years_mount_does_not_answer_records_no_root(self):
+        self.first_told_of_a_mount_not_confirmed((self.year, "0:50", "/"), answering=False)
 
 
 class OnWindows(_ARootOnADisk):

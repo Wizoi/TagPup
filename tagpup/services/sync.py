@@ -50,8 +50,9 @@ folder scan's rule), and sorts what differs:
   when that walk too looked at every folder, did not find its file, paired it with no file as a
   move nor held it back, and confirmed its root -- a file dragged from a folder the first walk
   had not listed yet into one it had is in neither of that walk's listings, and is found by the
-  second (#2153). Off Windows a root whose mounts no applied whole sync has recorded yet (tagpup.store.mounts_seen:
-  the very first sync of it, a library's or a root's added later) removes nothing: a year's dataset not mounted then is
+  second (#2153). Off Windows a root whose mounts no applied whole sync of the library has recorded yet
+  (tagpup.store.mounts_seen: the very first sync of it, a library's or a root's added later, or a library's at a root
+  another library holds) removes nothing: a year's dataset not mounted then is
   a folder emptied to the walk, with no mount seen before to say otherwise. That sync records the mounts it sees there,
   says so, and is not in step, tried again in an hour as a share is; the next removes what is gone (#6769, M3).
   A library with nothing to remove is walked once. A folder renamed in
@@ -599,26 +600,28 @@ ROOTS_RECORDED_SENTENCE = ("The mounts under %d root(s) were recorded for the fi
                            "row was removed: the next sync removes what is gone.")
 
 #: What a whole sync found of the mounts under the tops it walked: the mount points to remember, those not confirmed,
-#: the tops held whole (their rows sorted, none removed), those of them held because no sync had recorded their mounts,
-#: and the tops to record as looked at.
+#: the tops held whole (their rows sorted, none removed), those of them held because no sync of the library had recorded
+#: their mounts, and the tops to record as looked at: each whose every mount the table names was confirmed.
 _MountsFound = collections.namedtuple("_MountsFound", "confirmed not_confirmed held_tops not_recorded looked")
 
 
 def _mounts_not_confirmed(library, tops):
     """_MountsFound of `tops` (the folders a whole sync walked that were there): each mount shares.mounts_under did not
     confirm, given the mounts the home remembers (tagpup.store.mounts_seen), its sentence logged; every top held when
-    the mounts file cannot be read, said; off Windows, each top no sync has recorded the mounts under held, said, and
-    every top to record. Remembered: each mount confirmed, and each on a network filesystem, named by the table and
-    never looked at, so that one not mounted at a later sync holds its rows too. Two reads of the mounts file, one of
-    the mount table a top."""
+    the mounts file cannot be read, said; off Windows, each top no sync of the library has recorded the mounts under
+    held, said, and every top to record: each with no mount not confirmed under it, since one not confirmed is never
+    remembered, and a record beside it would let the next sync remove its rows once the table no longer names it (the
+    top stays first until a sync confirms every mount under it). Remembered: each mount confirmed, and each on a
+    network filesystem, named by the table and never looked at, so that one not mounted at a later sync holds its rows
+    too. Two reads of the mounts file, one of the mount table a top."""
     path = mounts_seen.file_in(library.folder)
     try:
         seen = mounts_seen.seen(path)
-        recorded = mounts_seen.recorded(path) if A_ROOT_NOT_RECORDED_WAITS else None
+        recorded = mounts_seen.recorded(path, library.file_key) if A_ROOT_NOT_RECORDED_WAITS else None
     except Unavailable as unavailable:
         logger.warning(MOUNTS_UNAVAILABLE_SENTENCE, unavailable)
         return _MountsFound([], [], list(tops), [], [])
-    confirmed, not_confirmed, not_recorded = [], [], []
+    confirmed, not_confirmed, not_recorded, looked = [], [], [], []
     for top in tops:
         found = shares.mounts_under(top, seen, FOLDER_WAIT)
         confirmed.extend(found.confirmed)
@@ -626,11 +629,14 @@ def _mounts_not_confirmed(library, tops):
         for point, sentence in found.not_confirmed:
             logger.warning("%s", sentence)
             not_confirmed.append(point)
-        if recorded is not None and not mounts_seen.is_recorded(top, recorded):
+        if recorded is None:
+            continue
+        if not mounts_seen.is_recorded(top, recorded):
             logger.warning(ROOT_NOT_RECORDED_SENTENCE, top)
             not_recorded.append(top)
-    return _MountsFound(confirmed, not_confirmed, list(not_recorded), not_recorded,
-                        list(tops) if recorded is not None else [])
+        if not found.not_confirmed:
+            looked.append(top)
+    return _MountsFound(confirmed, not_confirmed, list(not_recorded), not_recorded, looked)
 
 
 def look(library, folder, fields, roots=(), ignored=()):
@@ -1131,7 +1137,7 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
             # every row under it (_mounts_not_confirmed). Off Windows each root looked at is recorded with them, after
             # the change is written: a sync stopped before removes nothing under a root it did not record.
             mounts, roots = mounts_seen.record(mounts_seen.file_in(library.folder), confirmed,
-                                               time.strftime("%Y-%m-%d", time.gmtime()), looked)
+                                               time.strftime("%Y-%m-%d", time.gmtime()), library.file_key, looked)
             if roots and counts.get("roots_not_recorded"):
                 logger.info(ROOTS_RECORDED_SENTENCE, roots, mounts)
         except Unavailable as unavailable:
