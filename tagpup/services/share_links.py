@@ -197,6 +197,13 @@ def _frozen(library, owner, collection_id):
     return frozen
 
 
+def lifetimes():
+    """{days, default}: the lifetimes a link may be given (EXPIRY_DAYS, None: until it is revoked) and the one given
+    unless another is chosen (DEFAULT_DAYS), read when asked, so the Share sheet offers them from the collection's reply
+    (tagpup.web.collections_routes) and no page keeps a copy; a sharer's cap on them is link_tokens.limits'."""
+    return {"days": list(EXPIRY_DAYS), "default": DEFAULT_DAYS}
+
+
 def make(library, owner, collection_id, title="", days=DEFAULT_DAYS, passcode=None, show_name=False):
     """{id, token, path, count, expires_at, passcode}: a new link of the owner's collection, holding the photos it holds
     now that the hidden tag does not withhold, behind `passcode` when one is given (None or "": none), naming its maker
