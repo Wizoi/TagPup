@@ -70,10 +70,13 @@ class ARootOnANetworkMount(unittest.TestCase):
                 out.write("%d 1 0:%d / %s rw,relatime shared:%d - %s server:/export/%d rw\n"
                           % (30 + n, 60 + n, spelled(point), n + 1, kind, n))
 
-    def photos(self, *names):
-        """The files in the harbour folder and their rows as a whole index leaves them, the library's root Pictures."""
+    def photos(self, *names, on_this_disk=()):
+        """The files in the harbour folder, then each of `on_this_disk` (spelled under Pictures), and their rows as a
+        whole index leaves them, the library's root Pictures."""
         made = [os.path.join(self.harbour, name) for name in names]
+        made += [os.path.join(self.pictures, name) for name in on_this_disk]
         for path in made:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "wb") as handle:
                 handle.write(b"jpeg " + os.path.basename(path).encode())
             os.utime(path, (THEN, THEN))
@@ -235,6 +238,31 @@ class ARootOnANetworkMount(unittest.TestCase):
         self.assertFalse(result.details["in_step"])
         said = shares.ON_A_NETWORK_FILESYSTEM_SENTENCE % (paths.stored(self.harbour), "nfs4")
         self.assertTrue(any(said in line and "It is not walked" in line for line in logs.output), logs.output)
+
+    def test_a_network_mount_under_a_root_not_mounted_at_a_later_sync_keeps_its_rows(self):
+        first, second, _dune = self.photos("IMG_0001.jpg", "IMG_0002.jpg",
+                                           on_this_disk=[os.path.join("2024 Dunes", "IMG_0100.jpg")])
+        self.mounted((self.harbour, "nfs4"))
+        passed = self.run_sync()
+        self.assertEqual((0, 1), (passed.details["changed"]["removed"], passed.details["counts"]["folders_not_looked_at"]),
+                         passed.details["counts"])
+        # A boot before the network: the export is not mounted, its mount point an empty folder of this disk, and the
+        # table names it no more. The root is there, its other photo found.
+        os.remove(first)
+        os.remove(second)
+        self.mounted()
+        with self.assertLogs("tagpup.services.sync", "INFO") as logs:
+            result = self.run_sync()
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual(0, result.details["changed"]["removed"], result.details["counts"])
+        self.assertEqual(3, self.rows(), "the rows under a network mount not mounted were removed")
+        self.assertFalse(result.details["in_step"])
+        self.assertTrue(any(paths.stored(self.harbour) in line and "it is not mounted now" in line
+                            for line in logs.output), logs.output)
+        # Mounted again, the export is passed over as before: still nothing removed.
+        self.mounted((self.harbour, "nfs4"))
+        again = self.run_sync()
+        self.assertEqual((0, 3), (again.details["changed"]["removed"], self.rows()), again.details["counts"])
 
     def test_on_windows_with_no_mount_table_and_on_a_local_disk_nothing_changes(self):
         for table in ("none", "local"):

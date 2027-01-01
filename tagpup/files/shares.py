@@ -328,9 +328,9 @@ MOUNT_UNANSWERED_SENTENCE = ("%s is a mount point under a root that did not answ
 MOUNT_GONE_SENTENCE = ("%s was a mount under a root when a sync saw it on %s, and it is not mounted now: no row under it "
                        "is removed, and the library is not in step, until it is mounted again.")
 
-#: What mounts_under finds under a root: the mount points it confirmed, and [(point, the sentence saying why)] of those
-#: it did not.
-Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed")
+#: What mounts_under finds under a root: the mount points it confirmed, [(point, the sentence saying why)] of those
+#: it did not, and those on a network filesystem: named by the table, never looked at.
+Mounts = collections.namedtuple("Mounts", "confirmed not_confirmed on_a_network", defaults=((),))
 
 
 def _under(root, table):
@@ -388,18 +388,20 @@ def mounts_under(folder, seen=None, seconds=None):
     `seconds`), else not confirmed; and each point of `seen` ({point: the UTC day a sync first confirmed it}, the home's
     remembered mounts, tagpup.store.mounts_seen) under `folder` that no line names is not confirmed (MOUNT_GONE_SENTENCE).
     A mount on a network filesystem is neither, and not looked at: the walk passes over it, a folder it did not look
-    at, so a row under it is never removed (network_places, tagpup.services.sync._scan).
+    at, so a row under it is never removed while it is mounted (network_places). It is named as `on_a_network`, for
+    the sync to remember as it remembers one confirmed: the table named it, which is what a point of `seen` says, so
+    one not mounted at a later sync is not confirmed (MOUNT_GONE_SENTENCE), never its mount point's empty folder.
     A row under one not confirmed is never removed (tagpup.services.sync). One read of the mount table (tagpup.core.
     mounts.read, which raises the OSError of a read that fails); none on Windows, where nothing is mounted under a
     folder."""
     folder = paths.stored(folder)
     table = mounts.read()
     named = {paths.key(point): (point, mount) for point, mount in _under(folder, table)}
-    confirmed, not_confirmed = [], []
+    confirmed, not_confirmed, on_a_network = [], [], []
     for point, mount in sorted(named.values(), key=lambda found: len(paths.key(found[0]))):
         if mounts.remote(mounts.on(mount.point, table).kind):
-            continue    # on a network filesystem: never looked at, the walk passed over it (network_places)
-        if not _its_own(mount, table):
+            on_a_network.append(point)    # never looked at: the walk passes over it (network_places)
+        elif not _its_own(mount, table):
             not_confirmed.append((point, MOUNT_NOT_THERE_SENTENCE % point))
         elif mount_state(point, seconds) != "there":
             not_confirmed.append((point, MOUNT_UNANSWERED_SENTENCE % point))
@@ -409,7 +411,7 @@ def mounts_under(folder, seen=None, seconds=None):
         if paths.is_under(point, folder) and paths.key(point) not in named:
             point = paths.stored(point)
             not_confirmed.append((point, MOUNT_GONE_SENTENCE % (point, day)))
-    return Mounts(confirmed, not_confirmed)
+    return Mounts(confirmed, not_confirmed, tuple(on_a_network))
 
 
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or

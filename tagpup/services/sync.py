@@ -581,10 +581,11 @@ MOUNTS_UNAVAILABLE_SENTENCE = ("%s: a mount under a root that is not mounted now
 
 
 def _mounts_not_confirmed(library, tops):
-    """(the mount points under `tops` (the folders a whole sync walked that were there) confirmed, those not, the tops
-    held whole): each mount shares.mounts_under did not confirm, given the mounts the home remembers
-    (tagpup.store.mounts_seen), its sentence logged; every top held when the mounts file cannot be read, said. One read
-    of the mounts file, one of the mount table a top."""
+    """(the mount points under `tops` (the folders a whole sync walked that were there) to remember, those not
+    confirmed, the tops held whole): each mount shares.mounts_under did not confirm, given the mounts the home remembers
+    (tagpup.store.mounts_seen), its sentence logged; every top held when the mounts file cannot be read, said. Remembered:
+    each mount confirmed, and each on a network filesystem, named by the table and never looked at, so that one not
+    mounted at a later sync holds its rows too. One read of the mounts file, one of the mount table a top."""
     try:
         seen = mounts_seen.seen(mounts_seen.file_in(library.folder))
     except Unavailable as unavailable:
@@ -594,6 +595,7 @@ def _mounts_not_confirmed(library, tops):
     for top in tops:
         found = shares.mounts_under(top, seen, FOLDER_WAIT)
         confirmed.extend(found.confirmed)
+        confirmed.extend(found.on_a_network)
         for point, sentence in found.not_confirmed:
             logger.warning("%s", sentence)
             not_confirmed.append(point)
