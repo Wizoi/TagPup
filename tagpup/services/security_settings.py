@@ -104,7 +104,7 @@ _tell = [None]
 
 def beside(accounts_file):
     """The security file of the home whose accounts file is `accounts_file`."""
-    return os.path.normcase(os.path.join(os.path.dirname(os.path.abspath(accounts_file)), FILE))
+    return os.path.join(os.path.dirname(os.path.abspath(accounts_file)), FILE)
 
 
 def when_unreadable(tell):
