@@ -1,6 +1,20 @@
 #!/bin/sh
-# git's commit-msg hook (`git config core.hooksPath .githooks`; DECISIONS 2026-12-09, #4206): the merge budget,
-# judged on the commit that makes a merge, however the merge was typed (.claude/hooks/merge-budget.mjs says the rules).
+# git's commit-msg hook (`git config core.hooksPath .githooks`). Two checks.
+#
+# No commit's message holds an absolute local path (a handoff naming a scratch file under a user's profile had the
+# merge's push refused by the owner's pre-push check, after the work was paid for). In sh, so a commit needs no node;
+# the same pattern is written once more, in Python, in tools/add_findings.py, which refuses a finding row holding one.
+# What is below `git commit -v`'s scissors line is not the message.
+local_path='(^|[^A-Za-z0-9%])[A-Za-z]:[\\/]|(^|[^]A-Za-z0-9_.~>}/\\-])/([cd]/[A-Za-z0-9_$.-]{2,}|[a-z]/Users($|[^A-Za-z0-9_]))'
+held=$(sed -e '/^# -* >8 -*/,$d' "$1" | LC_ALL=C grep -E -e "$local_path")
+if [ -n "$held" ]; then
+  echo "This commit's message holds an absolute local path: cite a repository-relative path, or name a scratch file by its name alone (.githooks/commit-msg)." >&2
+  printf '%s\n' "$held" | head -n 5 >&2
+  echo "Nothing is committed: fix the message and git commit again (a merge stays in progress)." >&2
+  exit 1
+fi
+#
+# The merge budget (DECISIONS 2026-12-09, #4206), judged on the commit that makes a merge, however the merge was typed (.claude/hooks/merge-budget.mjs says the rules).
 # Git runs it at the top of the working tree (a worktree's own), the final message in $1.
 #
 # A commit that makes no merge (no MERGE_HEAD, found where git keeps it: a worktree's .git is a file) is not looked

@@ -421,6 +421,31 @@ test("test files added net merge only with a `Tests added:` line, or a `Lifted:`
   assert.equal(state(dir).parents, 2);
 });
 
+test("no commit's message keeps an absolute local path, merge or not, from -F with CRLF, with node or without", (t) => {
+  const { dir, branch } = repository(t, { "README": "x\n" });
+  const message = path.join(scratch(t), "message.txt");
+  const commit = (text, env) => {
+    writeFileSync(message, text.replace(/\n/g, "\r\n"));
+    return gitIn(dir, ["commit", "-q", "--allow-empty", "-F", message], env ? { env } : {});
+  };
+  const refused = commit("Handoff: U1, green\n\nNext: run C:/Users/someone/scratch/patch.py\n");
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /cite a repository-relative path, or name a scratch file by its name alone/);
+  assert.match(refused.stderr, /patch\.py/, "the line is shown");
+  const bare = pathWithoutNode();
+  if (bare !== null) {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
+    assert.notEqual(commit("see /c/Users/someone/patch.py\n", { ...env, PATH: bare }).status, 0, "without node too");
+  }
+  assert.equal(commit("Handoff: U1, green\n\nThe D: drive, https://example.com, patch.py\n").status, 0);
+
+  branch("small", { "a.txt": "a\n" });
+  const merged = gitIn(dir, ["merge", "--no-ff", "small", "-m", "Merge: small", "-m", "Built in C:/Users/someone/wt"]);
+  assert.match(merged.stderr, /absolute local path/);
+  assert.deepEqual(state(dir), { inProgress: true, parents: 1 });
+  assert.equal(gitIn(dir, ["commit", "-q", "-m", "Merge: small"]).status, 0);
+});
+
 /** A PATH holding git and its shell but no node, or null when node shares a folder with them. */
 function pathWithoutNode() {
   const folders = (process.env.PATH ?? process.env.Path ?? "").split(path.delimiter).filter(Boolean);
