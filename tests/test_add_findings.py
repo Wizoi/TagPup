@@ -262,6 +262,72 @@ class AThirdFixForOnePlace(ARepository, unittest.TestCase):
         self.assertEqual((0, ""), (code, said))
 
 
+class NoLocalPathReachesHistory(unittest.TestCase):
+    """A worker's handoff and a review's row named files by their full paths under a user's profile, and the owner's
+    pre-push check refused the merge's push after the work was paid for (2027-01-01). The row is refused here and the
+    commit message by .githooks/commit-msg: one list of cases, asked of both, since each holds the pattern in its own
+    language."""
+
+    REFUSED = ("C:/Users/someone/scratch/patch.py", r"C:\Users\someone\scratch", "see `d:/Photos/a.py`", "(E:\\x)",
+               "file:///C:/x", "/c/Users/someone/patch.py", "/c/src/repo/a.py", "`/d/Photos/2020`", "/e/Users/someone")
+    PASSES = ("the D: drive", "drive C: is full", "https://example.com/c/Users", "http://127.0.0.1:8090/s/<token>/i/3",
+              "tools/add_findings.py and patch.py", "/s/<token>/drop", "sed s/c/de/g", "a/c/de and <x>/c/de",
+              "the route /i/<n>", r'print("%s:\n")', "re.sub(/c/g)")
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(_remove, self.folder)
+        done = processes.run(["git", "init", "-q", self.folder], capture_output=True, text=True)
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.findings = self.put("findings.md", TABLE)
+
+    def put(self, name, text):
+        path = os.path.join(self.folder, name)
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        return path
+
+    def read(self, path):
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+
+    def refused_by_the_hook(self, message):
+        path = self.put("message.txt", "A subject\r\n\r\n%s\r\n" % message)
+        done = processes.run(["git", "-C", self.folder, "-c", "core.hooksPath=" + os.path.join(ROOT, ".githooks"),
+                              "hook", "run", "commit-msg", "--", path], capture_output=True, text=True)
+        self.assertEqual(done.returncode != 0, "absolute local path" in done.stderr, done.stderr)
+        return done.returncode != 0
+
+    def test_the_commit_hook_and_the_findings_tool_judge_the_same_paths(self):
+        for case in self.REFUSED:
+            with self.subTest(case):
+                self.assertTrue(add_findings.local_path(case))
+                self.assertTrue(self.refused_by_the_hook(case))
+        for case in self.PASSES:
+            with self.subTest(case):
+                self.assertIsNone(add_findings.local_path(case))
+                self.assertFalse(self.refused_by_the_hook(case))
+
+    def test_a_row_a_status_or_a_taken_row_holding_a_local_path_is_refused_and_nothing_is_written(self):
+        bad = "| ? | 2026-12-31 | wrong: C:/Users/someone/a.py drops a row. | open |"
+        rows = self.put("rows.md", bad + "\n")
+        branch = self.put("branch.md", bad.replace("?", "B-1") + "\n")
+        watching = os.path.join(self.folder, "watching.md")
+        base = ["--findings", self.findings, "--archive-dir", os.path.join(self.folder, "history"),
+                "--watching-file", watching, "--repo", self.folder]
+        before = self.read(self.findings), self.read(branch)
+        for argv in ([rows], [rows, "--branch-file", branch], ["--take", branch],
+                     ["--status", "1", "decided: see /c/Users/someone/notes"], ["--watch", "2", "log in D:/Photos/x.log"]):
+            with self.subTest(argv[0]):
+                said = io.StringIO()
+                with self.assertRaises(SystemExit), contextlib.redirect_stderr(said):
+                    run(base + argv)
+                self.assertIn("cite a repository-relative path, or name a scratch file by its name alone",
+                              said.getvalue())
+                self.assertEqual(before, (self.read(self.findings), self.read(branch)))
+                self.assertFalse(os.path.exists(watching))
+
+
 class AChainOfSecondFixes(ARepository, unittest.TestCase):
     """The service that would not stay out of the administrator's reach (retro 2026-12-30, #6301): a row that was the second
     fix of an earlier one, then eight rows each calling itself the second fix of it, each let through by naming a place."""

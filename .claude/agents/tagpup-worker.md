@@ -46,7 +46,9 @@ Everything below holds for every task; the brief does not repeat it.
   report). Commit what you have, staged by path, as it is; the handoff is that commit's message, never a file in the
   tree: a first line `Handoff: <unit>, green` (or `, failing: <the test>`: work in progress, which never merges as it
   is), then what is done, what remains of the brief's items, the next step, and the decisions not yet in the repo
-  (written in your scratch folder, `git commit -F`; nothing left to stage: `--allow-empty`). Report `HANDED_OFF` (where
+  (written in your scratch folder, `git commit -F`; nothing left to stage: `--allow-empty`). Paths in it, as in any
+  commit message or finding row, are repository-relative, a scratch file by its name alone: an absolute local path
+  is refused (`.githooks/commit-msg`, `tools/add_findings.py`). Report `HANDED_OFF` (where
   the report's statuses have none: `BLOCKED: handed off at the commit point`). The stage relaunches a fresh worker in
   the same worktree, at most twice, and it starts from `git log --format=%B origin/main..HEAD`.
 

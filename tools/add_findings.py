@@ -27,6 +27,8 @@ docs/plans/<name>.md", a plan git holds (committed or staged) whose text names `
 A new `low` row says `live: N` (rows it touches, counted read-only) or `user action: ...`; `live: 0` closes it
 `decided: no live instance, not built` in the same call (retro 2026-11-14).
 Nothing is written unless every row parses and every numbered row exists.
+A row, a status or a `--watch` reason holding an absolute local path is refused, rows `--take` numbers included: the
+owner's pre-push check refuses the push that carries one. `.githooks/commit-msg` refuses it in a commit message.
 
 Queued work and in-flight notes live beside findings (owner, 2026-11-24). A row whose Finding starts `work:` is queued work:
 it never blocks a merge and `--open` does not list it. Its status is `queued`, `claimed: <branch> <date>` or
@@ -85,6 +87,20 @@ CLOSED = re.compile(r"(?:fixed|built|decided|decision|closed|accepted|done|obsol
 HEADER = "| # | Found | Finding | Status |\n|---|---|---|---|"
 BRANCH_TITLE = ("# Findings of a branch\n\nProvisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in\n"
                 "docs/findings.md when the main session merges the branch, and removes this file.\n\n" + HEADER + "\n")
+
+
+#: An absolute local path: a drive letter and a slash, or Git Bash's spelling of one. Any one letter will not do for the
+#: latter, since a public link's route is /s/<token>: C: and D: with a folder, or any drive's Users. The same pattern is
+#: written once more, as an ERE, in .githooks/commit-msg (sh, so that a commit needs no node);
+#: tests/test_add_findings.py asks both about one list of cases.
+LOCAL_PATH = re.compile(r"(?<![A-Za-z0-9%])[A-Za-z]:[\\/]"
+                        r"|(?<![A-Za-z0-9_.~>}/\\-])/(?:[cd]/[A-Za-z0-9_$.-]{2,}|[a-z]/Users(?![A-Za-z0-9_]))")
+NO_LOCAL_PATH = "cite a repository-relative path, or name a scratch file by its name alone"
+
+
+def local_path(text):
+    """The match of the first absolute local path in `text`, or None."""
+    return LOCAL_PATH.search(text)
 
 
 def rows_in(text):
@@ -668,6 +684,14 @@ def main(argv=None):
             parser.error("a new `low` row says how many live rows it touches (`live: N`, counted read-only) or the user action "
                          "that makes it (`user action: ...`); with `live: 0` it is closed `decided` and not built "
                          "(CLAUDE.md, 'a special case needs a real instance'): row(s) dated %s" % ", ".join(bare))
+
+    added = rows + [status for _key, status in args.status] + [why for _key, why in args.watch]
+    if args.take:
+        added += [line for line in _read(args.take).splitlines() if re.match(r"\| (?:B-\d+|\?) \|", line)]
+    held = [text for text in added if local_path(text)]
+    if held:
+        parser.error("an absolute local path reaches history and the push is refused: %s. In:\n%s"
+                     % (NO_LOCAL_PATH, "\n".join(text[:200] for text in held)))
 
     if args.open:
         found = open_rows(_read(args.findings).replace("\r\n", "\n"))
