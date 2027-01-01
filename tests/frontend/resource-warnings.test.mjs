@@ -85,10 +85,10 @@ describe("Needs attention on Admin's overview", () => {
     assert.match(card("people"), /Not read ?database is locked/);
     assert.match(card("status"), /Addresses ?Not read: database is locked/);
     assert.match(card("status"), /Running now ?Nothing/);
-    assert.match(card("settings"), /11/);
+    assert.match(card("settings"), /9 values/);
     world.now = answer(503, { success: false, error: "TagPup is updating" });
     await lookAway(ctx.window);
     assert.match(ctx.document.querySelector(".admin-status").textContent, /what is shown was read before.*Try again/);
-    assert.match(card("settings"), /11/, "the last answer is kept");
+    assert.match(card("settings"), /9 values/, "the last answer is kept");
   });
 });

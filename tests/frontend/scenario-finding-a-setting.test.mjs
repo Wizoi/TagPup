@@ -21,8 +21,8 @@ const code = (value) => ({ value, set_in: "code" });
 const by = (value, name) => ({ value, set_in: "installer", by: name });
 const FIXED = { libraries_folder: by("D:/Pictures/data", "TAGPUP_HOME"), local_names: by([], "TAGPUP_ALLOWED_HOSTS"),
   private_names: by(["desk.example"], "TAGPUP_REMOTE_HOSTS"), public_name: by(null, "TAGPUP_PUBLIC_HOST"),
-  snapshots_kept: code({ daily: 3, weekly: 1, monthly: 1, "before-restore": 2 }), sign_in_events_days: code(365),
-  looked_at_days: code(90), resource_records_days: code(7), job_runs_kept: code(50), run_logs_kept: code(5),
+  snapshots_kept: code({ daily: 3, weekly: 1, monthly: 1, "before-restore": 2 }), resource_records_days: code(7),
+  job_runs_kept: code(50), run_logs_kept: code(5),
   ceilings: { value: { limits: 9, changed: 1, ignored: [] }, set_in: "ceilings file", by: "D:/Pictures/ceilings.json" } };
 
 async function settle(window) {
@@ -76,7 +76,7 @@ describe("finding a setting", () => {
     assert.equal(ctx.row("snapshots_kept").querySelector("input, button, select"), null, "no control");
     assert.ok(ctx.document.querySelector('[data-group="browser"]').classList.contains("hidden"), "a group with no row left");
     await ctx.find("");
-    assert.equal(ctx.shown().length, 14);
+    assert.equal(ctx.shown().length, 12);
     assert.match(ctx.row("libraries_folder").textContent, /D:\/Pictures\/data.*Set by the installer \(TAGPUP_HOME\)/);
     assert.match(ctx.row("ceilings").textContent, /9 limits, 1 changed in the file\..*D:\/Pictures\/ceilings.json/);
   });
@@ -155,7 +155,7 @@ describe("This PC and this browser", () => {
 
     const refusing = await settingsAt(t, "#admin/settings/pc", { before: (window) =>
       Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } }) });
-    assert.equal(refusing.shown().length, 14);
+    assert.equal(refusing.shown().length, 12);
     const box = await refusing.tick("setting-albums", true);
     assert.equal(box.checked, false);
     assert.match(refusing.document.querySelector('[data-group="browser"]').textContent, /This browser did not keep it/);

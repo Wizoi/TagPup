@@ -140,7 +140,8 @@ def _migrations(libraries):
 
 
 def _fixed(here):
-    """Every value no page changes, from what decides it: {key: {"value", "set_in", "by"}}, `by` the installer's setting."""
+    """Every value no page changes, from what decides it: {key: {"value", "set_in", "by"}}, `by` the installer's setting.
+    A security value is Admin > Security's alone (security_values), never here too."""
     changed, ignored = records.ceilings_read()
 
     def installer(value, by):
@@ -153,8 +154,6 @@ def _fixed(here):
             "private_names": installer(list(here.private_names), "TAGPUP_REMOTE_HOSTS"),
             "public_name": installer(here.public_name, "TAGPUP_PUBLIC_HOST"),
             "snapshots_kept": code(dict(snapshots.KEEP)),
-            "sign_in_events_days": code(accounts.EVENTS_KEPT.days),
-            "looked_at_days": code(usage.DETAIL_DAYS),
             "resource_records_days": code(records.KEEP_DAYS),
             "job_runs_kept": code(job_runs.KEEP_RUNS),
             "run_logs_kept": code(here.run_logs),

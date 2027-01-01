@@ -3,8 +3,8 @@
  * admin-redesign.md, AR13; scenario D21).
  *
  * This PC: every value no page changes, as the installer or the code sets it (GET /api/activity/home, its `fixed`:
- * services/home_status.py `_fixed`), each locked, with where it is set, and no control. Not read, each says so and none
- * is guessed; Try again.
+ * services/home_status.py `_fixed`), each locked, with where it is set, and no control; a security value is Admin >
+ * Security's (admin-security.js), never here too. Not read, each says so and none is guessed; Try again.
  *
  * This browser: the look (web/common/theme-early.js), the desktop pages on a phone (web/common/phone-early.js) and
  * whether Albums are shown (web/common/features.js), each kept by the browser and applied at once, nothing to save. A
@@ -28,8 +28,6 @@ const FIXED = [
     { key: 'public_name', label: 'Public address name', hint: 'The name the public address answers at.', say: value => value || 'None' },
     { key: 'snapshots_kept', label: 'Snapshots kept', hint: 'Of each library; the oldest of its kind goes when another is taken.',
       say: value => Object.entries(value).map(([kind, count]) => `${count} ${KINDS[kind] || kind}`).join(', ') },
-    { key: 'sign_in_events_days', label: 'Sign-in events kept', hint: 'Sign-ins, invites, roles and passkeys, in Sign-in and addresses.', say: days },
-    { key: 'looked_at_days', label: 'Looked at, kept day by day', hint: 'What people look at; then monthly totals.', say: days },
     { key: 'resource_records_days', label: 'Resource records kept', hint: 'What Status, Resources is drawn from.', say: days },
     { key: 'job_runs_kept', label: 'Job runs kept', hint: 'Of each job, for each library.', say: value => `The last ${value}` },
     { key: 'run_logs_kept', label: 'Run logs kept', hint: 'Of each kind of run, for each library.', say: value => `The last ${value}` },
