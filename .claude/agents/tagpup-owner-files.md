@@ -56,6 +56,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | A row nobody read is never stamped | `tests/test_partial_writes_leave_rows_unread.py` |
 | Paths have one owner | `tests/test_rules_have_one_owner.py` |
 | Sync never writes a file; it removes only a row it looked for and did not find, its root confirmed there, in a whole sync that looked at every folder, found gone by a second walk too | `tests/test_sync.py` (MissingFiles) |
+| A row under a mount not confirmed (not mounted, not answering) or a root on a network filesystem is never removed; the sync names it (`shares.not_confirmed`) | `tests/test_sync.py` (AMountUnderARoot), `tests/test_on_linux_a_mount_not_there.py` |
 | The watcher syncs a moved folder, not a file gone | `tests/test_folder_watcher.py` |
 | Two libraries sharing a folder | `tests/test_scenario_two_libraries_share_a_folder.py` |
 | One answer to "the row describes the file" (`store.photos.describes`) | `tests/test_a_row_describes_its_file_one_way.py` |
@@ -92,7 +93,7 @@ Read `.claude/agents/tagpup-reviewer.md` and review as it says: read-only; name 
 Findings ranked. Each: a severity word (`data` can lose or corrupt data, `wrong` a wrong result the owner sees, `low`; only the first two block a merge), `file:line`, a concrete failure scenario with concrete inputs, the evidence, and confidence (confirmed, likely, possible); as a row for docs/findings.md with `| ? |`. Say plainly when nothing blocks, and what you checked. At most two rounds; the second asks which single place should own this.
 
 ## Scenarios (tests/owners.py)
-Scenario ids: F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F19 F20 F21 F22 F23 F24 F27. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
+Scenario ids: F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 F13 F14 F15 F16 F17 F19 F20 F21 F22 F23 F24 F25 F27. A test file is mapped to its owner and scenario in `tests/owners.py`; a new test file is added there (`tests/test_the_test_map.py` names one that is not).
 
 ## Standing goal and reviewing any change (the same in docs/OWNERS.md; tests/test_the_test_map.py)
 **Standing goal: the domain is healthy** (owner, 2026-10-15). Your domain is healthy when each of these is true,

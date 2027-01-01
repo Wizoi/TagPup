@@ -9,6 +9,7 @@ not. And a library that has not drifted costs one walk: no file is read.
 ExifTool is stood in for: the reader answers from a table of what each file holds, and
 counts what it was asked to read.
 """
+import contextlib
 import json
 import logging
 import os
@@ -1345,6 +1346,66 @@ class MissingFiles(SyncTestCase):
         from tagpup.services import faces as face_service
         removed, _ids = self.taken_meanwhile(lambda: face_service.remove_folder(self.library, self.trip))
         self.assertEqual(2, removed.changed)
+
+
+class AMountUnderARoot(SyncTestCase):
+    """A root that spans two filesystems (a NAS's child dataset for each year, F25): the watcher's catch-up sync runs as
+    the server starts, before the year's dataset is mounted, and the folder it is mounted on reads empty. The rows
+    under a mount that is not mounted, or did not answer, are kept and the sync names the mount; the rest of the root is
+    synced as ever. The facts of the mount table are injected (Windows reads none); the devices are read as they are,
+    both folders on one disk, as a folder nothing is mounted on is (tests/test_on_linux_a_mount_not_there.py reads
+    them on Linux)."""
+
+    rooted = MissingFiles.rooted
+    held_ids = MissingFiles.held_ids
+
+    def synced_with_the_year_a_mount(self, table=None, mounted=None):
+        """The meet's and the trip's photos indexed under the root, one of the meet's and both of the trip's deleted
+        (the trip's folder left, empty), the trip's folder a mount point of the table (or `table`); synced whole and
+        applied, the mount read as `mounted` does when given. (result, ids, the log's WARNING lines)."""
+        gone, kept = self.photo(self.meet, "IMG_0001.jpg"), self.photo(self.meet, "IMG_0002.jpg")
+        year = [self.photo(self.trip, "IMG_%04d.jpg" % n) for n in (3, 4)]
+        ids = self.rooted(gone, kept, *year, named=year[:1])
+        for path in [gone, *year]:
+            os.remove(path)
+        table = [(self.trip, "zfs")] if table is None else table
+        looks = contextlib.nullcontext() if mounted is None else mock.patch.object(shares, "_mounted", **mounted)
+        with mock.patch.object(shares, "_mount_table", return_value=table), looks, \
+                self.assertLogs("tagpup.services.sync", level="INFO") as logged:
+            result = self.run_sync(apply=True, roots=[self.pictures])
+        self.assertTrue(result.ok, result.message())
+        return result, ids, [line for line in logged.output if line.startswith("WARNING:")]
+
+    def test_a_year_not_mounted_yet_removes_no_row_under_it_and_the_sync_names_it(self):
+        result, ids, warned = self.synced_with_the_year_a_mount()
+        self.assertEqual(1, result.details["changed"]["removed"], "the rows under the mount not there were removed")
+        counts = result.details["counts"]
+        self.assertEqual((3, 1, 1), (counts["missing"], counts["to_remove"], counts["mounts_not_there"]))
+        self.assertEqual(set(ids.values()) - {ids[os.path.join(self.meet, "IMG_0001.jpg")]}, self.held_ids(),
+                         "the rows under the mount not there were removed, or the meet's deleted file was not")
+        said = shares.MOUNT_NOT_THERE_SENTENCE % self.trip
+        self.assertEqual([{"folder": self.trip, "why": said}], result.details["reveal"]["mounts_not_there"])
+        self.assertEqual(["WARNING:tagpup.services.sync:" + said], warned)
+
+    def test_a_year_mounted_and_listing_has_its_deleted_files_removed(self):
+        result, ids, warned = self.synced_with_the_year_a_mount(mounted={"return_value": "there"})
+        self.assertEqual((3, 0), (result.details["changed"]["removed"], result.details["counts"]["mounts_not_there"]))
+        self.assertEqual({ids[os.path.join(self.meet, "IMG_0002.jpg")]}, self.held_ids())
+        self.assertEqual([], warned)
+
+    def test_a_year_whose_mount_does_not_answer_is_not_confirmed_never_empty(self):
+        result, ids, warned = self.synced_with_the_year_a_mount(
+            mounted={"side_effect": OSError(5, "Input/output error")})
+        self.assertEqual((1, 1), (result.details["changed"]["removed"], result.details["counts"]["mounts_not_there"]))
+        self.assertEqual(["WARNING:tagpup.services.sync:" + shares.MOUNT_UNANSWERED_SENTENCE % self.trip], warned)
+        self.assertEqual(3, len(self.held_ids()))
+
+    def test_a_root_on_a_network_filesystem_is_refused_and_removes_nothing(self):
+        result, ids, warned = self.synced_with_the_year_a_mount(table=[(self.home.root, "nfs4")])
+        self.assertEqual((0, 1), (result.details["changed"].get("removed", 0), result.details["counts"]["mounts_not_there"]))
+        self.assertEqual(["WARNING:tagpup.services.sync:" + shares.REMOTE_SENTENCE % (self.pictures, "nfs4")], warned)
+        self.assertEqual(set(ids.values()), self.held_ids())
+
 
 
 class Roots(SyncTestCase):

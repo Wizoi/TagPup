@@ -207,6 +207,10 @@ SCENARIOS = {
             "renames to one name the first wins and the second is refused, its photo put back; a volume that will not "
             "link is refused in a sentence, nothing copied; a Smart Rename killed between a move's link and its unlink "
             "is finished by the next start, one name left and no temporary one for the index to take for a photo."),
+    "F25": ("files", "A root across two filesystems on a Linux server: the watcher's catch-up sync runs as the server "
+            "starts, before a year's dataset is mounted; no row under a mount that is not mounted or does not answer is "
+            "removed, the sync naming it, while the rest of the root is synced as ever; a root on a network filesystem "
+            "removes nothing and says why."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
@@ -1279,6 +1283,7 @@ _SCENARIO_FILES = {
     "F22": "test_a_deleted_photo_is_kept_for_its_days test_on_linux_the_kept_folder_is_ours",
     "F23": "test_a_kept_folder_is_never_a_row",
     "F24": "test_a_rename_stopped_part_way test_on_linux_a_move_never_lands_on_a_file",
+    "F25": "test_sync test_on_linux_a_mount_not_there",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
@@ -1718,6 +1723,7 @@ SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
 #: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
 _SIZES = {
     "pure": (
+        "test_on_linux_a_mount_not_there "
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back test_a_route_tells_a_failure_through_responses "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "

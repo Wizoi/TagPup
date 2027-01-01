@@ -26,10 +26,16 @@ It owns "back" as well as "away": the look that did not answer in time is left r
 the share is awake -- its mark is cleared at once, whoever waits for it (`wait_back`) is woken, and whoever asked to be
 told (`on_back`) is told, on that thread. No thread of its own, no polling: a share that answered late (1.3 s for a 1.0 s
 moment, 2026-10-27 and 2026-10-28) is back when its answer comes, not when its away window runs out (#2101).
+
+It owns the mounts under a root too (`not_confirmed`, Linux): a mount that is not mounted, or does not answer, is "not
+confirmed", never a folder emptied, and a root on a network or FUSE filesystem is refused, since on Linux nothing is a
+share whose looks are bounded.
 """
 import errno
 import logging
 import os
+import re
+import sys
 import threading
 import time
 
@@ -301,6 +307,111 @@ def make_folder(folder):
     if isinstance(found, (FileNotFoundError, NotADirectoryError)):
         return "gone"
     raise found
+
+
+# Mounts under a root (Linux). A root can span more than one filesystem: a NAS's child dataset for each year, or a second
+# bind mount of a container under the first. One that is not mounted yet when a sync runs leaves the folder it is
+# mounted on, empty, on its parent's disk: read as it is, every row under it would be a file gone. A mount is confirmed
+# only when its device is not its parent's and it lists (mount_state); a row under one that is not is never removed.
+
+#: Where Linux lists the mounts this process sees (proc(5)): the one read of them (_mount_table).
+MOUNT_TABLE = "/proc/self/mountinfo"
+
+#: The kinds of filesystem that are a network's or a program's (FUSE), not a disk of this machine's. On Linux nothing is
+#: a share (share_of names a drive, or a server and share): a look at a network mount is not bounded as a share's is,
+#: and one that stops answering reads as a folder emptied. A root on one is refused (REMOTE_SENTENCE).
+REMOTE_KINDS = frozenset({"nfs", "nfs4", "cifs", "smb3", "9p", "fuse"})
+
+#: What a sync says of a root on a network or FUSE filesystem (REMOTE_KINDS), naming it and the kind.
+REMOTE_SENTENCE = ("%s is on a network filesystem (%s), which TagPup refuses as a root: a network mount that stops "
+                   "answering reads as a folder emptied, so no row under it is removed. Keep the photos on a disk of "
+                   "this machine's own, or run TagPup on the machine that holds them.")
+#: What a sync says of a mount point under a root that nothing is mounted on (mount_state "not there").
+MOUNT_NOT_THERE_SENTENCE = ("%s is a mount point under a root, and nothing is mounted on it: no row under it is "
+                            "removed until it is mounted and a sync finds its files gone.")
+#: What a sync says of a mount point under a root that did not answer, or could not be read (mount_state "unanswered").
+MOUNT_UNANSWERED_SENTENCE = ("%s is a mount point under a root that did not answer, or could not be read: no row under "
+                             "it is removed until it answers and a sync finds its files gone.")
+
+_ESCAPED = re.compile(r"\\([0-7]{3})")
+
+
+def _unescaped(field):
+    """A mount point as mountinfo spells it: a space, tab, newline or backslash in it written as an octal escape."""
+    return _ESCAPED.sub(lambda found: chr(int(found.group(1), 8)), field)
+
+
+def _mount_table():
+    """[(mount point, filesystem kind)] of every mount this process sees, in the table's order (a later mount at one
+    point is over the earlier); () off Linux, where a root is a drive or a share and no mount table is read. Raises the
+    OSError of a read that fails: no mount is taken as confirmed, nor as absent, from a table not read."""
+    if not sys.platform.startswith("linux"):
+        return ()
+    with open(MOUNT_TABLE, encoding="utf-8", errors="surrogateescape") as table:
+        lines = table.read().splitlines()
+    mounts = []
+    for line in lines:
+        fields = line.split(" ")
+        # "36 35 98:0 /mnt1 /mnt/parent rw,noatime master:1 - ext3 /dev/root rw": the point fifth, the kind after "-".
+        mounts.append((_unescaped(fields[4]), fields[fields.index("-", 6) + 1]))
+    return mounts
+
+
+def _remote(kind):
+    """Is a filesystem of `kind` a network's or a program's (REMOTE_KINDS, and every "fuse.<program>")?"""
+    return kind in REMOTE_KINDS or kind.startswith("fuse.")
+
+
+def _on(folder, table):
+    """(mount point, kind) of the filesystem `folder` is on by `table` (_mount_table): the deepest mount at or above it,
+    the later of two at one point; None when the table names none (off Linux)."""
+    on = None
+    for point, kind in table:
+        if (paths.same(point, folder) or paths.is_under(folder, point)) and (
+                on is None or len(paths.key(point)) >= len(paths.key(on[0]))):
+            on = (point, kind)
+    return on
+
+
+def _mounted(mount):
+    """"there" when `mount` is a filesystem of its own -- its device (st_dev) is not its parent folder's -- and lists;
+    "not there" when its device is its parent's: nothing is mounted on it, and the folder seen is the one it is mounted
+    on, on its parent's disk. Raises the OSError of a stat or a listing that failed."""
+    if os.stat(mount).st_dev == os.stat(os.path.dirname(mount)).st_dev:
+        return "not there"
+    _list(mount)
+    return "there"
+
+
+def mount_state(mount, seconds=None):
+    """"there" or "not there" (_mounted), or "unanswered": a mount whose look failed, or did not answer within `seconds`
+    (SHARE_WAIT by default), is not confirmed, never taken as empty. On a thread of its own, waited for (bounded)."""
+    mount = paths.stored(mount)
+    state, found = bounded(mount, lambda: _mounted(mount), SHARE_WAIT if seconds is None else seconds)
+    return found if state == "ok" else "unanswered"
+
+
+def not_confirmed(folder, seconds=None):
+    """[(place, sentence)] of what under `folder` (a root's first place, there) is not confirmed: `folder` itself when it
+    is on a network or FUSE filesystem (REMOTE_SENTENCE), else each mount under it, the shallowest first, that is such a
+    filesystem, that nothing is mounted on or that did not answer (mount_state, each within `seconds`). A row under any
+    of them is not removed (tagpup.services.sync._removable). One read of the mount table; [] off Linux."""
+    folder = paths.stored(folder)
+    table = _mount_table()
+    on = _on(folder, table)
+    under = {paths.key(point): (paths.stored(point), kind) for point, kind in table if paths.is_under(point, folder)}
+    if on is not None and _remote(on[1]):
+        return [(folder, REMOTE_SENTENCE % (folder, on[1]))]
+    kept = []
+    for point, kind in sorted(under.values(), key=lambda mount: len(paths.key(mount[0]))):
+        if _remote(kind):
+            kept.append((point, REMOTE_SENTENCE % (point, kind)))
+            continue
+        state = mount_state(point, seconds)
+        if state != "there":
+            kept.append((point, (MOUNT_NOT_THERE_SENTENCE if state == "not there" else MOUNT_UNANSWERED_SENTENCE)
+                         % point))
+    return kept
 
 
 #: What a folder on a network share that did not answer is refused with: the share is named (its server and share, or
