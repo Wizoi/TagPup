@@ -7,7 +7,9 @@ its own library's root. A whole sync of either library afterwards finds nothing 
 appliance's own folders beside the photos (a Synology's @eaDir and #recycle, a ZFS dataset's .zfs), so no index adds a
 row; the Folders tab lists none of them, the watcher takes a file appearing in one for no photo, and none of their
 files' bytes is served. The outer library's kept folders are its own top's alone: the inner one's is never counted or
-expired by it. A root at or under a kept folder is refused with a sentence. (The doctor's count of a row an older
+expired by it. A root at or under a kept folder is refused with a sentence, and so is a folder in one wherever a folder
+is asked (an Add, an index, a scan, the Folders tab's children, a sync of it, a root set in the Roots dialog): the
+first cut refused only a root saved in the settings, and an Add of a kept day folder indexed every deleted photo. (The doctor's count of a row an older
 TagPup made in one: tests/test_doctor.py.)
 
 Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
@@ -26,13 +28,15 @@ from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
-from tagpup.files import field_values, images, recycle_bin  # noqa: E402
+from tagpup.files import field_values, images, recycle_bin, shares  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import roots as roots_service  # noqa: E402
 from tagpup.services import thumbnails  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import sync as sync_service  # noqa: E402
 
 APPLIANCE = ("@eaDir", "#recycle", ".zfs")
+LOCAL = "http://localhost:8090"
 
 
 class TwoLibrariesOnOneFolder(unittest.TestCase):
@@ -115,6 +119,31 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(b"".join(photo_actions.originals_zip(kept_photo)))) as sent:
             self.assertEqual([photo_actions.NOT_INCLUDED], sent.namelist())
             self.assertIn(paths.IN_THE_BIN_NOTE, sent.read(photo_actions.NOT_INCLUDED).decode("utf-8"))
+
+
+    def test_a_folder_in_a_kept_folder_is_refused_wherever_one_is_asked_and_makes_no_row(self):
+        # Restore is by hand: the owner opens the kept day folder by its path to find a photo to put back.
+        day = os.path.join(self.kept[0], os.listdir(self.kept[0])[0])
+        folder = os.path.join(day, "2026 Harbour")
+        rows = self.outer.rows("SELECT COUNT(*) FROM photos")
+        said = shares.IN_THE_BIN_SENTENCE % paths.stored(day)
+        self.assertEqual(said, photo_actions.folder_refusal(day).refused, "the one check of the folder routes")
+        self.assertNotIn(paths.DELETED_FOLDER, photo_actions.subfolders(self.root), "never offered in the folder box")
+        client = self.app.test_client()
+        for asked in (lambda: client.post("/outer/api/folder/index-start", json={"folder_path": day}, base_url=LOCAL),
+                      lambda: client.post("/outer/api/folder/add", json={"folder_path": day}, base_url=LOCAL),
+                      lambda: client.get("/outer/api/folder/scan", query_string={"path": day}, base_url=LOCAL),
+                      lambda: client.get("/outer/api/library/folder-children", query_string={"path": day},
+                                         base_url=LOCAL)):
+            reply = asked()
+            self.assertEqual(400, reply.status_code, reply.get_data(as_text=True))
+            self.assertIn("is in TagPup's bin", reply.get_data(as_text=True))
+        synced = sync_service.sync(self.outer.library, folder=folder, apply=True, roots=[self.root])
+        self.assertFalse(synced.ok)
+        self.assertIn("is in TagPup's bin", synced.message())
+        placed, _placed = roots_service.placeable("restored", day, None)
+        self.assertIn("is in TagPup's bin", placed.message(), "never a root, set in the Roots dialog")
+        self.assertEqual(rows, self.outer.rows("SELECT COUNT(*) FROM photos"), "no row made")
 
     def test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder(self):
         found, away = recycle_bin.deleted_folders([self.root])
