@@ -905,7 +905,9 @@ class WhateverTheRole(RemoteDoor):
         rules = {(rule.rule, method) for app in (self.app(), self.app(public=True)) for rule in app.url_map.iter_rules()
                  for method in rule.methods}
         self.assertEqual([], sorted(key for key in auth.NEEDS if key not in rules))
-        self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS if security.refused_by_door(rule)))
+        # The first admin's making is this PC's alone but for a container's claim by the setup code (security.setup_claim).
+        self.assertEqual([], sorted(rule for rule, _method in auth.NEEDS
+                                    if security.refused_by_door(rule) and rule != security.FIRST_ADMIN))
         self.assertTrue(auth.LIBRARY_FREE <= {rule for rule, _method in auth.NEEDS})
 
 
@@ -1060,7 +1062,9 @@ REFUSED_CALLS = {
     ("tagpup/grid.js", "/api/photo/open-explorer"): "tagpup/index.html",
 }
 FIRST_ADMIN = {("workbench/users.js", "/api/accounts/first-admin"):
-               "asked only when /api/accounts says first_admin, which only the local door says"}
+               "asked only when /api/accounts says first_admin, which only the local door says",
+               ("signin/signin.js", "/api/accounts/first-admin"):
+               "the setup code's claim at the private address, in a container only (security.setup_claim)"}
 THIS_PC_NAMED = re.compile(r"""['"]this-pc['"]""")
 ROUTE_NAMED = re.compile(r"""['"`](/api/[^'"`?\s$]+)""")
 

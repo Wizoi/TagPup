@@ -46,7 +46,7 @@ from werkzeug.http import parse_cookie
 
 from tagpup import config as tagpup_config
 from tagpup import launcher, logs
-from tagpup.core import actor
+from tagpup.core import actor, serving
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts
 from tagpup.services import libraries as library_actions
@@ -125,6 +125,9 @@ NEEDS = {
                     "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
                     "/common/icons/<name>.svg"),
     **_each(PUBLIC, "/api/signin /api/welcome", "POST"),
+    # The first admin claimed by the setup code, in a container only: security.guard refuses it at every other remote
+    # door (security.setup_claim), and the route answers 404 once anyone has an account.
+    **_each(PUBLIC, "/api/accounts/first-admin", "POST"),
     # A passkey's sign-in, and an invite accepted with one: their options, then the answer.
     **_each(PUBLIC, "/api/signin/passkey/options /api/signin/passkey /api/welcome/passkey/options /api/welcome/passkey",
             "POST"),
@@ -404,11 +407,27 @@ def open_accounts():
         logger.info("The accounts file was upgraded from version %d.", was)
 
 
+#: What the remote door answers in a container while its home has no accounts file yet (Door._remote): the claim of the
+#: first admin by the setup code and the sign-in page it is made on, with the files that page loads. Everything else is
+#: 503 until the admin is made (docs/plans/linux-install.md, "The setup code").
+SETTING_UP = frozenset({("/api/accounts/first-admin", "POST"),
+                        *_each(PUBLIC, "/signin /signin/<name>.js /signin/<name>.css /common/<name>.js /common/<name>.css "
+                                       "/common/fonts/<name>.woff2 /common/icons/<name>.ico /common/icons/<name>.png "
+                                       "/common/icons/<name>.svg")})
+
+
 def door_addresses():
     """The remote door's addresses, `https://` and each configured name as written (443 left out, as a browser does),
     in the order of TAGPUP_REMOTE_HOSTS: what a browser's Origin is there, and what a provider is told to send it back
     to (Admin, People lists them to paste into the provider's client)."""
     return ["https://" + (name[:-len(":443")] if name.endswith(":443") else name) for name in security.remote_hosts()]
+
+
+def private_address():
+    """The private address's first door_addresses() entry (security.private_hosts), where a container's first admin is
+    claimed by the setup code; None when the remote door names none."""
+    private = set(security.private_hosts())
+    return next((address for name, address in zip(security.remote_hosts(), door_addresses()) if name in private), None)
 
 
 def public_address():
@@ -522,7 +541,12 @@ class Door:
         token = parse_cookie(environ).get(COOKIE)
         place = accounts_file()
         try:
-            if token:
+            if (serving.in_a_container() and not self.capped and not named and (rule, method) in SETTING_UP
+                    and not accounts.is_there(place)):
+                # A container's first start: its first admin claimed by the setup code, on the sign-in page (SETTING_UP),
+                # a cookie of a home before or not; the public door never (capped).
+                who = None
+            elif token:
                 who = accounts.session(place, token)
             elif not accounts.is_there(place):
                 raise Unavailable("the accounts file is not there")

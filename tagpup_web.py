@@ -59,8 +59,9 @@ from tagpup.deploy import updater  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
-from tagpup.services import public_door  # noqa: E402
+from tagpup.services import accounts, public_door  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
+from tagpup.web import auth  # noqa: E402
 from tagpup.web import security  # noqa: E402
 from tagpup.web.lifecycle import Lifecycle  # noqa: E402
 
@@ -159,6 +160,17 @@ def served_libraries(startup=None):
     files = os.listdir(folder) if os.path.isdir(folder) else []
     return [Library(tagpup_config.library_path(libraries.for_mode(name + ".db", False)))
             for name in libraries.picker_names(files, False)]
+
+
+def say_setup_code(data_folder, door_address):
+    """A container's first start: the setup code for its first admin minted (accounts.mint_setup_code) and printed, the
+    one line holding it, to stdout alone -- never through logging, whose file the Activity page serves and backups hold.
+    Why none was minted is logged, with nothing of a code in it."""
+    code, why = accounts.mint_setup_code(data_folder, door_address)
+    if code is not None:
+        print(accounts.setup_code_said(code, door_address), flush=True)
+    elif why is not None:
+        logger.info(why)
 
 
 def main(argv=None):
@@ -369,6 +381,10 @@ def main(argv=None):
     # A public address found closed is closed again (its phone alert told by the sender just started, if anything was
     # left): a close a crash cut after its switch file leaves no session opened there signed in.
     public_door.settle(tagpup_config.data_dir())
+    if os.environ.get(RELOADER + "_CHILD"):
+        # A container's first start prints the setup code its private address takes the first admin by; a restart
+        # replaces it (docs/plans/linux-install.md, "The setup code").
+        say_setup_code(tagpup_config.data_dir(), auth.private_address() if remote_ports else None)
 
     def ready():
         launcher.say_where(ports, version, launch_token)

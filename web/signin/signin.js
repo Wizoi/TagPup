@@ -5,6 +5,11 @@
  * /api/signin/providers; the button goes to /api/signin/oidc/<provider>/start, and the server sends the browser back
  * here with `said`, a code whose sentence it gives: one who asked to join is told to wait); signed in, the page goes back to where it was sent from (`next`,
  * an address of this site only). The welcome and passkeys pages share `ask`, `send` and `goOn`.
+ *
+ * Opened as `/signin#setup` (the address a container's first start prints with its setup code), the page asks for the
+ * code, the admin's login, name and password instead, sent to POST /api/accounts/first-admin; made, it is the sign-in
+ * page with the login filled in. The sign-in form is wired only then: while nobody has an account the door answers
+ * nothing else (tagpup/web/auth.py, SETTING_UP), so its providers and passkey would only fail.
  */
 import { api } from '../common/api.js';
 import { NOT_USED, passkeysWork, readyCeremony, usePasskey } from '../common/passkey.js';
@@ -190,9 +195,8 @@ function showPassword(button, field, shown) {
     button.setAttribute('aria-pressed', String(shown));
 }
 
-const form = typeof document !== 'undefined' ? document.getElementById('signin-form') : null;
-if (form) wireReveal(document);
-if (form && document.getElementById('signin-login')) {
+/** The sign-in form wired: its password, its passkey and the providers the server says are set. */
+function wireSignIn(form) {
     // A desktop starts in the login box; a phone does not, or its keyboard would cover the page before it is seen.
     if (matchMedia('(hover: hover) and (min-width: 52rem)').matches) document.getElementById('signin-login').focus();
     form.addEventListener('submit', async (event) => {
@@ -217,3 +221,36 @@ if (form && document.getElementById('signin-login')) {
     showProviders(location.search, document.getElementById('signin-ways'), document.getElementById('signin-said'),
         document.getElementById('signin-keep'));
 }
+
+/**
+ * The first admin made by the setup code (`#setup`): sent once, the button held while the server answers; made, the
+ * hash is dropped and the sign-in form shown with the login filled in, then wired.
+ */
+function wireSetup(setup, signIn, form) {
+    setup.hidden = false;
+    signIn.hidden = true;
+    const field = (id) => document.getElementById(id);
+    field('setup-form').addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const login = field('setup-login').value.trim();
+        const made = await send('/api/accounts/first-admin', {
+            code: field('setup-code').value.trim(), login, display_name: field('setup-name').value,
+            password: field('setup-password').value,
+        }, field('setup-said'));
+        if (!made) return;
+        history.replaceState(null, '', location.pathname + location.search);
+        setup.hidden = true;
+        signIn.hidden = false;
+        field('signin-login').value = login;
+        field('signin-said').textContent = 'The admin account is made. Sign in with it.';
+        wireSignIn(form);
+        field('signin-password').focus();
+    });
+    if (matchMedia('(hover: hover) and (min-width: 52rem)').matches) field('setup-code').focus();
+}
+
+const form = typeof document !== 'undefined' ? document.getElementById('signin-form') : null;
+if (form) wireReveal(document);
+const setup = form ? document.getElementById('setup') : null;
+if (setup && location.hash === '#setup') wireSetup(setup, document.getElementById('signin'), form);
+else if (form && document.getElementById('signin-login')) wireSignIn(form);

@@ -8,7 +8,8 @@ admin's person id, None for this PC) and from where (the address the proxy on th
 answered with its sentence. A file that cannot be read is 503 with its sentence, never answered as if nobody had an
 account. The first admin is made at the local door alone (tagpup.web.security.THIS_PC_ONLY: any request reaching this PC's
 loopback, `tailscale serve` and a proxy's headers included; the tailnet is this PC, DECISIONS 2026-12-11) and only while
-nobody has an account (services.accounts.make_first_admin refuses after).
+nobody has an account (services.accounts.make_first_admin refuses after). In a container, the private address takes it too,
+by the setup code the server printed as it started (security.setup_claim; docs/plans/linux-install.md, "The setup code").
 
 An invite's link is `https://<remote host>/welcome#<token>`: the token in the fragment, so no server log or Referer
 holds it; the host is the first of TAGPUP_REMOTE_HOSTS. With none named, the link is its path and the reply says so.
@@ -146,17 +147,31 @@ def people():
 @routes.post("/api/accounts/first-admin")
 def first_admin():
     """The first account, an admin, from {"login", "display_name", "password", "email"}; refused once anyone has one.
-    This PC's alone (security.THIS_PC_ONLY): refused at the remote door, answered to whatever reaches the local one."""
+    This PC's alone (security.THIS_PC_ONLY), answered to whatever reaches the local door; at the remote door only the
+    private address's claim in a container (security.setup_claim), with the setup code ("code") the server printed, and
+    404 there once anyone has an account, as a route that is not there."""
     body = _body()
+    remote = security.door() == security.REMOTE_DOOR
+    code = body.get("code") if remote else None
+    address = _address() if remote else None
     try:
+        if remote and accounts.has_people(auth.accounts_file()):
+            abort(404)
         password = body.get("password")
         result = accounts.make_first_admin(auth.accounts_file(), _text(body.get("login")),
                                            _text(body.get("display_name")),
-                                           password if isinstance(password, str) else "", _text(body.get("email")) or None)
+                                           password if isinstance(password, str) else "", _text(body.get("email")) or None,
+                                           code=(code if isinstance(code, str) else "") if remote else None,
+                                           address=address)
     except Unavailable as e:
         return _unavailable(e)
+    if remote and result.refused == accounts.FIRST_ADMIN_MADE:
+        abort(404)   # a claim that lost the race to another
     if result.refused:
         return responses.refused(result)
+    if remote:
+        logger.info("TagPup: the admin was made at %s from %s.", result.details["made_at"],
+                    address or "an address the proxy did not give")
     return jsonify({"success": True, "changed": result.changed, "person_id": result.details["person_id"]})
 
 
