@@ -196,21 +196,21 @@ class TheHostInAContainer(unittest.TestCase):
         versions = os.path.join(self.home.root, "app", deploy.VERSIONS)
         code = os.path.join(versions, name)
         os.makedirs(os.path.join(code, "tagpup"))
-        for inside, text in ((attestation.VERSION_FILE, name + "\n"), ("tagpup_web.py", "print('serving')\n"),
+        for inside, text in ((attestation.VERSION_FILE, name + "\n"), ("serve.py", "print('serving')\n"),
                              ("tagpup/__init__.py", "")):
             with open(os.path.join(code, inside), "w", encoding="utf-8") as handle:
                 handle.write(text)
         zip_path = os.path.join(self.home.root, deploy.ZIP % name)
         with zipfile.ZipFile(zip_path, "w") as archive:
-            for inside in (attestation.VERSION_FILE, "tagpup_web.py", "tagpup/__init__.py"):
+            for inside in (attestation.VERSION_FILE, "serve.py", "tagpup/__init__.py"):
                 archive.write(os.path.join(code, inside), inside)
         self.assertIsNone(attestation.unlike(code, zip_path, name))
         planted = os.path.join(self.home.root, "planted.py")
-        os.replace(os.path.join(code, "tagpup_web.py"), planted)   # its bytes the release's: only the link differs
-        os.symlink(planted, os.path.join(code, "tagpup_web.py"))
-        self.assertEqual("tagpup_web.py is a link", attestation.unlike(code, zip_path, name))
-        os.remove(os.path.join(code, "tagpup_web.py"))
-        os.replace(planted, os.path.join(code, "tagpup_web.py"))
+        os.replace(os.path.join(code, "serve.py"), planted)   # its bytes the release's: only the link differs
+        os.symlink(planted, os.path.join(code, "serve.py"))
+        self.assertEqual("serve.py is a link", attestation.unlike(code, zip_path, name))
+        os.remove(os.path.join(code, "serve.py"))
+        os.replace(planted, os.path.join(code, "serve.py"))
         os.symlink(os.path.join(self.home.root, "elsewhere"), os.path.join(code, "tagpup", "extra"))
         self.assertEqual("tagpup/extra is a link", attestation.unlike(code, zip_path, name))
         os.remove(os.path.join(code, "tagpup", "extra"))
