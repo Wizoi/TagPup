@@ -3,8 +3,9 @@
 its own -- its size, files, oldest item and its disk's free space -- the holding row naming the gathering each held file
 waits for, a photo two relatives sent to two gatherings under each; a folder of thousands is cut at the bound, "at
 least"; a folder that cannot be read says so, never 0; a file or folder gone mid-walk is passed over; the answer is kept,
-Look again walks now, and two asking at once walk once. Through Flask's test client, in a home of its own; nothing is
-written by looking.
+Look again walks now, and two asking at once walk once. TagPup's bin (docs/plans/linux-install.md, "The TagPup bin"):
+the kept folders of two libraries' roots on one disk are one row, none while there is none. Through Flask's test client,
+in a home of its own; nothing is written by looking.
 """
 import io
 import os
@@ -18,10 +19,13 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import web_client  # noqa: E402
 
+from tagpup.core import paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import holding, shares  # noqa: E402
 from tagpup.ml import photo_models  # noqa: E402
 from tagpup.services import gather_import, storage  # noqa: E402
+from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
 LOCAL = "http://localhost:8090"
@@ -144,6 +148,23 @@ class AHomeLookedAt(unittest.TestCase):
         self.assertIn("OneDrive", recycle["said"])
         self.assertEqual(0, recycle["files"])
         self.assertFalse([folder for folder in listed[1] if "deleted from shares" in folder], "never walked")
+
+    def test_the_kept_folders_of_two_libraries_on_one_disk_are_one_row(self):
+        self.assertNotIn("deleted", self.rows(self.asked()), "no row while nothing is kept")
+        second = self.home.library("second.db")
+        library_actions.create(second)
+        kept = []
+        for library, name in ((self.library, "Pictures"), (Library(second), "Family")):
+            root = os.path.join(self.home.root, name)
+            os.makedirs(root)
+            changed = library_settings.change(library, {library_settings.ROOTS: root})
+            self.assertTrue(changed.ok, changed.message())
+            kept.append(os.path.join(root, paths.DELETED_FOLDER))
+            put(os.path.join(kept[-1], "2027-01-01", "2026 Harbour", "IMG_0001.jpg"), 300)
+        rows = [row for row in self.asked(again=True)["folders"] if row["key"] == "deleted"]
+        self.assertEqual(1, len(rows), "one row for the disk both lie on")
+        self.assertEqual((sorted(os.path.normpath(folder) for folder in kept), 2, 600, True),
+                         (sorted(rows[0]["paths"]), rows[0]["files"], rows[0]["bytes"], rows[0]["there"]))
 
     def test_a_held_clips_poster_and_an_upload_under_way_are_counted(self):
         picnic, clip = self.gathering("library.db"), jpeg(40)
