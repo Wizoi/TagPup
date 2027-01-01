@@ -190,7 +190,9 @@ integration-contracts.md, tests/owners.py (every unit). SP2 and SP3a may run sid
   `editable`, `ignored` and `may_edit`; a scenario: change, refused out of bounds or at another door, read by the next
   request, at the private address asked to confirm then taken, a hand-edited file ignored entry by entry, a lowered cap ends an open session at its next request, a phone
   link unchanged.
-- **SP4b, the links and the alarms** (after SP4a): the link default, SHARER_DAYS, the drop's longest, MOST_FULL,
+- **SP4b, the links and the alarms** (after SP4a): the link default, SHARER_DAYS, the drop's longest (and its reader on
+  a gathering's Select step: `web/tagpup/gathering-drop.js`'s LINK_DAYS filtered by the longest that step's reply
+  gives, as `link_lifetimes` does for the Share sheet; SP3b's review), MOST_FULL,
   MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable (MOST_LOUD shown only, Q5), constants deleted,
   readers switched, the cross-value rules for links (and the marks'), the tests that patch them moved to the leaf's
   seam; a scenario: each read at use, the sheet's default follows the value, a lowered budget does not
