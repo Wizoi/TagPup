@@ -1,0 +1,123 @@
+"""What TagPup's bin keeps is never a photo of a library again (scenarios F23, D32; docs/plans/linux-install.md, "The
+TagPup bin").
+
+Two libraries hold one folder on a Linux server: the outer one its root, the inner one a folder inside it as its own
+root (the 9 nested root pairs the live libraries hold). The owner deletes a photo in each; each is kept at the top of
+its own library's root. A whole sync of either library afterwards finds nothing new, in the kept folders or in a NAS
+appliance's own folders beside the photos (a Synology's @eaDir and #recycle, a ZFS dataset's .zfs), so no index adds a
+row; the Folders tab lists none of them, the watcher takes a file appearing in one for no photo, and none of their
+files' bytes is served. The outer library's kept folders are its own top's alone: the inner one's is never counted or
+expired by it. A root at or under a kept folder is refused with a sentence. (The doctor's count of a row an older
+TagPup made in one: tests/test_doctor.py.)
+
+Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
+the inner root's bin for its row of it moved there, and listed four folders to review; the Folders tab listed them.
+"""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import web_client  # noqa: E402
+from view_library import ViewLibrary, make_jpeg  # noqa: E402
+
+from tagpup.core import paths  # noqa: E402
+from tagpup.core.result import NotFound  # noqa: E402
+from tagpup.files import field_values, images, recycle_bin  # noqa: E402
+from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.services import sync as sync_service  # noqa: E402
+
+APPLIANCE = ("@eaDir", "#recycle", ".zfs")
+
+
+class TwoLibrariesOnOneFolder(unittest.TestCase):
+    def setUp(self):
+        self.app, self.home = web_client.app_for(self)
+        self.outer = ViewLibrary(self, "outer", home=self.home)
+        self.inner = ViewLibrary(self, "inner", home=self.home)
+        self.root = self.outer.pictures
+        self.nested = os.path.join(self.root, "Inner")
+        for vl, root in ((self.outer, self.root), (self.inner, self.nested)):
+            os.makedirs(root, exist_ok=True)
+            result = library_settings.change(vl.library, {library_settings.ROOTS: root})
+            self.assertTrue(result.ok, result.message())
+        patcher = mock.patch.object(recycle_bin, "KEPT", True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        recycle_bin.forget_deleted()
+        self.addCleanup(recycle_bin.forget_deleted)
+        self.held = {}
+        for vl, folder, name in ((self.outer, self.root, "IMG_0001.jpg"), (self.outer, self.root, "IMG_0002.jpg"),
+                                 (self.outer, self.nested, "IMG_0003.jpg"), (self.inner, self.nested, "IMG_0003.jpg"),
+                                 (self.inner, self.nested, "IMG_0004.jpg"), (self.outer, self.nested, "IMG_0004.jpg")):
+            at = os.path.join(folder, "2026 Harbour", name)
+            if not os.path.exists(at):
+                make_jpeg(at, size=(16, 16))
+            self.held.setdefault(vl.path, []).append(vl.photo(None, None, taken="2024:02:01 10:00:00", at=at))
+        for appliance in APPLIANCE:
+            make_jpeg(os.path.join(self.root, "2026 Harbour", appliance, "IMG_0001.jpg"), size=(8, 8))
+        self.outers = os.path.join(self.root, "2026 Harbour", "IMG_0001.jpg")
+        self.inners = os.path.join(self.nested, "2026 Harbour", "IMG_0004.jpg")
+        for vl, path in ((self.outer, self.outers), (self.inner, self.inners)):
+            result = photo_actions.delete(vl.library, path, field_values.opened())
+            self.assertTrue(result.ok, result.message())
+        self.kept = [os.path.join(root, paths.DELETED_FOLDER) for root in (self.root, self.nested)]
+
+    def found(self, vl, root):
+        result = sync_service.sync(vl.library, apply=False, roots=[root])
+        self.assertTrue(result.ok, result.message())
+        counts = result.details["counts"]
+        return {key: counts[key] for key in ("files", "new", "moved", "missing", "review_folders", "review_photos")}
+
+    def test_a_whole_sync_of_either_library_after_the_deletes_finds_nothing_new_and_no_photo_moved_there(self):
+        self.assertTrue(all(os.path.isdir(kept) for kept in self.kept), "each kept at its own root's top")
+        # The outer library's files are IMG_0002 and the inner root's IMG_0003; its row of IMG_0004, which the inner
+        # library deleted, is missing. Walked into, the kept photos were taken for its IMG_0004 moved, and four
+        # folders to review.
+        self.assertEqual({"files": 2, "new": 0, "moved": 0, "missing": 1, "review_folders": 0, "review_photos": 0},
+                         self.found(self.outer, self.root))
+        self.assertEqual({"files": 1, "new": 0, "moved": 0, "missing": 0, "review_folders": 0, "review_photos": 0},
+                         self.found(self.inner, self.nested))
+
+    def test_the_folders_tab_and_the_watcher_leave_them_out(self):
+        self.assertEqual((["2026 Harbour", "Inner"], 0), (sorted(photo_actions.folder_contents(self.root)[0]),
+                                                          photo_actions.folder_contents(self.root)[1]))
+        self.assertEqual(([], 1), photo_actions.folder_contents(os.path.join(self.root, "2026 Harbour")))
+        kept_photo = os.path.join(self.kept[0], "2027-01-01", "2026 Harbour", "IMG_0001.jpg")
+        self.assertFalse(images.is_found(kept_photo))
+        for appliance in APPLIANCE:
+            self.assertFalse(images.is_found(os.path.join(self.root, appliance.upper(), "IMG_0001.jpg")))
+        self.assertTrue(images.is_found(os.path.join(self.root, "2026 Harbour", "IMG_0002.jpg")))
+        self.assertTrue(images.is_found(os.path.join(self.root, ".tagpup-deleted-not", "IMG_0002.jpg")))
+
+    def test_no_bytes_of_a_kept_file_are_served(self):
+        kept_photo = [os.path.join(folder, name) for folder, _dirs, names in os.walk(self.kept[0]) for name in names]
+        self.assertEqual(1, len(kept_photo))
+        with self.assertRaises(NotFound) as refused:
+            photo_actions.page_copy(kept_photo[0])
+        self.assertEqual(photo_actions.IN_THE_BIN, str(refused.exception))
+        clip = os.path.join(os.path.dirname(kept_photo[0]), "clip.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"\0" * 64)
+        with self.assertRaises(NotFound):
+            photo_actions.video_at(clip)
+
+    def test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder(self):
+        found, away = recycle_bin.deleted_folders([self.root])
+        self.assertEqual(([paths.key(self.kept[0])], []), ([paths.key(kept.folder) for kept in found], away))
+        found, _away = recycle_bin.deleted_folders([self.nested])
+        self.assertEqual([paths.key(self.kept[1])], [paths.key(kept.folder) for kept in found])
+
+    def test_a_root_at_or_under_a_kept_folder_is_refused(self):
+        for root in (self.kept[0], os.path.join(self.kept[0], "2027-01-01")):
+            result = library_settings.change(self.outer.library, {library_settings.ROOTS: root})
+            self.assertFalse(result.ok)
+            self.assertIn("cannot be one of the library's folders: it holds the photos TagPup deleted",
+                          result.message())
+        self.assertEqual([self.root], library_settings.read(self.outer.library).roots)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -120,6 +120,10 @@ SCENARIOS = {
             "under it is named as refused; stopped part way, the same call again undoes nothing twice."),
     "D31": ("data", "A contributor's bulk edit of 600 photos tells the owner's phone once that day, counting photos and "
             "not changes, and nothing is refused; the admin's own bulk edit of 600 and this PC's tell nothing."),
+    "D32": ("data", "Two libraries hold one folder, one a root inside the other's, on a Linux server, and the owner deletes "
+            "a photo in each: a whole sync of either afterwards finds nothing new and no photo moved into a kept "
+            "folder, the outer library counts and expires only its own top's kept folder, and the doctor names by id a "
+            "row an older TagPup made in one."),
     "P1": ("people", "A person is the id of a tag-tree node: two processes naming, renaming or merging at once leave one answer."),
     "P2": ("people", "Names, tags and faces stay in step across photo files, jobs and the CLI's journaled apply."),
     "P3": ("people", "Identify faces: a cluster is named, ignored or split, and the page shows what the server says."),
@@ -189,6 +193,16 @@ SCENARIOS = {
             "every page shows and the list are one answer with nothing walked, after a restart and a sync of the CLI's; "
             "an Include, an Ignore, its undo and a change of the roots count at the next ask; no other reader of the "
             "sync's record says a path."),
+    "F22": ("files", "The owner deletes photos quickly in the grid on a Linux server: each is renamed, never copied, into "
+            "TagPup's bin at the top of its root, under the UTC day, its rows gone, two of one name both kept; one larger "
+            "than the library's share of its disk, one that would pass it, and one under no root are asked 'delete for "
+            "good?', nothing touched; killed after the rename, the next settle forgets it and keeps it once; past its "
+            "days a day folder is removed at a delete and by the daily job, by its name and its own time, a link planted "
+            "in the bin never followed and a root that does not answer skipped; a kept folder not TagPup's own (0700, "
+            "its user) refuses the delete."),
+    "F23": ("files", "What the bin keeps, and a NAS appliance's own folders (@eaDir, #recycle, .zfs), are never walked, "
+            "listed in the Folders tab, taken by the watcher for a photo or served; a root at or under a kept folder is "
+            "refused."),
     "F24": ("files", "A move to a name no file may hold never lands on a file, on Linux as on Windows: of two "
             "renames to one name the first wins and the second is refused, its photo put back; a volume that will not "
             "link is refused in a sentence, nothing copied; a Smart Rename killed between a move's link and its unlink "
@@ -1204,6 +1218,7 @@ _SCENARIO_FILES = {
     "D29": "test_history_keeps_each_makers_changes_apart scenario-undoing-a-change-on-the-history-page",
     "D30": "test_undoing_one_persons_changes_since_a_time",
     "D31": "test_a_day_of_changes_far_above_normal_is_told",
+    "D32": "test_a_kept_folder_is_never_a_row",
     "D12": "scenario-undoing-a-change-on-the-history-page scenario-undoing-the-last-copy-or-apply-all",
     "D7": (
         "test_library_roots test_making_a_library_with_a_root test_roots_at_scale test_roots_ingress test_roots_location test_roots_scenarios "
@@ -1255,6 +1270,8 @@ _SCENARIO_FILES = {
     "F19": "test_gathered_duplicates_are_stacked_and_credited",
     "F20": "test_a_folder_made_for_the_library",
     "F21": "test_the_folders_to_review_have_one_source",
+    "F22": "test_a_deleted_photo_is_kept_for_its_days test_on_linux_the_kept_folder_is_ours",
+    "F23": "test_a_kept_folder_is_never_a_row",
     "F24": "test_a_rename_stopped_part_way test_on_linux_a_move_never_lands_on_a_file",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "C1": "test_a_clip_is_indexed_as_a_video",
@@ -1707,7 +1724,7 @@ _SIZES = {
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
         "test_on_linux_a_move_never_lands_on_a_file test_on_linux_a_photo_rewritten_keeps_its_mode "
-        "test_on_linux_every_module_imports "
+        "test_on_linux_every_module_imports test_on_linux_the_kept_folder_is_ours "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "
@@ -1836,6 +1853,7 @@ _SIZES = {
         "test_a_clip_titled_in_quicktime test_a_clips_fields_read_from_its_boxes "
         "test_a_clips_people_are_the_people_its_frames_show test_a_crash_part_way_is_settled_at_the_next_start "
         "test_a_cropped_picture_gets_new_faces test_a_daily_review_of_what_writes_changed test_a_delete_cut_short "
+        "test_a_deleted_photo_is_kept_for_its_days test_a_kept_folder_is_never_a_row "
         "test_a_delete_when_the_recycle_bin_is_full test_a_face_gets_one_nearest_person_everywhere "
         "test_a_face_in_the_background_is_one_answer test_a_failed_run_says_what_to_do "
         "test_a_file_holds_what_exiftool_kept test_a_folders_refresh_syncs_it "
