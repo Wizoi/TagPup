@@ -443,8 +443,8 @@ IN_THE_BIN_SENTENCE = ("%s is in TagPup's bin (" + paths.DELETED_FOLDER + "): it
 
 def bin_refusal(folder):
     """None unless `folder` is a kept folder of the TagPup bin or inside one (paths.in_bin, by its parts: no look); else
-    a Result refused with IN_THE_BIN_SENTENCE. Asked by folder_refusal, and by the asks of a folder that may be gone (a
-    sync of one folder, the Folders tab's children, a root's Change location)."""
+    a Result refused with IN_THE_BIN_SENTENCE. Asked by refusal_with_no_look (folder_refusal's, a root's Change
+    location's), and by the asks of a folder that may be gone (a sync of one folder, the Folders tab's children)."""
     if not paths.in_bin(folder):
         return None
     result = Result(attempted=1)
@@ -538,7 +538,7 @@ def network_places(folders):
 
 def network_refusal(folder):
     """None unless `folder` is on a network filesystem (network_places); else a Result refused with
-    ON_A_NETWORK_FILESYSTEM_SENTENCE, naming its kind. Asked by folder_refusal, before it looks at the folder."""
+    ON_A_NETWORK_FILESYSTEM_SENTENCE, naming its kind. Asked by refusal_with_no_look, before the folder is looked at."""
     _place, kind = network_places([folder]).get(paths.key(folder), (None, None))
     if kind is None:
         return None
@@ -547,19 +547,24 @@ def network_refusal(folder):
     return result
 
 
+def refusal_with_no_look(folder):
+    """None, or the refusal of `folder` made before any look at it: bin_refusal's for one in the TagPup bin, then
+    network_refusal's for one on a network filesystem. Asked by folder_refusal, and by a root's Change location
+    (tagpup.services.roots_location), which looks at the place only after it."""
+    in_bin = bin_refusal(folder)
+    return in_bin if in_bin is not None else network_refusal(folder)
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, the same on every page,
     service and in the CLI (#2129): SHARE_AWAY_SENTENCE, refused as SHARE_AWAY (a route answers 503), for a folder
     whose network share did not answer; NOT_A_FOLDER_SENTENCE for one that is not there or not a folder; and first,
-    with no look, bin_refusal's for one in the TagPup bin, then network_refusal's for one on a network filesystem
-    (Linux; the mount table alone). `state` is folder_state's answer when the caller has it already (a listing of the
-    folder that did not answer: "unanswered")."""
-    in_bin = bin_refusal(folder)
-    if in_bin is not None:
-        return in_bin
-    on_a_network = network_refusal(folder)
-    if on_a_network is not None:
-        return on_a_network
+    with no look, refusal_with_no_look's: one in the TagPup bin, or on a network filesystem (Linux; the mount table
+    alone). `state` is folder_state's answer when the caller has it already (a listing of the folder that did not
+    answer: "unanswered")."""
+    refused = refusal_with_no_look(folder)
+    if refused is not None:
+        return refused
     result = Result(attempted=1)
     state = folder_state(folder) if state is None else state
     if state == "there":

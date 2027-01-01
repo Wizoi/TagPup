@@ -10,6 +10,7 @@ readlink and listing of a folder, and a resolve of where a link leads, which loo
 """
 import contextlib
 import os
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -30,6 +31,7 @@ from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import roots_location  # noqa: E402
 from tagpup.services import sync  # noqa: E402
 from tagpup.store import db  # noqa: E402
 
@@ -186,6 +188,25 @@ class ARootOnANetworkMount(unittest.TestCase):
         self.assertEqual(recorded_runs.SHARE, sync.could_not_look(result).kind)
         self.assertTrue(any("is on a network filesystem (nfs4)" in line and "It is not walked" in line
                             for line in logs.output), logs.output)
+
+    def test_a_roots_change_location_onto_an_nfs_mount_is_refused_and_the_map_kept(self):
+        self.photos("IMG_0001.jpg", "IMG_0002.jpg")
+        nas = os.path.join(self.base, "nas")
+        moved = os.path.join(nas, "Pictures")
+        shutil.copytree(self.pictures, moved)       # the same photos, as the sample would find them there
+        self.mounted((nas, "nfs4"))
+        before = config.machine_roots()
+        said = "Not changed. " + shares.ON_A_NETWORK_FILESYSTEM_SENTENCE % (paths.stored(moved), "nfs4")
+        # This machine's map as the Roots dialog hands it over, one that moves a root.
+        machine = roots_service.Machine(config.machine_roots, config.add_machine_root, config.machine_roots_path,
+                                        config.set_location)
+        with self.watching_looks(nas) as looked:
+            for apply in (False, True):
+                changed = roots_location.change_location(self.library, "pictures", moved, machine, apply=apply)
+                self.assertEqual(said, changed.refused, apply)
+        self.assertEqual(0, changed.changed)
+        self.assertEqual([], looked, "the place on the network filesystem was looked at")
+        self.assertEqual(before, config.machine_roots(), "the machine's map was written for a refused place")
 
     def test_a_network_mount_under_a_root_on_this_disk_is_passed_over_and_the_rest_walked(self):
         gone, _kept = self.photos("IMG_0001.jpg", "IMG_0002.jpg")

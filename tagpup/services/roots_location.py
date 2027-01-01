@@ -224,9 +224,10 @@ def change_location(library, name, location, machine, apply=False, override=Fals
         return result
     location = paths.stored(location)
     result.details["location"] = location
-    in_bin = shares.bin_refusal(location)
-    if in_bin is not None:
-        result.refuse("Not changed. " + in_bin.refused)
+    # In the TagPup bin, or on a network filesystem: refused before the place is looked at (roots_sample.reach).
+    no_place = shares.refusal_with_no_look(location)
+    if no_place is not None:
+        result.refuse("Not changed. " + no_place.refused)
         return result
     if places and paths.key(places[0]) == paths.key(location):
         result.details["unchanged"] = True
