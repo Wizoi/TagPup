@@ -11,6 +11,13 @@ cut short (a crash, a full disk) leaves no version under its name, and the next 
 take turns and unpack once. An environment is built once per lock's bytes, used by a second version with the same lock,
 rebuilt when an interrupted or failed build left it without its mark; two builds of one lock take turns. machine.json is
 read only as it may be written. Nothing here reaches the network: GitHub is a stand-in, uv installs a wheel made here.
+
+In a container (I90, L7b): an install keeps each version's zip and bundle beside it and prunes them with it, asks gh
+offline against the image's trust root for the image's repository and signer, builds no environment, and refuses a
+release whose lock is not the image's ("needs a newer image") before gh is asked; the host's check at a start
+(attestation.refusal) passes a version that is its zip's unpack exactly and refuses one changed, added to or short a
+file, held to another release's zip, with no bundle, gh or signer file, or older than the image's own release, which
+is checked against the image's drop with no gh.
 """
 import base64
 import hashlib
@@ -42,7 +49,9 @@ sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import byte_lock, processes  # noqa: E402
 from tagpup.core.result import Unavailable  # noqa: E402
-from tagpup.deploy import environments, release  # noqa: E402
+from tagpup.deploy import account  # noqa: E402
+from tagpup.deploy import attestation, environments, install, release  # noqa: E402
+from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.store import schema  # noqa: E402
 
 TAG = "20261227-101112-0123456789ab"
@@ -676,6 +685,148 @@ class Machine(unittest.TestCase):
         self.assertTrue(deploy.VERSION_NAME.match("20261227-101112-" + "a" * build_release.SHORT))
         with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as handle:
             self.assertIn('python-version: "%s"' % environments.PYTHON, handle.read())
+
+
+CONTAINED = ("20261227-101112-0123456789ab", "20261228-101112-123456789abc", "20261229-101112-23456789abcd",
+             "20261230-101112-3456789abcde")
+
+
+class InAContainer(unittest.TestCase):
+    """A container's installs and the host's check of a version at its start, on releases made as build_release makes
+    them, the image's files made in a home of the test's own."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self)
+        self.installed = os.path.join(self.home.root, "app")
+        os.makedirs(self.installed)
+        tools = os.path.join(self.home.root, "tools")
+        os.makedirs(tools)
+        open(os.path.join(tools, deploy.program_file("gh")), "w").close()
+        self.environ = {"PATH": tools}
+        folder = os.path.join(self.home.root, "image")
+        os.makedirs(folder)
+        self.image = attestation.Image(os.path.join(folder, "trusted_root.jsonl"), os.path.join(folder, "signer.json"),
+                                       sys.executable, os.path.join(folder, "lock.txt"))
+        for path, data in ((self.image.trust_root, "{}\n"), (self.image.lock, "flask==3.0.0\n"), (self.image.signer,
+                           json.dumps({"repo": REPO, "signer": REPO + "/" + attestation.SIGNER_WORKFLOW}))):
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(data)
+        self.asked, self.said = [], []
+        self.zips = {}
+        for tag in CONTAINED:
+            made = os.path.join(self.home.root, "made", tag)
+            os.makedirs(made)
+            self.zips[tag] = make_release(made, tag)[0]
+        for patched in (mock.patch.object(hosts, "IN_A_CONTAINER", True), mock.patch.object(attestation, "IMAGE", self.image),
+                        mock.patch.dict(os.environ, {"PATH": tools + os.pathsep + os.environ.get("PATH", "")})):
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    def gh(self, args, **kwargs):
+        self.asked.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def install(self, tag):
+        return install.install(self.installed, self.home.root, self.zips[tag], "cpu", say=self.said.append, run=self.gh,
+                               starts=lambda *_args: None, facts=(account.VIRTUAL_ACCOUNT + "1-2-3", False))
+
+    def refusal(self, name, baked=CONTAINED[0], **kwargs):
+        kwargs.setdefault("environ", self.environ)
+        kwargs.setdefault("run", self.gh)
+        drop = os.path.dirname(self.zips[baked])   # the image's drop holds the release it bakes, its zip
+        return attestation.refusal(self.installed, name, "cpu", (baked, drop), self.image, **kwargs)
+
+    def test_an_install_keeps_each_versions_zip_and_bundle_and_prunes_them_with_it_building_no_environment(self):
+        for tag in CONTAINED:
+            done = self.install(tag)
+            self.assertEqual(self.image.python, done.python, "the server runs on the image's Python environment")
+            kept = attestation.kept_zip(self.installed, tag)
+            with open(kept, "rb") as handle, open(self.zips[tag], "rb") as made:
+                self.assertEqual(made.read(), handle.read(), "the zip it was unpacked from, kept beside it")
+            self.assertTrue(os.path.isfile(attestation.bundle_of(kept)), "and its bundle")
+        self.assertEqual(len(CONTAINED), len(self.asked), "gh once an install, and no uv")
+        for args, tag in zip(self.asked, CONTAINED):
+            self.assertEqual(["--repo", REPO, "--signer-workflow", REPO + "/" + attestation.SIGNER_WORKFLOW,
+                              "--custom-trusted-root", self.image.trust_root],
+                             [args[args.index("--repo")], args[args.index("--repo") + 1], args[args.index("--signer-workflow")],
+                              args[args.index("--signer-workflow") + 1]] + args[-2:], "offline, the image's root and signer")
+            self.assertEqual(self.zips[tag], args[3])
+        newest = sorted(CONTAINED)[-install.KEEP:]
+        self.assertEqual(newest, sorted(os.listdir(os.path.join(self.installed, deploy.VERSIONS))))
+        self.assertEqual(newest, sorted(os.listdir(os.path.join(self.installed, attestation.KEPT))),
+                         "the kept zips pruned with their versions")
+        self.assertFalse(os.path.isdir(os.path.join(self.installed, deploy.ENVS)) and
+                         os.listdir(os.path.join(self.installed, deploy.ENVS)), "no environment built")
+        self.assertIsNone(self.refusal(CONTAINED[-1]), "the host starts what the install kept")
+
+    def test_a_release_whose_lock_is_not_the_images_needs_a_newer_image_and_nothing_is_asked_or_written(self):
+        with open(self.image.lock, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("flask==3.1.0\n")
+        with self.assertRaisesRegex(release.ReleaseRefused, "TagPup %s was not installed: it needs a newer image: .*"
+                                    "%s" % (CONTAINED[0], attestation.NEWER_IMAGE)):
+            self.install(CONTAINED[0])
+        self.assertEqual(([], []), (self.asked, os.listdir(self.installed)), "gh never asked, nothing written")
+
+    def test_the_hosts_check_refuses_a_version_that_is_not_exactly_its_attested_release(self):
+        """What a process running as the uid could leave in the app volume, each refused at the next start."""
+        for tag in CONTAINED[:3]:
+            self.install(tag)
+        self.asked.clear()
+        self.assertIsNone(self.refusal(CONTAINED[0]), "the image's own release, its drop's zip")
+        self.assertEqual([], self.asked, "checked against the root-owned drop, with no gh")
+        self.assertIsNone(self.refusal(CONTAINED[1]))
+        self.assertEqual(1, len(self.asked))
+        self.assertRegex(self.refusal(CONTAINED[1], baked=CONTAINED[2]), "older than TagPup %s, the release this image "
+                                                                           "holds" % CONTAINED[2])
+        code = os.path.join(self.installed, deploy.VERSIONS, CONTAINED[1])
+        kept = attestation.kept_zip(self.installed, CONTAINED[1])
+
+        def broken(how, why, put_back):
+            with self.subTest(how):
+                self.assertRegex(self.refusal(CONTAINED[1]) or "", why)
+                put_back()
+                self.assertIsNone(self.refusal(CONTAINED[1]), "whole again")
+
+        web = os.path.join(code, "tagpup_web.py")
+        with open(web, "rb") as handle:
+            original = handle.read()
+
+        def restore():
+            with open(web, "wb") as handle:
+                handle.write(original)
+        with open(web, "ab") as handle:
+            handle.write(b"# a line\n")
+        broken("a file changed", "^tagpup_web.py is not its release's$", restore)
+        with open(web, "wb") as handle:
+            handle.write(original.replace(b"serving", b"servin!"))   # the same size
+        broken("a file changed, its size kept", "^tagpup_web.py is not its release's$", restore)
+        added = os.path.join(code, "tagpup", "__pycache__", "__init__.cpython-311.pyc")
+        os.makedirs(os.path.dirname(added))
+        open(added, "wb").close()
+        broken("a .pyc added", "^tagpup/__pycache__/__init__.cpython-311.pyc is not a file of its release$",
+               lambda: shutil.rmtree(os.path.dirname(added)))
+        os.remove(web)
+        broken("a file removed", "^tagpup_web.py of its release is missing$", restore)
+        shutil.copyfile(kept, kept + ".whole")
+        shutil.copyfile(self.zips[CONTAINED[2]], kept)
+        broken("another release's zip kept under its name", "^the zip it is held to is of TagPup %s$" % CONTAINED[2],
+               lambda: os.replace(kept + ".whole", kept))
+        os.replace(attestation.bundle_of(kept), kept + ".bundle")
+        broken("no bundle", "has no %s beside it" % attestation.BUNDLE,
+               lambda: os.replace(kept + ".bundle", attestation.bundle_of(kept)))
+        os.replace(kept, kept + ".gone")
+        broken("no zip kept", "^no zip of its release is kept for it", lambda: os.replace(kept + ".gone", kept))
+        os.replace(self.image.signer, self.image.signer + ".gone")
+        broken("the image's signer file unreadable", "naming the repository releases come from, could not be read",
+               lambda: os.replace(self.image.signer + ".gone", self.image.signer))
+        self.assertRegex(self.refusal(CONTAINED[1], environ={"PATH": ""}), "^gh is not installed")
+        self.assertRegex(self.refusal(CONTAINED[1], run=lambda args, **kwargs: subprocess.CompletedProcess(
+            args, 1, "", "the bundle does not verify\n")), "^gh refused the release's attestation: the bundle does not "
+                                                          "verify$")
+        self.assertRegex(attestation.refusal(self.installed, CONTAINED[1], "cpu", None, self.image), "holds no release")
+
+    def test_the_version_file_is_spelled_once_for_the_host(self):
+        self.assertEqual(config.VERSION_FILE, attestation.VERSION_FILE, "the host may not import tagpup.config")
 
 
 class _Stream:
