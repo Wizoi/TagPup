@@ -951,7 +951,8 @@ class TheHost(unittest.TestCase):
         stopped = self.state()["stopped"]
         self.assertTrue(stopped.startswith("TagPup %s, which the installer dropped, was not installed (it exited with 1): "
                                            "Nothing was installed: the disk of the environments is full. TagPup %s, "
-                                           "which current.txt names, is older than it" % (V2, V1)), stopped)
+                                           "which current.txt names, is not started: it is older than TagPup %s, the "
+                                           "release this image holds" % (V2, V1, V2)), stopped)
         self.assertTrue(stopped.endswith("the container's next start installs TagPup %s again" % V2), stopped)
         self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
         self.assertFalse([line for line in self.said if "is started" in line], self.said)

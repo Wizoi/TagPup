@@ -203,15 +203,24 @@ def unlike(folder, zip_path, name):
         return "it could not be checked against the zip it is held to, %s (%s)" % (zip_path, type(e).__name__)
 
 
-def refusal(installed, name, variant, baked, image=IMAGE, environ=None, run=processes.run):
-    """Why the host of a container does not start version `name` of `installed` (the module's checks), or None.
-    `baked`: (the tag, the folder) of the release the image holds in `<Tools>/drop`, or None; `variant` machine.json's;
-    `environ` the servers' variables (gh on their PATH, the tools folder's)."""
+def below_the_image(name, baked):
+    """Why version `name` is below the release the image holds (the module's 1, the floor), or None. `baked`: (the tag,
+    the folder) of the image's drop, or None."""
     if baked is None:
         return "the image holds no release (%s), the one a container is never taken below" % deploy.DROP
     if deploy.newer(baked[0], name):
         return "it is older than TagPup %s, the release this image holds, and a container never starts one older" % (
             baked[0])
+    return None
+
+
+def refusal(installed, name, variant, baked, image=IMAGE, environ=None, run=processes.run):
+    """Why the host of a container does not start version `name` of `installed` (the module's checks), or None.
+    `baked`: (the tag, the folder) of the release the image holds in `<Tools>/drop`, or None; `variant` machine.json's;
+    `environ` the servers' variables (gh on their PATH, the tools folder's)."""
+    why = below_the_image(name, baked)
+    if why:
+        return why
     if name == baked[0]:
         zip_path = os.path.join(baked[1], deploy.ZIP % name)   # the image's own: root-owned, read-only
     else:

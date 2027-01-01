@@ -723,11 +723,11 @@ class Host:
             _last_line(log) or "it said nothing")
         if now is None:
             return self._stop(sentence)
-        if self.container and deploy.newer(tag, now):   # `now` is below the image's floor: its start would refuse it
-            return self._stop("%s. TagPup %s, which current.txt names, is older than it, the release this image holds, "
-                              "and a container never starts one older, so nothing was started: once what it says is "
-                              "put right, the container's next start installs TagPup %s again" % (
-                                  sentence.rstrip("."), now, tag))
+        floor = self.container and attestation.below_the_image(now, found)   # its start would refuse it
+        if floor:
+            return self._stop("%s. TagPup %s, which current.txt names, is not started: %s; once what it says is put "
+                              "right, the container's next start installs TagPup %s again" % (
+                                  sentence.rstrip("."), now, floor, tag))
         self.say("%s. TagPup %s is started." % (sentence.rstrip("."), now))
         self._keep(drop_not_taken=sentence)
         return None
