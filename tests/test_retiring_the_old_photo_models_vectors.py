@@ -10,6 +10,7 @@ to it (set-photo-model): photo_index holds about 244 MB of them that nothing rea
   switch's own sentence: no photo holds a vector under it any more.
 - Stopped after a chunk (Ctrl+C), or by an app started during the run, the chunks written stand; a run again continues
   as the same change, the words gone once, also after the owner changed a setting in between (#1788).
+- On a Linux server, whose signals hold no Ctrl+Break, the command line's run retires them as on Windows.
 - A switch back beside the run (an undo of the switch from History) ends it at the next chunk, nothing of it written.
 - A photo removed meanwhile (a sync) takes its vectors with it, and the run counts only what it deleted.
 - A library whose own model does not hold its photos' vectors (rotated since, each rotation taking the vectors away) is
@@ -23,6 +24,7 @@ the test's own; rows as the indexer stores them; real small JPEGs; vectors as th
 (store.embeddings.put_by_id).
 """
 import os
+import signal
 import sys
 import unittest
 from unittest import mock
@@ -206,6 +208,16 @@ class RetiredWhole(_Library):
             undone = journal_service.undo(self.library, change, apply=True)
             self.assertTrue(undone.refused, "change %d was undone" % change)
         self.assertEqual(before, rows_of(self.library.path), "a refused undo wrote")
+
+
+class OnALinuxServer(_Library):
+
+    def test_the_command_lines_run_retires_them_with_no_ctrl_break_to_ask_for(self):
+        with mock.patch.dict(signal.__dict__):
+            signal.__dict__.pop("SIGBREAK", None)   # Linux's signal module has none
+            result = self.cli("--apply")
+        self.assertEqual(0, result.exit_code, result.output)
+        self.assertEqual([], self.vectors(OLD_KEY) + self.vectors(THIRD_KEY) + self.words(OLD))
 
 
 class StoppedAndRunAgain(_Library):

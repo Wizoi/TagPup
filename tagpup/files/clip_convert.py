@@ -44,10 +44,10 @@ How it fails, each as a plain problem (a sentence naming no file: a file's name 
 exception, and every failure removes the temp it made: ffmpeg cannot read the clip, or stops with an error (its last line
 logged, unnamed); it makes no progress for STALL seconds (a share that stopped answering: ffmpeg blocked in a read), or
 passes the caller's deadline, or the caller asks it to stop (`stop`, an Event: Cancel, an update's drain): killed with
-its tree through tagpup.core.processes. ffmpeg ends with this process however it ends (processes.end_with_this_process:
-the server closed, or killed, mid-conversion), so no ffmpeg is left writing, and holding open, a temp no process owns:
-the next conversion of the clip finds it, removes it and claims it again; one that ended before it joined (it refused the
-clip at once) is said FAILED by its exit code. An exception through the watch (a second Ctrl+C) ends ffmpeg's tree and removes the temp before it goes on up: no ffmpeg is left writing a temp nothing owns. A temp it could not remove (the share gone meanwhile) is said in the problem, so
+its tree through tagpup.core.processes, never with the server's group. ffmpeg ends with this process however it ends
+(processes.start's end_with_this: the server closed, or killed, mid-conversion), so no ffmpeg is left writing, and holding open, a temp no process owns:
+the next conversion of the clip finds it, removes it and claims it again; one that refused the clip at once is said
+FAILED by its exit code. An exception through the watch (a second Ctrl+C) ends ffmpeg's tree and removes the temp before it goes on up: no ffmpeg is left writing a temp nothing owns. A temp it could not remove (the share gone meanwhile) is said in the problem, so
 the caller keeps its record for the settle to remove it. room_for refuses before anything runs when the volume has not
 room for the temp: ROOM times the original, a guess (a re-encode at CRF 23 is about half an old format's size; an MPEG-4
 Part 2 clip is already small, and its H.264 may be larger), plus a margin.
@@ -303,7 +303,8 @@ def _encoded(tools, reading, source, temp, streams, stop, deadline, stall, gpu, 
     """One ffmpeg of convert, on the card when `gpu`, its arguments carrying when `carry`."""
     args = arguments(tools, reading, source, temp, streams.audio, gpu, carry)
     try:
-        child = processes.start(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        child = processes.start(args, end_with_this=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE)
     except OSError as problem:
         return NOT_STARTED % (problem.strerror or problem)
     lines, said = queue.Queue(), []
@@ -312,13 +313,6 @@ def _encoded(tools, reading, source, temp, streams, stop, deadline, stall, gpu, 
     for reader in readers:
         reader.start()
     try:
-        try:
-            processes.end_with_this_process(child.pid)
-        except OSError:
-            # Windows puts no ended process in a job: an ffmpeg that refused the clip at once, ended before it joined.
-            # Its exit is read as any other's (FAILED); one still running that cannot join is not converted.
-            if child.poll() is None:
-                raise
         return _watched(child, readers, lines, said, source, temp, streams, stop, deadline, stall)
     except BaseException:
         _end(child)

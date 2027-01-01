@@ -976,6 +976,11 @@ SCENARIOS = {
             "read once and written sealed; a key not there or not to be trusted (a link or folder, not 32 bytes, "
             "readable by others, writable by TagPup or TagPup as root, lying on its folder's device) refuses the "
             "connection before it begins with the sentence naming the fix, marks no token and stores nothing plain."),
+    "I94": ("apps", "A Convert is running on a Linux server when the owner updates TagPup: the hand-over ends the old "
+            "server with its group, its indexer and ffmpeg included, one deaf to SIGTERM killed after TERM_WAIT, "
+            "within the deadline; an ffmpeg stopped ends with what it started, never with its group, the server's; a "
+            "server killed outright takes its conversion's ffmpeg with it; a process list that cannot be read is "
+            "never 'nothing runs'."),
     "I107": ("apps", "The admin opens Status > Libraries in a home of two libraries while an index writes one and another "
              "program holds the other whole: each row gives its file's size with its -wal, and its photos' size as "
              "indexed beside the count; the one held says it cannot be read just now and still gives its file's size, "
@@ -1291,6 +1296,7 @@ _SCENARIO_FILES = {
     "I87": "test_the_server_installer_repairs_trusting_only_its_tools_folder test_the_server_installer_runs_once_from_a_verified_release",
     "I88": "test_the_server_installer_makes_the_home_and_registers_the_service",
     "I92": "test_on_linux_a_sealed_value",
+    "I94": "test_on_linux_a_process_tree_ends",
     "I107": "test_each_library_says_what_it_takes_on_disk test_the_libraries_sizes_in_a_browser",
     "I81": "test_the_host_keeps_the_server_running test_the_service_is_set_up_for_winsw "
            "test_the_server_installer_repairs_trusting_only_its_tools_folder",
@@ -1739,6 +1745,7 @@ _SIZES = {
     ),
     "subprocess": (
         "test_on_linux_a_sealed_value "
+        "test_on_linux_a_process_tree_ends "
         "test_a_visitor_is_told_no_length_or_limit "
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
         "test_ten_guests_send_large_clips_at_once_and_the_door_keeps_its_threads "
