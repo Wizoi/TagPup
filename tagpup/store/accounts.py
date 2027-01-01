@@ -558,9 +558,16 @@ def end_session_named(conn, person_id, rowid, created_at):
 
 
 def open_sessions(conn, now):
-    """(door, person_id, last_seen_at, created_at, keep) of every session whose stored end is after `now`."""
-    return conn.execute("SELECT door, person_id, last_seen_at, created_at, keep FROM sessions WHERE expires_at > ?",
-                        (now,)).fetchall()
+    """(door, person_id, last_seen_at, created_at, keep, token_hash, expires_at) of every session whose stored end is
+    after `now`."""
+    return conn.execute("SELECT door, person_id, last_seen_at, created_at, keep, token_hash, expires_at FROM sessions "
+                        "WHERE expires_at > ?", (now,)).fetchall()
+
+
+def end_session_at(conn, token_hash, expires_at):
+    """A session's stored end brought down to `expires_at`, never moved later. Rows changed."""
+    return conn.execute("UPDATE sessions SET expires_at = ? WHERE token_hash = ? AND expires_at > ?",
+                        (expires_at, token_hash, expires_at)).rowcount
 
 
 def end_sessions_at(conn, door):
@@ -594,6 +601,18 @@ def invite(conn, token_hash, purpose):
     """(person_id, expires_at, used_at, created_at) of a link of `purpose`, or None."""
     return conn.execute("SELECT person_id, expires_at, used_at, created_at FROM invites WHERE token_hash = ? AND "
                         "purpose = ?", (token_hash, purpose)).fetchone()
+
+
+def open_invites(conn, now, purpose):
+    """(token_hash, created_at, expires_at) of every link of `purpose` unused and unexpired at `now`."""
+    return conn.execute("SELECT token_hash, created_at, expires_at FROM invites WHERE purpose = ? AND used_at IS NULL "
+                        "AND expires_at > ?", (purpose, now)).fetchall()
+
+
+def end_invite_at(conn, token_hash, expires_at):
+    """A link's stored end brought down to `expires_at`, never moved later. Rows changed."""
+    return conn.execute("UPDATE invites SET expires_at = ? WHERE token_hash = ? AND expires_at > ?",
+                        (expires_at, token_hash, expires_at)).rowcount
 
 
 def use_invite(conn, token_hash, at, purpose):

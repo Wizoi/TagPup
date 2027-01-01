@@ -6,10 +6,9 @@ address the admin is asked to confirm first, then the change is taken; the publi
 this PC and another address are refused, and every value's max + 1 and min - 1. A hand-edited file is ignored entry by
 entry, a file turned unreadable keeps the values last read and tells the phone once, a lowered length ends an open
 session at its next request and shortens an outstanding invite, one nobody uses again is no longer listed or counted
-as signed in, a phone link keeps its end, a change while another request holds the file open waits it
-out, and a change after the
-alerts' budget is spent still tells the phone. Each test in a home of its own, through Flask's test client. Fictional
-names only.
+as signed in, what a lowered length ended stays ended when it is raised again, a phone link keeps its end, a change while another request holds the file
+open waits it out, and a change after the alerts' budget is spent still tells the phone. Each test in a home of its
+own, through Flask's test client. Fictional names only.
 """
 import datetime
 import json
@@ -231,6 +230,23 @@ class ALoweredLengthReachesWhatIsOpen(AHome):
             self.assertEqual([], accounts.sessions_of(self.accounts, person_id),
                              "its last sight + the new hour is past, though its stored end is hours away")
             self.assertEqual(counted - 1, sum(accounts.signed_in_by_door(self.accounts).values()))
+
+    def test_what_a_lowered_length_ended_stays_ended_when_the_value_is_raised_again(self):
+        with at(0):
+            admin = self.signed_in(self.private, "warden")
+            person_id = accounts.session(self.accounts, admin.get_cookie(auth.COOKIE, domain=HOST).value).id
+            made = accounts.add_person(self.accounts, "corin", "Corin Ashby", grants={"library.db": accounts.VIEWER})
+            invite = accounts.invite(self.accounts, made.details["person_id"]).details["token"]
+        with at(2 * HOUR):
+            self.assertEqual(200, self.here("short_session", HOUR).status_code)
+            self.assertEqual(200, self.here("short_session", 12 * HOUR).status_code, "Back to default")
+            self.assertEqual([], accounts.sessions_of(self.accounts, person_id), "ended by the hour, not brought back")
+            self.assertEqual(401, admin.get(SECURITY, base_url=REMOTE, headers=SIGNED).status_code)
+        with at(2 * DAY):
+            self.assertEqual(200, self.here("invite_lifetime", 1).status_code)
+            self.assertEqual(200, self.here("invite_lifetime", 7).status_code, "Back to default")
+            self.assertFalse(accounts.accept_invite(self.accounts, invite, PASSWORD, "test").ok,
+                             "made two days ago, ended by the one day, not brought back by the seven")
 
     def phone_link_end(self):
         return accounts_store.read(self.accounts, lambda cur: cur.execute(

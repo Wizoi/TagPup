@@ -362,7 +362,7 @@ def _signed_in_by_door(cur):
     """signed_in_by_door's count of `cur`'s file: a session counts while it has not ended by its stored end nor by
     today's lengths (_ends), so one a lowered length ended is not counted though nobody used it since."""
     now, lengths, people, counted = _now(), security_settings.read(db.file_of(cur)).values, {}, {}
-    for door, person_id, seen, created, keep in store.open_sessions(cur, _text(now)):
+    for door, person_id, seen, created, keep, *_ in store.open_sessions(cur, _text(now)):
         if person_id not in people:
             people[person_id] = _person(cur, store.person(cur, person_id=person_id))
         person = people[person_id]
@@ -605,8 +605,11 @@ def change_security_value(path, name, length, person=None, address=None):
     written inside the accounts file's write (two servers of one home, one after the other), then its event
     (SECURITY_VALUE_CHANGED: its key, what it was and is, and who), then the owner's phone told outside every budget, in
     a sentence naming no value (alerts.SECURITY_CHANGED). `person`, the admin at the private address (None for this PC),
-    confirms first when they did not lately (unconfirmed, CONFIRM_TO_CHANGE). A Result: changed 1, or 0 when it was that
-    already (no event, nothing told); refused with why; details `told`, whether the alert was queued. Unavailable when
+    confirms first when they did not lately (unconfirmed, CONFIRM_TO_CHANGE). In the same write every open session's
+    and outstanding invite's stored end is brought down to where the new lengths end it (_end_by_today), so what a
+    lowered length ended stays ended when it is raised again. A Result: changed 1, or 0 when it was that already (no
+    event, nothing told); refused with why; details `told`, whether the alert was queued, and `ended`, how many sessions
+    and invites it brought to an earlier end. Unavailable when
     the security file cannot be read or either file cannot be written: nothing changed then but, when the accounts
     file's commit itself fails after the file was renamed, the value without its event."""
     if person is not None:
@@ -624,6 +627,7 @@ def change_security_value(path, name, length, person=None, address=None):
         was = first.setdefault("was", written.was)   # a run again after a busy commit finds the file written already
         if was == length:
             return 0
+        first["ended"] = _end_by_today(conn, now)
         _event(conn, now, by, SECURITY_VALUE_CHANGED, address, "%s, %d to %d seconds, %s" % (
             name, durations.seconds_of(was), durations.seconds_of(length), _by(by)))
         return 1
@@ -632,9 +636,30 @@ def change_security_value(path, name, length, person=None, address=None):
         return Result.refusing(done)
     result = Result(attempted=1, changed=done)
     result.details["told"] = bool(done) and alerts.tell(alerts.SECURITY_CHANGED)
+    result.details["ended"] = first.get("ended", 0) if done else 0
     if done:
-        logger.info("A security value was changed: %s, %s.", name, _by(by))
+        logger.info("A security value was changed: %s, %s; %d sessions and invites end sooner.", name, _by(by),
+                    result.details["ended"])
     return result
+
+
+def _end_by_today(conn, now):
+    """Every open session's and outstanding invite's stored end brought down to where today's lengths end it (_ends;
+    an invite's making + invite_lifetime, _invited), in change_security_value's write: a lowered length's end is then
+    the stored one, which a raised length never moves later (it reaches a session at its next touch, _expiry), and
+    which the write that spends an invite asks (store.use_invite). A phone link keeps the end it was made with. How
+    many rows it brought down."""
+    lengths, people, ended = security_settings.read(db.file_of(conn)).values, {}, 0
+    for _door, person_id, seen, created, keep, token_hash, stored in store.open_sessions(conn, _text(now)):
+        if person_id not in people:
+            people[person_id] = _person(conn, store.person(conn, person_id=person_id))
+        if people[person_id] is not None:   # a person turned off: their turning off ended their sessions
+            ends = _text(_ends(lengths, _instant(seen), _instant(created), people[person_id], keep))
+            ended += store.end_session_at(conn, token_hash, ends) if ends < stored else 0
+    for token_hash, created, stored in store.open_invites(conn, _text(now), store.INVITE):
+        ends = _text(_instant(created) + lengths["invite_lifetime"])
+        ended += store.end_invite_at(conn, token_hash, ends) if ends < stored else 0
+    return ended
 
 
 def viewing_event(path, kind, detail=None, by=None, address=None):
@@ -1442,8 +1467,9 @@ def _lifetime(lengths, person, keep):
 def _ends(lengths, seen, created, person, keep):
     """Where a session last seen at `seen` and opened at `created` ends by today's lengths (security_settings): its
     sliding lifetime on from `seen`, never past most_session from `created`. The one rule of a session's end: written
-    when it is opened or seen (_expiry) and asked again at each use (session), so a lowered length ends what is open at
-    its next request and a raised one reaches it at its next touch."""
+    when it is opened or seen (_expiry), brought down by a change of a length (_end_by_today) and asked again at each
+    use (session), so a lowered length ends what is open at its next request, stays ended when it is raised again, and
+    a raised one reaches it at its next touch."""
     return min(seen + _lifetime(lengths, person, keep), created + lengths["most_session"])
 
 
