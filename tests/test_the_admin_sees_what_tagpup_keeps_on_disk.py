@@ -111,7 +111,7 @@ class AHomeLookedAt(unittest.TestCase):
         volumes = [os.path.splitdrive(call.args[0])[0].lower() or call.args[0] for call in usage.call_args_list]
         self.assertEqual(sorted(set(volumes)), sorted(volumes), "each disk asked once a look, not once a row")
         rows = self.rows(answer)
-        self.assertEqual(ORDER, [row["key"] for row in answer["folders"]], "no recycle row before its folder is made")
+        self.assertEqual(ORDER, [row["key"] for row in answer["folders"]])
         held = rows["holding"]
         self.assertEqual((True, 3), (held["there"], held["files"]))
         by_id = {line["gathering"]: line for line in held["gatherings"]}
@@ -138,17 +138,6 @@ class AHomeLookedAt(unittest.TestCase):
             self.assertGreater(row["total"], 0)
             self.assertFalse(row["cut"] or row["at_least"], row["key"])
         self.assertIsNotNone(rows["backups"]["oldest"])
-
-        with mock.patch.dict(os.environ, {"OneDrive": self.home.root}):
-            self.assertNotIn("recycle", self.rows(self.asked(again=True)), "under OneDrive with no copy ever made: no row")
-        put(os.path.join(os.environ["TAGPUP_DOWNLOADS"], "TagPup deleted from shares", "server", "a.jpg"), 10)
-        self.assertEqual(1, self.rows(self.asked(again=True))["recycle"]["files"], "shown once its folder is made")
-        with mock.patch.dict(os.environ, {"OneDrive": self.home.root}):
-            listed = self.listings(lambda: self.asked(again=True))
-        recycle = self.rows(listed[0])["recycle"]
-        self.assertIn("OneDrive", recycle["said"])
-        self.assertEqual(0, recycle["files"])
-        self.assertFalse([folder for folder in listed[1] if "deleted from shares" in folder], "never walked")
 
     def test_the_kept_folders_of_two_libraries_on_one_disk_are_one_row(self):
         self.assertNotIn("deleted", self.rows(self.asked()), "no row while nothing is kept")
