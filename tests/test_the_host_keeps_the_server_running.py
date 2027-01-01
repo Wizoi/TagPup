@@ -904,6 +904,11 @@ class TheHost(unittest.TestCase):
         self.assertIn("%s holds no %s: TagPup's server maps no root of the libraries until it is copied there."
                       % (self.home.root, deploy.MACHINE_ROOTS_FILE), self.said, "said, not refused")
         self.assertEqual(config.MACHINE_ROOTS_FILE, deploy.MACHINE_ROOTS_FILE)
+        nowhere = os.path.join(self.home.root, "programs")   # config may not import deploy: its spelling held to it
+        os.makedirs(nowhere)
+        open(os.path.join(nowhere, deploy.program_file("tagpup-on-no-path")), "w").close()
+        self.assertEqual(os.path.join(nowhere, deploy.program_file("tagpup-on-no-path")),
+                         config._program("tagpup-on-no-path", [nowhere]), "a program's file spelled as deploy spells it")
         self.assertEqual((None, None), (self.state().get("previous"), self.state().get("stopped")))
 
     def test_a_newer_drop_put_while_the_server_was_stopped_is_installed_keeping_the_one_before(self):
