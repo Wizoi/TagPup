@@ -157,13 +157,33 @@ IN_THE_BIN_NOTE = "deleted: TagPup keeps it in its bin, and never sends it"
 _PARTS = re.compile(r"[\\/]" if os.sep == "\\" else "/")
 
 
+#: On Windows the names NTFS opens the kept folder by besides its own: a part with its trailing dots and spaces, and all
+#: from its first colon (a stream, "::$INDEX_ALLOCATION"), dropped; and its 8.3 name, TAGPUP~n or, once four of one
+#: prefix are taken, TA + four hex + ~n (decided by the form, as in_bin never looks at the disk: a short name of another
+#: folder of that form, which TagPup never writes, is refused too). B2's security review, 2027-01-01.
+_SHORT_KEPT = re.compile(r"(TAGPUP|TA[0-9A-F]{4})~[0-9]+", re.IGNORECASE)
+
+
+def _as_opened(part):
+    """The name `part` opens on this system: on Windows as NTFS resolves it (_SHORT_KEPT), elsewhere as spelled."""
+    if os.name != "nt":
+        return part
+    return part.split(":", 1)[0].rstrip(". ")
+
+
 def in_bin(path):
-    """Is `path` a kept folder (DELETED_FOLDER) or inside one, at any depth? By its parts, compared as the file system
-    compares names (name_key), so it answers a native path and a row ("@name/rel") alike; never a look at the disk."""
+    """Is `path` a kept folder (DELETED_FOLDER) or inside one, at any depth? By its parts, each as the system opens it
+    (_as_opened: on Windows `.tagpup-deleted.`, `.tagpup-deleted::$INDEX_ALLOCATION` and its 8.3 name are the kept
+    folder too), compared as the file system compares names (name_key), so it answers a native path and a row
+    ("@name/rel") alike; never a look at the disk."""
     if not path:
         return False
     kept = name_key(DELETED_FOLDER)
-    return any(name_key(part) == kept for part in _PARTS.split(os.fspath(path)))
+    for part in _PARTS.split(os.fspath(path)):
+        opened = _as_opened(part)
+        if name_key(opened) == kept or (os.name == "nt" and _SHORT_KEPT.fullmatch(opened)):
+            return True
+    return False
 
 
 def sql_equals(column, path, roots=None):
