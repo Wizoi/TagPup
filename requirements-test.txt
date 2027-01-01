@@ -4,7 +4,6 @@
 # The tests import these by name (a passkey's ceremony, Google's signed token, the lists' own check): named, so a
 # relock cannot drop one that only arrived as another package's dependency.
 cbor2
-cryptography
 packaging
 # the release workflow's own test reads .github/workflows/*.yml as YAML (it arrives with mcp; named, so it stays)
 pyyaml

@@ -40,6 +40,9 @@ webauthn>=2.8,<3
 # The floor is the release read and tested: its decode takes the issuer as a list (Google's two spellings), which the
 # installed package carries no changelog to date further back, so nothing older is let in untested.
 PyJWT[crypto]>=2.13,<3
+# A secret sealed off Windows (tagpup.core.sealing, a key file): AES-256-GCM is cryptography's AESGCM, never
+# our own cipher. It also arrives with webauthn and PyJWT[crypto]; named, as TagPup imports it.
+cryptography
 # The MCP server Claude works with a library through (tagpup.mcp), over stdio.
 mcp
 # The always-on process watches each library's folders (tagpup.jobs.watching). Its Windows
