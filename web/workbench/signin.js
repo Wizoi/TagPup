@@ -4,10 +4,10 @@
  *
  * Ways to sign in: passwords, passkeys (how many people hold one), and Continue with Google, its client's id and secret
  * set here (the secret write-only: the server says only whether one is set), with the redirect addresses. Saved or
- * removed at the remote door more than 10 minutes after the admin signed in, it asks them to confirm it's them first
+ * removed at the remote door longer after the admin signed in than accounts.RECENT_SIGN_IN, it asks them to confirm it's them first
  * (web/common/confirm.js). Then the apps photos are gathered from (connected.js), the
  * doors as the installer set them, read only, and the sign-in events: narrowed by person, kind, door and time, the older
- * ones asked for a page at a time. A door chosen lists only the events that hold it, and says since when they do.
+ * ones asked for a page at a time, and how long each is kept said as the events' reply gives it (`kept_days`). A door chosen lists only the events that hold it, and says since when they do.
  *
  * Each part is read on its own and fails in its own place, with Try again; a reply to a read before its last is dropped.
  * A filter draws the events alone, so a secret half typed stays.
@@ -18,6 +18,7 @@ import { askYes } from './common/dialog.js';
 import { buildElement } from './common/dom.js';
 import { utc } from './common/devices.js';
 import { doorName, signedInWords } from './common/doors.js';
+import { SECONDS_A_DAY, lengthSaid } from './common/durations.js';
 import { adminAddress } from './common/rail.js';
 import { filterSelect } from './activity-parts.js';
 import { connectedSection, readClients } from './connected.js';
@@ -151,7 +152,7 @@ function readEvents(at, older = false) {
         const names = new Map(data.people.map(person => [person.id, person.display_name]));
         const since = said.doors_since ? `Only sign-ins, failures and locks hold an address, since ${utc(said.doors_since)}: earlier ones, and invitations, grants and turning off, are under Any address.`
             : 'No event holds its address yet.';
-        return [eventFilters(at, data, said.kinds),
+        return [muted(`Each is kept ${lengthSaid(said.kept_days * SECONDS_A_DAY)}.`), eventFilters(at, data, said.kinds),
             state.adminPeople.events.door ? muted(since) : null,
             at.events.length ? table(['Time', 'Who', 'Kind', 'What'], at.events.map(event => [[utc(event.at),
                 whoOf(event, names), event.kind,
@@ -171,7 +172,7 @@ function showSignin(main) {
         section('Ways to sign in', 'ways', parts.ways),
         connectedSection(),
         section('Addresses', 'doors', parts.doors),
-        section('Sign-in events', 'events', muted('Sign-ins, invites, roles and passkeys, kept a year. Changes to a library are in ',
+        section('Sign-in events', 'events', muted('Sign-ins, invites, roles and passkeys. Changes to a library are in ',
             buildElement('a', { text: 'Activity', attrs: { href: adminAddress('activity', 'changes') } }), '.'), parts.events),
         parts.status]));
     readWays(at);

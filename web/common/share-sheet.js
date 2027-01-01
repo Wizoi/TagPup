@@ -1,8 +1,9 @@
 /**
  * Share publicly, a collection's (docs/plans/public-share-links.md, cut 2b): the sheet a collection's Share opens. The
- * admin (and this PC) sees, for a collection with no live link, its options -- a title, how long (1 day, 7 days, 30
- * days, or Never, which asks once more), "Show my name" (off), an optional passcode of 6 characters or more -- and Make
- * link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy and its QR
+ * admin (and this PC) sees, for a collection with no live link, its options -- a title, how long (the lifetimes the
+ * server takes and the one it gives unless another is chosen, `link_lifetimes` of the collection's reply,
+ * share_links.lifetimes; Never asks once more), "Show my name" (off), an optional passcode of SHORTEST_PASSCODE
+ * characters or more -- and Make link; once made, the address to give (the public door's, as the server says: never this PC's) with Copy and its QR
  * code to scan from the screen (web/common/qr.js, made here: the address leaves this PC only as the person gives it;
  * none when there is no public name, since a path alone opens nothing on another device). A collection
  * with a live link shows its address again with Copy (/api/shares/address, the admin's alone), its options, how many new
@@ -10,7 +11,8 @@
  * made.
  *
  * One write at a time (sharing.busy): a second press while one is sent does nothing, so rapid clicks make one
- * link. Someone with limits on a link is offered only what they allow (`link_limits` of the collection's reply).
+ * link. Someone with limits on a link is offered only what they allow (`link_limits` of the collection's reply); a
+ * reply that offers no lifetimes (their sharing turned off since the page was opened) shows what to ask instead.
  * After each write the collection is read again (/api/collections/photos, whose `link` the server counts) and the
  * sheet drawn from what it holds: a link revoked from Admin's Sharing meanwhile, or the collection deleted, is
  * said in the server's sentence and the sheet shows what is there now.
@@ -18,6 +20,7 @@
 import { api, failureSaid } from './api.js';
 import { askYes, holdFocus, releaseFocus, tellOwner } from './dialog.js';
 import { buildElement, replaceContent } from './dom.js';
+import { SECONDS_A_DAY, lengthSaid } from './durations.js';
 import { can } from './me.js';
 import { qrSvg } from './qr.js';
 /** The sheet's own state (both pages; this module alone writes it): `busy` while a link's write is sent (one at a time), `sheet`
@@ -27,8 +30,10 @@ import { openedPath, readCollections } from './collections-calls.js';
 
 /** What a person who may not share is told. */
 export const ASK_THE_ADMIN = 'Ask the admin to share this. Only the admin, or someone the admin allows, makes public links.';
-/** How long a link may last, as the server takes it (share_links.EXPIRY_DAYS), 30 days first chosen. */
-const HOW_LONG = [['1', '1 day'], ['7', '7 days'], ['30', '30 days'], ['never', 'Never']];
+/** How long a new link may last, [value, words] each: the lifetimes the server takes (`days` of share_links.lifetimes,
+ * null for none), within `limits` (link_tokens.limits: a sharer's longest, and no link without an end). */
+const howLong = ({ days }, limits) => days.filter(lasts => !limits || (lasts !== null && lasts <= limits.days))
+    .map(lasts => (lasts === null ? ['never', 'Never'] : [String(lasts), lengthSaid(lasts * SECONDS_A_DAY)]));
 const SHORTEST_PASSCODE = 6;
 
 /** May the person make public links: the admin (this PC's own door among them) or someone the admin allows (the server's `share`)? */
@@ -125,14 +130,17 @@ function linkParts(link, made) {
     ];
 }
 
-/** The options of a new link, and Make link; `limits` ({days, open, most, live}, the server's, or null) leaves out what
- * it would refuse, and says how many live links one person has at most. */
-function newLinkParts(kept, limits) {
-    const offered = HOW_LONG.filter(([value]) => !limits || Number(value) <= limits.days);
+/** The options of a new link, and Make link; `lifetimes` ({days, default}, the server's) the lengths offered, its
+ * default chosen, and `limits` ({days, open, most, live}, the server's, or null) leaves out what it would refuse, and
+ * says how many live links one person has at most. No lifetimes: the person may not share now, and is told whom to ask. */
+function newLinkParts(kept, limits, lifetimes) {
+    if (!lifetimes) return [buildElement('p', { className: 'share-note', text: ASK_THE_ADMIN })];
+    const offered = howLong(lifetimes, limits);
+    const chosen = String(lifetimes.default);
     const needed = limits
         ? `optional up to ${limits.open} photos, needed past that, ${limits.most} at most` : 'optional';
     const title = buildElement('input', { attrs: { type: 'text', maxlength: 80, value: kept.name, autocomplete: 'off' } });
-    const lasts = buildElement('select', {}, offered.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === '30' } })));
+    const lasts = buildElement('select', {}, offered.map(([value, words]) => buildElement('option', { text: words, attrs: { value, selected: value === chosen } })));
     const showName = buildElement('input', { attrs: { type: 'checkbox' } });
     const passcode = buildElement('input', { attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'None' } });
     const row = (words, control) => buildElement('label', { className: 'share-field' }, [buildElement('span', { text: words }), control]);
@@ -143,10 +151,11 @@ function newLinkParts(kept, limits) {
         buildElement('div', { className: 'share-actions' }, [make])];
 }
 
-function draw(kept, link, made = null, limits = null) {
+/** The sheet drawn from the collection's `reply`: its live link (with `made`, its address), or a new link's options. */
+function draw(kept, reply, made = null) {
     const sheet = sharing.sheet;
     if (!sheet || sheet.kept.id !== kept.id) return;
-    replaceContent(sheet.body, ...(link ? linkParts(link, made) : newLinkParts(kept, limits)));
+    replaceContent(sheet.body, ...(reply.link ? linkParts(reply.link, made) : newLinkParts(kept, reply.link_limits, reply.link_lifetimes)));
 }
 
 /**
@@ -156,7 +165,7 @@ function draw(kept, link, made = null, limits = null) {
 function redraw(kept, said, made = null) {
     return readCollections(openedPath(kept.id)).then(reply => (reply.link && !made ? addressOf(reply.link) : Promise.resolve(made))
         .then(given => {
-            draw(kept, reply.link, given, reply.link_limits);
+            draw(kept, reply, given);
             tell(said);
         }), err => {
         if (sharing.sheet) replaceContent(sharing.sheet.body);

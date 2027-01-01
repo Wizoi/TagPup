@@ -22,7 +22,7 @@
 
         <h2>I got an invite link. What do I do?</h2>
         <p>Open it and choose how you'll sign in: a password, a passkey, or Continue with Google. The link works once,
-            for 7 days.</p>
+            and not for ever: if it no longer works, ask the admin for a new one.</p>
 
         <h2>How do I sign in on another device?</h2>
         <p>A password works on any device. Passkeys sync through iCloud Keychain or Google Password Manager, and on a
@@ -45,7 +45,8 @@
             choose new ones from the link.</p>
 
         <h2>Keep me signed in, and signing out everywhere</h2>
-        <p>"Keep me signed in" keeps this device signed in for 30 days. On My account you can sign out of every other
+        <p>"Keep me signed in" keeps this device signed in after the browser is closed, until you sign out or the time
+            the admin set runs out; leave it off on a shared computer. On My account you can sign out of every other
             device, for example after using a shared computer.</p>
 
         <h2>What can I do here?</h2>
@@ -54,7 +55,7 @@
 
         <h2>Who sees my photos and data?</h2>
         <p>Only the people the admin lets in, and the admin. The privacy page, linked from the sign-in page, says what is
-            kept about you and for how long.</p>
+            kept about you and why.</p>
 
         <h2 id="passkeys">Passkeys</h2>
         <!-- Each entry's id is the address a page links to (web/signin/index.html, welcome.html, passkeys.html, add-phone.html): never change one. -->
@@ -76,8 +77,8 @@
         <p><strong>To test the device:</strong> go to
             <a href="https://webauthn.io" target="_blank" rel="noopener noreferrer">webauthn.io</a>, choose Register, then
             Authenticate. If it fails there too, the device is the cause, not TagPup.</p>
-        <p><strong>Then try again.</strong> A phone link (Add a phone) works once, for 10 minutes: make a new one on My
-            account at the private address. An invite link: ask the admin for a new one. On Your passkeys or the sign-in
+        <p><strong>Then try again.</strong> A phone link (Add a phone) works once, and only for a short while: make a new
+            one on My account at the private address. An invite link: ask the admin for a new one. On Your passkeys or the sign-in
             page: try again.</p>
         <p>A passkey works only at the address it was made on. The private address and the public address each need their
             own: Add a phone (the admin's; anyone else adds a passkey on Your passkeys at the address they use), on My

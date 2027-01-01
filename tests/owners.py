@@ -1115,6 +1115,11 @@ SCENARIOS = {
              "names each that is; a sharer asking past her longest link is told it, and once it is changed her next "
              "ask is refused in the new value's words and her Share sheet's reply, as the admin's, offers the "
              "lifetimes of now; a drop link's closing date past its longest is told that longest."),
+    "I133": ("apps", "A visitor not signed in reads the sign-in pages at the private and the public address, is told a "
+             "wrong password until the login locks, an invite unknown or past its end, a phone link unknown, and a "
+             "public link's and a drop link's passcode guessed until locked out: each says what to do, never how long "
+             "or how many tries; the admin makes an invite and reads when it ends from its reply, and the Share sheet "
+             "offers the lifetimes the server takes with its default chosen, at a desk's width and a phone's."),
     "I134": ("apps", "The admin at this PC shortens a session and the next request, a new session and a kept cookie "
              "read it; at the private address they are asked to confirm, then it is taken; each value's max + 1 and "
              "min - 1, the public address's capped admin and a proxy on this PC change nothing; a hand-edited file is "
@@ -1349,6 +1354,8 @@ _SCENARIO_FILES = {
     "I130": "test_the_admin_reads_every_security_value",
     "I131": "test_the_admin_reads_the_security_page_in_a_browser",
     "I132": "test_a_security_sentence_says_the_value_it_states",
+    "I133": ("test_a_visitor_is_told_no_length_or_limit test_the_admin_s_own_device_and_an_invite_wait_on_the_box_in_a_browser "
+             "test_the_admin_sees_the_share_sheet_in_a_browser"),
     "I134": "test_the_admin_changes_a_security_value",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
@@ -1704,6 +1711,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
+        "test_a_visitor_is_told_no_length_or_limit "
         "test_a_disk_running_low_warns_the_admin test_a_flood_at_the_public_address_leaves_this_pc_its_threads "
         "test_ten_guests_send_large_clips_at_once_and_the_door_keeps_its_threads "
         "test_a_new_invite_starts_a_persons_ways_in_afresh test_requests_to_join_expire_and_are_counted "

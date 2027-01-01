@@ -3,11 +3,11 @@
  * and last used, and Remove (POST /api/passkeys/remove); "Add a passkey on this device" makes one (POST
  * /api/passkeys/options, then /api/passkeys/add), named as the person types or after the device.
  *
- * Adding or removing one asks the person to confirm it's them first unless they did in the last 10 minutes, however
- * lately they signed in (409 `confirm`; accounts._passkeys_proven): the box over the page (web/common/confirm.js), then
+ * Adding or removing one asks the person to confirm it's them first unless they did within the server's window
+ * (accounts.RECENT_SIGN_IN), however lately they signed in (409 `confirm`; accounts._passkeys_proven): the box over the page (web/common/confirm.js), then
  * the request sent again: for an add, the options asked again and the passkey prompt with no other step.
  * A prompt the browser refuses right after the box (Safari's tap spent on the two requests) says "Confirmed. Press Add
- * a passkey again.": the next press, within the 10 minutes, asks nothing.
+ * a passkey again.": the next press, within that window, asks nothing.
  */
 import { api, failureSaid } from '../common/api.js';
 import { confirmedIfAsked, posted } from '../common/confirm.js';

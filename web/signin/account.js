@@ -12,14 +12,14 @@
  * Where you're signed in lists the session of this browser first, with no button of its own (Sign out below is its way),
  * then the others, each with Sign out (GET /api/account/sessions, POST /api/account/sessions/end; docs/plans/admin-redesign.md,
  * AR14): one is ended at a time, and the list drawn from the answer. A list that cannot be read says so in its place, and
- * everything else on the page goes on working. Signing out another device, one or all, more than 10 minutes after
- * signing in asks to confirm it's you first, in place (web/common/confirm.js), and is then sent once more; a press
+ * everything else on the page goes on working. Signing out another device, one or all, longer after signing in than
+ * the server's window (accounts.RECENT_SIGN_IN) asks to confirm it's you first, in place (web/common/confirm.js), and is then sent once more; a press
  * while the box is open does nothing.
  *
  * The admin signed in at the private address, with a public address set, is offered "Add a phone for the public
  * address" (docs/plans/add-a-phone-passkey.md): pressed, POST /api/account/phone-link makes a one-time link, shown with
- * its QR code (web/common/qr.js, drawn here) and Copy; the phone that opens it makes a passkey at the public address.
- * More than 10 minutes after signing in, the box that confirms it's you comes first (web/common/confirm.js).
+ * its QR code (web/common/qr.js, drawn here), Copy and when it ends (the reply's `expires_at`); the phone that opens it
+ * makes a passkey at the public address. Past that window, the box that confirms it's you comes first (web/common/confirm.js).
  *
  * A passkey added lately (`new_passkeys`: the server's window, accounts.NEW_PASSKEY_SHOWN) is shown in the Passkeys card,
  * each by its name, where it signs in and when it was added: whoever holds the password may have added it, and neither
@@ -30,6 +30,7 @@ import { confirmedIfAsked, posted } from '../common/confirm.js';
 import { deviceOf, utc } from '../common/devices.js';
 import { buildElement, isPlainClick, replaceContent } from '../common/dom.js';
 import { doorName } from '../common/doors.js';
+import { endSaid } from '../common/durations.js';
 import { rememberedLibrary } from '../common/library.js';
 import { accountOpenedFrom, signOut } from '../common/me.js';
 import { qrSvg } from '../common/qr.js';
@@ -289,6 +290,7 @@ function wire() {
         }
         byId('account-phone-link').value = reply.link;
         byId('account-phone-qr').replaceChildren(qrSvg(reply.link, 'QR code of the link for your phone'));
+        byId('account-phone-ends').textContent = `Good once, ${endSaid(reply.expires_at)}.`;
         byId('account-phone-made').hidden = false;
         phone.textContent = 'Make a new link';
     });

@@ -263,6 +263,7 @@ test("pressed twice quickly, one phone link is made and shown with its QR code; 
   assert.equal($("account-phone-made").hidden, false);
   assert.equal($("account-phone-link").value, LINK);
   assert.ok($("account-phone-qr").querySelector("svg.qr-code"), "its QR code, drawn in the page");
+  assert.equal($("account-phone-ends").textContent, "Good once, until 2026-12-20 18:40 UTC.", "its end, as the reply says it");
   const said = "To add a passkey, sign out and sign in again first: one is added only in the 10 minutes after a sign-in.";
   const stale = server(WARDEN).on(/\/api\/account\/phone-link$/, answer(400, { success: false, error: said }));
   const old = await open(stale);

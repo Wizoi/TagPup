@@ -1,6 +1,7 @@
 /**
  * Confirm it's you, in place (docs/plans/confirm-in-place.md): a way in -- a passkey added, a phone link made, an email
- * set, the Google client set or removed -- asked more than 10 minutes after the session was proven is refused 409 with
+ * set, the Google client set or removed -- asked longer after the session was proven than accounts.RECENT_SIGN_IN is
+ * refused 409 with
  * `confirm: true` and the `ways` the person may confirm by (tagpup/services/accounts.py `unconfirmed`). Instead of
  * signing out, the page shows "Confirm it's you" over itself: the password typed (POST /api/account/confirm), or a
  * passkey of theirs used (POST /api/account/confirm/passkey/options, then /api/account/confirm/passkey), and the action
@@ -9,7 +10,7 @@
  * `confirmedIfAsked(send)` wraps one action at its caller (Add a passkey, Add a phone, the Users page's email and Google
  * client), never inside api.js: `send()` resolves the reply or rejects with api.answered's refusal (`posted` makes such
  * a request under no library). A wrong password is said in the box, which stays open; a 401 (the session ended: the
- * fifth wrong password, Sign out everywhere elsewhere) is api.js's, which takes the page to sign in. With no way to
+ * wrong password that locks the login, Sign out everywhere elsewhere) is api.js's, which takes the page to sign in. With no way to
  * confirm by (a person who signs in by Google alone), the box offers Sign out. Cancelled, the refusal is the caller's to
  * say. One box at a time: a second refusal while it is open waits on it and is sent again on its answer. After a
  * confirm the action is sent once: a refusal then, of any kind, is the caller's to say, and no second box opens.

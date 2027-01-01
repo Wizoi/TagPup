@@ -1,5 +1,6 @@
 """The admin's own other device, and a new invite, wait on "Confirm it's you" in Admin, People, in a real browser
-(Integration, I106; docs/plans/door-hardening.md, DV6).
+(Integration, I106; docs/plans/door-hardening.md, DV6). The invite's link says when it ends, the `expires_at` of the
+reply that made it, never a length typed in the page (I133; docs/plans/security-page.md, SP3b).
 
 What the owner lives through: a second admin signed in at the private address on a desk and a tablet, an hour ago (a
 session as a taken one would be). On Wren's page they press New invite link: "Confirm it's you" opens over the page,
@@ -86,8 +87,13 @@ class TheAdminsOwnDeviceAndAnInviteWaitOnTheBox(TwoAdmins):
         page.locator(".confirm-box").wait_for(state="visible", timeout=SETTLED_MS)
         self.assertEqual([PC], [s["user_agent"] for s in accounts.sessions_of(self.accounts, self.wren)],
                          "Wren still signed in while the box is open")
-        self.confirmed_in_the_box(page, accounts.SIGN_IN_TO_INVITE, label + "-invite-confirm")
+        with page.expect_response(lambda reply: reply.url.endswith("/api/accounts/invite") and reply.ok) as made:
+            self.confirmed_in_the_box(page, accounts.SIGN_IN_TO_INVITE, label + "-invite-confirm")
         self.assertIn("/welcome#", page.locator(".users-link-text").input_value(timeout=SETTLED_MS))
+        ends = made.value.json()["expires_at"]   # the server's INVITE_LIFETIME on
+        self.assertIn("It works once, until %s UTC, and is shown only now." % ends.replace("T", " ")[:16],
+                      page.locator(".users-link").inner_text())
+        self.seen(page, label + "-invite-link")
         self.assertEqual([], accounts.sessions_of(self.accounts, self.wren))
 
         self.hours_on = 2

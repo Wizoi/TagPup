@@ -94,7 +94,7 @@ test("an hour after signing in, Add a phone asks Confirm it's you; the password 
   await flush(window, 4);
   assert.equal(box().length, 1, "the box over the page, no signing out");
   assert.match(box()[0].textContent, /Confirm it's you/);
-  assert.match(box()[0].textContent, /only in the 10 minutes/, "the server's sentence says why");
+  assert.ok(box()[0].textContent.includes(SIGN_IN_AGAIN), "the server's sentence says why, as it said it");
   assert.equal(choice("passkey"), null, "no passkey offered by a browser that cannot use one");
   await typed(window, box()[0].querySelector(".confirm-box-password"), PASSWORD);
   click(window, choice("password"));
@@ -287,7 +287,7 @@ test("a prompt the browser refuses right after the box says to press again; the 
   prompts.refuseCreate = false;
   click(window, $("signin-passkey"));
   await flush(window, 8);
-  assert.equal(box().length, 0, "no box within the 10 minutes");
+  assert.equal(box().length, 0, "no box within the server's window");
   assert.equal(asked(fake, "/api/account/confirm"), 1);
   assert.match($("passkeys-list").textContent, /Windows PC/);
 });
