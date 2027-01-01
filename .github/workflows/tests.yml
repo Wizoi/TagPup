@@ -120,10 +120,21 @@ jobs:
           echo "$dest" >> "$GITHUB_PATH"
           "$dest/exiftool.exe" -ver
 
-      - name: ffmpeg
+      # The one ffmpeg build locks/ffmpeg.json pins (BtbN's win64-gpl, as a server's installer puts it), read from the
+      # file alone, from the release of this repository that mirrors it, refused unless its SHA-256 is the pin's; its
+      # bin/ goes on the PATH, where tests/test_github_tests_what_a_server_installs.py asks it what the product does.
+      - name: ffmpeg, the build locks/ffmpeg.json pins
+        env:
+          REPO: ${{ github.repository }}
         run: |
-          choco install ffmpeg -y --no-progress > /dev/null
-          ffmpeg -version | head -1
+          read -r mirror asset sha256 entry <<< "$(python -c "import json; p = json.load(open('locks/ffmpeg.json')); b = p['win64-gpl']; print(p['mirror'], b['asset'], b['sha256'], b['ffmpeg'])")"
+          zip="$RUNNER_TEMP/$asset"
+          curl -sSfL -o "$zip" "https://github.com/$REPO/releases/download/$mirror/$asset"
+          echo "$sha256  $zip" | sha256sum -c -
+          python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
+          bin="$RUNNER_TEMP/$(dirname "$entry")"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/ffmpeg.exe" -version | head -1
 
       # ExifTool's answers and the corpus's photos and clips (tests/exiftool_replay.py, tests/corpus.py) carry over from
       # the last nightly run: a cache saved by a scheduled run is the default branch's, which every branch can read.
