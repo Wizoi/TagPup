@@ -316,6 +316,12 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         days = usage_store.read(self.place, lambda cursor: cursor.execute("SELECT bytes FROM sent_days").fetchall())
         self.assertEqual([(len(first),)], days)
 
+    def test_a_zip_past_the_mark_tells_every_photo_it_held(self):
+        """The mark is one photo; the album's ZIP holds three: the phone is told three, once, not the mark plus one."""
+        with mock.patch.object(usage, "MOST_FULL", 1):
+            self.zip_of_the_album()
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
+
     def test_the_albums_photos_opened_after_its_zip_are_the_same_photos(self):
         with mock.patch.object(usage, "MOST_FULL", 3):
             self.zip_of_the_album()
@@ -360,23 +366,43 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
 
 class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
     """Six links past the mark in one hour spend the kind's budget (alerts.PER_HOUR): the one not queued is asked again
-    at its next picture, never lost for the day."""
+    at its first picture RETELL_SECONDS later, never lost for the day and never asked at every picture; what it keeps of
+    the day stays bounded by its last mark."""
 
     def setUp(self):
         self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
+        self.now = datetime.datetime(2026, 12, 30, 9, 0, tzinfo=datetime.timezone.utc)
         for patched in (mock.patch.object(usage, "_taken", usage._Taken()), mock.patch.object(usage, "MOST_FULL", 1),
+                        mock.patch.object(usage, "_now", side_effect=lambda: self.now),
                         mock.patch.object(usage._Writer, "_start", return_value="not started")):
             patched.start()
             self.addCleanup(patched.stop)
+        self.link = (usage.LINK, "a link's hash")
 
-    def test_the_next_thing_taken_asks_again_until_it_is_queued(self):
-        link = (usage.LINK, "a link's hash")
+    def take(self, n):
+        return usage.served(self.link, usage.FULL, ("photo", n), home=self.home)
+
+    def test_the_first_picture_a_while_later_asks_again_until_it_is_queued(self):
         with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
-            usage.served(link, usage.FULL, ("photo", 1), home=self.home)
-            self.assertEqual([], usage.served(link, usage.FULL, ("photo", 2), home=self.home), "not queued: not told")
-            self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], usage.served(link, usage.FULL, ("photo", 3), home=self.home))
-            usage.served(link, usage.FULL, ("photo", 4), home=self.home)
+            self.take(1)
+            self.assertEqual([], self.take(2), "not queued: not told")
+            self.assertEqual([], self.take(3), "asked a moment ago: not asked again")
+            self.assertEqual(1, tell.call_count)
+            self.now += datetime.timedelta(seconds=usage.RETELL_SECONDS)
+            self.assertEqual([alerts.MANY_DOWNLOADS], [kind for kind, _ in self.take(4)])
+            self.take(5)
         self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
+
+    def test_a_budget_spent_all_day_keeps_the_day_bounded(self):
+        """alerts.tell answers False all day: each minute's first picture asks once, and the link's set stops at its
+        last mark plus one however many pictures follow."""
+        with mock.patch.object(alerts, "tell", return_value=False) as tell:
+            for n in range(40):
+                self.take(n)
+                if n % 10 == 9:
+                    self.now += datetime.timedelta(seconds=usage.RETELL_SECONDS)
+        self.assertEqual(4, tell.call_count, "the first past the mark, then once after each wait")
+        self.assertEqual(usage._Taken.marks(usage.FULL)[-1] + 1, len(usage._taken._things[(self.link, usage.FULL)]))
 
 
 if __name__ == "__main__":
