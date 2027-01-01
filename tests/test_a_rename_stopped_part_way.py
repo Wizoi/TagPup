@@ -53,6 +53,7 @@ import page_writes  # noqa: E402
 from tagpup.services import file_changes, file_only, tagging, photos as photo_actions  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import sync  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import roots as store_roots  # noqa: E402
 
@@ -249,6 +250,35 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         change = self.killed_at_unlink(2)
         self.assertIn(NEW_NAME, self.names())
         self.assert_renamed_at_the_next_start(change, 2)
+
+    def assert_a_sync_before_the_settle_finds_nothing(self, nth):
+        """The watcher's sync runs between the kill and the next start: the names the rename holds are neither new nor
+        missing (#6707), so no row is added for the temporary name and none removed or held as a copy."""
+        change = self.killed_at_unlink(nth)
+        before = self.rows("SELECT id, path FROM photos ORDER BY id")
+        queued = []
+
+        def queue(folders, new=False):
+            queued.append(folders)
+            result = file_changes.Result()
+            result.changed = len(folders)
+            return result
+        result = sync.sync(self.library, apply=True, queue=queue)
+        self.assertTrue(result.ok, result.message())
+        counts = result.details["counts"]
+        self.assertEqual((0, 0, 0, 0), (counts["new"], counts["ambiguous_rows"], counts["missing"],
+                                        result.details["changed"]["removed"]), counts)
+        self.assertEqual([], queued, counts)
+        self.assertGreater(counts["renaming"], 0)
+        self.assertFalse(result.details["in_step"], "a rename not finished is work left")
+        self.assertEqual(before, self.rows("SELECT id, path FROM photos ORDER BY id"))
+        self.assert_renamed_at_the_next_start(change, 2)
+
+    def test_a_sync_killed_in_the_first_pass_finds_no_new_photo_and_removes_none(self):
+        self.assert_a_sync_before_the_settle_finds_nothing(1)
+
+    def test_a_sync_killed_in_the_second_pass_finds_no_new_photo_and_removes_none(self):
+        self.assert_a_sync_before_the_settle_finds_nothing(2)
 
     def test_killed_moving_aside_the_file_in_its_way_both_are_where_they_go(self):
         shutil.copy2(self.a, self.new)

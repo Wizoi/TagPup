@@ -97,11 +97,11 @@ import time
 
 from tagpup.core import paths, runs, validation
 from tagpup.core.result import SHARE_AWAY, Result, Unavailable
-from tagpup.files import field_values, images, shares
+from tagpup.files import field_values, images, names, shares
 from tagpup.services import maintenance, refresh_rows, relink_photos, settings, thumbnails
 from tagpup.services import job_runs as recorded_runs
 from tagpup.services import roots as roots_service
-from tagpup.store import db, generations, job_runs, journal, mounts_seen, photo_fingerprints, schema
+from tagpup.store import db, file_journal, generations, job_runs, journal, mounts_seen, photo_fingerprints, schema
 from tagpup.store import faces as store_faces
 from tagpup.store import folders as store_folders
 from tagpup.store import photos as store_photos
@@ -550,6 +550,21 @@ def _sort_new(new, by_key, stops, ignored, ambiguous_files, roots, library_folde
             {spelling: count for spelling, count in review.values()}, ignored_files, held_back, outside)
 
 
+def _renaming(library):
+    """{paths.key: the path} of every name a rename not finished holds (tagpup.store.file_journal: a change of RENAMES still
+    planned, a process killed between a move's steps): each file's old and new name and the temporary one between its
+    two passes (names.temporary_name). The next start settles it (file_changes); until then a file under one of them is
+    not new, a row at one not missing, and its folder is not queued to index (the index would take the temporary name
+    for a photo of its own). One read of the unfinished changes, one of each such change's files."""
+    held = {}
+    for change in file_journal.unfinished(library.path):
+        if change.operation in file_journal.RENAMES:
+            for row in file_journal.files_of(library.path, change.id):
+                for path in (row.path, row.new_path):
+                    held.update({paths.key(name): name for name in (path, names.temporary_name(path))})
+    return held
+
+
 #: What a whole sync says when the home's mounts file cannot be read: it cannot tell a mount seen before from a folder
 #: emptied, so it removes nothing.
 MOUNTS_UNAVAILABLE_SENTENCE = ("%s: a mount under a root that is not mounted now cannot be told from a folder emptied, so "
@@ -620,6 +635,11 @@ def look(library, folder, fields, roots=(), ignored=()):
             not_looked_at += held
         missing, unseen = _unseen(by_key, on_disk, not_looked_at)
         not_looked_at += held_tops
+        # A rename stopped part way holds its names until the next start settles it: a row at one is not missing, a
+        # file under one not new (a temporary name is never a photo of its own, #6707).
+        renaming = _renaming(library)
+        held_rows = [found for found in missing if paths.key(found[1]) in renaming]
+        missing = [found for found in missing if paths.key(found[1]) not in renaming]
         changed, never_stamped, empty, read_empty = {}, 0, store_photos.read_empty(conn, folder), {}
         for key, (photo_id, path, mtime, size) in by_key.items():
             stamp = on_disk.get(key)
@@ -639,6 +659,8 @@ def look(library, folder, fields, roots=(), ignored=()):
         to_check = {found.path: photo_id for photo_id, found in owed.items()}
         owed_by = collections.Counter(reason for found in owed.values() for reason in found.reasons)
         new = {key: stamp for key, stamp in on_disk.items() if key not in by_key}
+        held_files = [key for key in new if key in renaming]
+        new = {key: stamp for key, stamp in new.items() if key not in renaming}
 
         # Moved: a missing row whose file turns up among the new ones. A folder alone also
         # looks for the rows of files moved in from elsewhere.
@@ -696,9 +718,9 @@ def look(library, folder, fields, roots=(), ignored=()):
     queued, review, ignored_files, held_back, outside = _sort_new(
         new, by_key, stops, ignored_by_key, ambiguous_files, {paths.key(r): r for r in roots}, library_folders)
     # Work the index owes is the index's, queued with its folder as a new file is; a folder held back (a file in it may
-    # be a copy of a missing photo) is not indexed until that is settled.
+    # be a copy of a missing photo), or one a rename not finished holds a name in, is not indexed until that is settled.
     to_index = {paths.key(f): f for f in queued}
-    held = {paths.key(f) for f in held_back}
+    held = {paths.key(f) for f in held_back} | {paths.key(os.path.dirname(name)) for name in renaming.values()}
     for path in to_check:
         to_index.setdefault(paths.key(os.path.dirname(path)), os.path.dirname(path))
     new_folders = sorted((f for key, f in to_index.items() if key not in held), key=paths.key)
@@ -729,7 +751,8 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "to_remove": len(removing), "to_remove_faces": sum(faces for faces, _named in removing.values()),
                 "to_remove_named": sum(named for _faces, named in removing.values()),
                 "folders_gone": sum(1 for _f, _n, gone in by_folder if gone), "roots_gone": len(roots_gone),
-                "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at)},
+                "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at),
+                "renaming": len(held_rows) + len(held_files)},
         ids={"changed": sorted(changed.values()), "read_empty": sorted(read_empty.values()),
              "to_write": sorted(reread[p] for p in to_write), "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
              "moved": sorted(id_of[paths.key(m["from"])] for m in moves),
@@ -847,7 +870,7 @@ def include(library, folder, roots, add, ignored=()):
 def in_step(counts, result=None):
     """Is the library in step with its folders by what a sync found (`counts`) and, once
     applied, did (`result`)? Nothing new, nothing changed, moved or to remove left unwritten, nothing
-    unreadable, no picture to check, no folder it could not look at (a mount under a root not confirmed among them:
+    unreadable, no picture to check, no name a rename not finished holds, no folder it could not look at (a mount under a root not confirmed among them:
     one not mounted, not answering, or remembered and named by no line of the mount table, retried in an hour as a
     share is, could_not_look). A missing file whose root sync could not confirm there (an unplugged drive), or found by
     a sync of one folder, does not count: it is reported, and removed by the next whole sync that confirms it. A sync
@@ -856,7 +879,7 @@ def in_step(counts, result=None):
         return False
     if (counts.get("new") or counts.get("unreadable") or counts.get("to_check") or counts.get("moved_changed")
             or counts.get("occupied")
-            or counts.get("ambiguous_rows") or counts.get("folders_not_looked_at")):
+            or counts.get("ambiguous_rows") or counts.get("folders_not_looked_at") or counts.get("renaming")):
         return False
     if result is None:
         return not (counts.get("to_write") or counts.get("moved") or counts.get("to_remove"))
@@ -930,7 +953,7 @@ def _what_it_looks_at(folder):
 
 #: What a sync's closing line counts, when it found any: what it found to do, and what it could not look at or read.
 SAID_FOUND = ("new", "changed", "moved", "missing", "to_remove", "unreadable", "to_check", "ambiguous_rows",
-              "folders_not_looked_at")
+              "renaming", "folders_not_looked_at")
 
 
 def _said(folder, apply, result, began, error=None):
