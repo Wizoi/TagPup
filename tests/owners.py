@@ -212,7 +212,12 @@ SCENARIOS = {
             "remembered, and no row under one named by no line of the mount table now, showing nothing of its own (the "
             "folder it is mounted on) or not answering is removed: the sync names it, is not in step and is tried again "
             "in an hour, as a share is; a dry run remembers nothing, and a mounts file that cannot be read removes "
-            "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever."),
+            "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever. "
+            "A root's very first whole sync, with the 2025 dataset not mounted, removes no row, records the mounts it "
+            "sees (none, for a root with no mount), says so and is tried again in an hour; the next removes what is "
+            "really gone, one undoable change; a sync whose record is not written holds again; a library added later at "
+            "a root of its own is first in its turn, one at a recorded root is not; on Windows no root waits and the "
+            "mounts file is never written."),
     "F26": ("files", "An index of a large folder on a Linux server while the watcher runs: reading its photos notifies "
             "nothing and no sync follows; a folder past the user's inotify watches or instances is not watched, said "
             "once in a sentence naming the limit and not asked again, the watches it took let go of; a folder made past "

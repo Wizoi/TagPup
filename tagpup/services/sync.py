@@ -50,7 +50,12 @@ folder scan's rule), and sorts what differs:
   when that walk too looked at every folder, did not find its file, paired it with no file as a
   move nor held it back, and confirmed its root -- a file dragged from a folder the first walk
   had not listed yet into one it had is in neither of that walk's listings, and is found by the
-  second (#2153). A library with nothing to remove is walked once. A folder renamed in
+  second (#2153). Off Windows a root whose mounts no applied whole sync of the library has recorded yet
+  (tagpup.store.mounts_seen: the very first sync of it, a library's or a root's added later, or a library's at a root
+  another library holds) removes nothing: a year's dataset not mounted then is
+  a folder emptied to the walk, with no mount seen before to say otherwise. That sync records the mounts it sees there,
+  says so, and is not in step, tried again in an hour as a share is; the next removes what is gone (#6769, M3).
+  A library with nothing to remove is walked once. A folder renamed in
   Explorer is paired as a move where its files' stamps or identities match; what is left
   unmatched is removed. A sync of one folder never removes: a file moved out of it may not
   have been looked for where it went. The removal is a skippable delete of the change
@@ -581,18 +586,47 @@ MOUNTS_UNAVAILABLE_SENTENCE = ("%s: a mount under a root that is not mounted now
                                "no row is removed, and the library is not in step, until it can be read.")
 
 
+#: Does a root whose mounts no applied whole sync has recorded remove nothing (#6769)? Off Windows, where a root can span
+#: mounts (tagpup.core.mounts); on Windows nothing is mounted under a folder, and no root waits for a record.
+A_ROOT_NOT_RECORDED_WAITS = os.name != "nt"
+
+#: What a whole sync says of a root whose mounts no applied whole sync has recorded yet.
+ROOT_NOT_RECORDED_SENTENCE = ("%s: no sync has recorded the mounts under this root yet, and a mount not mounted now "
+                              "cannot be told from a folder emptied, so no row is removed this time; an applied sync "
+                              "records them, and the next one removes what is gone.")
+#: What it says instead while a mount under such a root is not confirmed: no sync records the root until every one is.
+ROOT_KEPT_FIRST_SENTENCE = ("%s: no sync has recorded the mounts under this root yet, and a mount under it is not "
+                            "confirmed, which keeps it from being recorded: no row under this root is removed, wherever "
+                            "under it the file was, until an applied sync confirms every mount under it; the sync after "
+                            "that one removes what is gone.")
+
+#: What an applied whole sync says once it recorded a root's mounts for the first time.
+ROOTS_RECORDED_SENTENCE = ("The mounts under %d root(s) were recorded for the first time (%d mount(s) newly remembered), and no "
+                           "row was removed: the next sync removes what is gone.")
+
+#: What a whole sync found of the mounts under the tops it walked: the mount points to remember, those not confirmed,
+#: the tops held whole (their rows sorted, none removed), those of them held because no sync of the library had recorded
+#: their mounts, and the tops to record as looked at: each whose every mount the table names was confirmed.
+_MountsFound = collections.namedtuple("_MountsFound", "confirmed not_confirmed held_tops not_recorded looked")
+
+
 def _mounts_not_confirmed(library, tops):
-    """(the mount points under `tops` (the folders a whole sync walked that were there) to remember, those not
-    confirmed, the tops held whole): each mount shares.mounts_under did not confirm, given the mounts the home remembers
-    (tagpup.store.mounts_seen), its sentence logged; every top held when the mounts file cannot be read, said. Remembered:
-    each mount confirmed, and each on a network filesystem, named by the table and never looked at, so that one not
-    mounted at a later sync holds its rows too. One read of the mounts file, one of the mount table a top."""
+    """_MountsFound of `tops` (the folders a whole sync walked that were there): each mount shares.mounts_under did not
+    confirm, given the mounts the home remembers (tagpup.store.mounts_seen), its sentence logged; every top held when
+    the mounts file cannot be read, said; off Windows, each top no sync of the library has recorded the mounts under
+    held, said, and every top to record: each with no mount not confirmed under it, since one not confirmed is never
+    remembered, and a record beside it would let the next sync remove its rows once the table no longer names it (the
+    top stays first until a sync confirms every mount under it). Remembered: each mount confirmed, and each on a
+    network filesystem, named by the table and never looked at, so that one not mounted at a later sync holds its rows
+    too. Two reads of the mounts file, one of the mount table a top."""
+    path = mounts_seen.file_in(library.folder)
     try:
-        seen = mounts_seen.seen(mounts_seen.file_in(library.folder))
+        seen = mounts_seen.seen(path)
+        recorded = mounts_seen.recorded(path, library.file_key) if A_ROOT_NOT_RECORDED_WAITS else None
     except Unavailable as unavailable:
         logger.warning(MOUNTS_UNAVAILABLE_SENTENCE, unavailable)
-        return [], [], list(tops)
-    confirmed, not_confirmed = [], []
+        return _MountsFound([], [], list(tops), [], [])
+    confirmed, not_confirmed, not_recorded, looked = [], [], [], []
     for top in tops:
         found = shares.mounts_under(top, seen, FOLDER_WAIT)
         confirmed.extend(found.confirmed)
@@ -600,7 +634,14 @@ def _mounts_not_confirmed(library, tops):
         for point, sentence in found.not_confirmed:
             logger.warning("%s", sentence)
             not_confirmed.append(point)
-    return confirmed, not_confirmed, []
+        if recorded is None:
+            continue
+        if not mounts_seen.is_recorded(top, recorded):
+            logger.warning(ROOT_KEPT_FIRST_SENTENCE if found.not_confirmed else ROOT_NOT_RECORDED_SENTENCE, top)
+            not_recorded.append(top)
+        if not found.not_confirmed:
+            looked.append(top)
+    return _MountsFound(confirmed, not_confirmed, list(not_recorded), not_recorded, looked)
 
 
 def look(library, folder, fields, roots=(), ignored=()):
@@ -637,16 +678,16 @@ def look(library, folder, fields, roots=(), ignored=()):
 
         not_looked_at = unanswered + unlisted
         # A mount under a root not confirmed (tagpup.files.shares.mounts_under) is a folder not looked at: its rows are
-        # unseen, never missing, and the whole sync removes nothing. The mounts file unread, every top is held after the
-        # rows are sorted: they are paired with the new files as ever, and none is removed.
-        mounts_confirmed, held_tops = [], []
+        # unseen, never missing, and the whole sync removes nothing. The mounts file unread, or (off Windows) a root whose
+        # mounts no sync has recorded, the top is held after the rows are sorted: they are paired with the new files as
+        # ever, and none is removed.
+        mounts = _MountsFound([], [], [], [], [])
         if folder is None:
             away = {paths.key(top) for top in roots_gone + unanswered}
-            mounts_confirmed, held, held_tops = _mounts_not_confirmed(
-                library, [top for top in walked if paths.key(top) not in away])
-            not_looked_at += held
+            mounts = _mounts_not_confirmed(library, [top for top in walked if paths.key(top) not in away])
+            not_looked_at += mounts.not_confirmed
         missing, unseen = _unseen(by_key, on_disk, not_looked_at)
-        not_looked_at += held_tops
+        not_looked_at += mounts.held_tops
         # A rename stopped part way holds its names until the next start settles it: a row at one is not missing, a
         # file under one not new (a temporary name is never a photo of its own, #6707).
         renaming = _renaming(library)
@@ -764,6 +805,7 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "to_remove_named": sum(named for _faces, named in removing.values()),
                 "folders_gone": sum(1 for _f, _n, gone in by_folder if gone), "roots_gone": len(roots_gone),
                 "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at),
+                "roots_not_recorded": len(mounts.not_recorded),
                 "renaming": len(renamed_rows) + len(held_files)},
         ids={"changed": sorted(changed.values()), "read_empty": sorted(read_empty.values()),
              "to_write": sorted(reread[p] for p in to_write), "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
@@ -779,7 +821,7 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "missing_folders": [{"folder": f, "rows": n, "gone": gone} for f, n, gone in by_folder],
                 "roots_gone": roots_gone, "not_looked_at": sorted(not_looked_at, key=paths.key)},
         work={"edits": edits + moved_edits + removed_edits, "new_folders": new_folders, "removed": removing,
-              "mounts_confirmed": mounts_confirmed})
+              "mounts_confirmed": mounts.confirmed, "roots_looked_at": mounts.looked})
 
 
 def review(library, roots=(), ignored=(), adding=(), not_looked_at=None, within=None):
@@ -884,7 +926,7 @@ def in_step(counts, result=None):
     applied, did (`result`)? Nothing new, nothing changed, moved or to remove left unwritten, nothing
     unreadable, no picture to check, no name a rename not finished holds, no folder it could not look at (a mount under a root not confirmed among them:
     one not mounted, not answering, or remembered and named by no line of the mount table, retried in an hour as a
-    share is, could_not_look). A missing file whose root sync could not confirm there (an unplugged drive), or found by
+    share is, could_not_look; and a root whose mounts no sync had recorded, held by its first whole sync). A missing file whose root sync could not confirm there (an unplugged drive), or found by
     a sync of one folder, does not count: it is reported, and removed by the next whole sync that confirms it. A sync
     refused found nothing to say so."""
     if not counts:
@@ -903,13 +945,21 @@ def could_not_look(result):
     a folder that would not list, a mount under a root not confirmed, a folder on a network filesystem), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
     every one. What ends the daily `sync` job's run failed, so it is tried again in an hour, not a day later
     (tagpup.jobs.recurring, #2103)."""
-    folders = ((result.details or {}).get("counts") or {}).get("folders_not_looked_at") or 0
+    counts = (result.details or {}).get("counts") or {}
+    folders = counts.get("folders_not_looked_at") or 0
     if not folders:
         return None
-    return recorded_runs.Failure(recorded_runs.SHARE, "%d folder%s could not be looked at (a share that did not answer,"
-                                 " a folder that would not list, a mount under a root not confirmed, or a folder on a"
-                                 " network filesystem, never walked): the library is not in step."
-                                 % (folders, "" if folders == 1 else "s"))
+    first = counts.get("roots_not_recorded") or 0
+    said = []
+    if first:
+        said.append("No sync had recorded the mounts under %d root%s yet, so no row was removed. An applied sync that"
+                    " confirms every mount under a root records it (a mount not confirmed keeps a root from being recorded),"
+                    " and the sync after that removes what is gone." % (first, "" if first == 1 else "s"))
+    if folders > first:
+        said.append("%d folder%s could not be looked at (a share that did not answer, a folder that would not list, a"
+                    " mount under a root not confirmed, or a folder on a network filesystem, never walked)."
+                    % (folders - first, "" if folders - first == 1 else "s"))
+    return recorded_runs.Failure(recorded_runs.SHARE, " ".join(said)[:-1] + ": the library is not in step.")
 
 
 @roots_service.canonical_args("folder")
@@ -966,7 +1016,7 @@ def _what_it_looks_at(folder):
 
 #: What a sync's closing line counts, when it found any: what it found to do, and what it could not look at or read.
 SAID_FOUND = ("new", "changed", "moved", "missing", "to_remove", "unreadable", "to_check", "ambiguous_rows",
-              "renaming", "folders_not_looked_at")
+              "renaming", "folders_not_looked_at", "roots_not_recorded")
 
 
 def _said(folder, apply, result, began, error=None):
@@ -1085,12 +1135,17 @@ def _sync(library, folder, apply, fields, queue, roots, ignored, started):
             result.fail("queueing the new files' folders", "%s: %s" % (type(e).__name__, e))
     result.details["queued"] = queued
     result.details["in_step"] = in_step(counts, result)
-    confirmed = planned.work.get("mounts_confirmed") if planned is not None and planned.work else None
-    if folder is None and confirmed:
+    work = planned.work if planned is not None and planned.work else {}
+    confirmed, looked = work.get("mounts_confirmed") or [], work.get("roots_looked_at") or []
+    if folder is None and (confirmed or looked):
         try:
             # The home remembers each mount confirmed (its first day kept): one not mounted at a later sync holds back
-            # every row under it (_mounts_not_confirmed).
-            mounts_seen.record(mounts_seen.file_in(library.folder), confirmed, time.strftime("%Y-%m-%d", time.gmtime()))
+            # every row under it (_mounts_not_confirmed). Off Windows each root looked at is recorded with them, after
+            # the change is written: a sync stopped before removes nothing under a root it did not record.
+            mounts, roots = mounts_seen.record(mounts_seen.file_in(library.folder), confirmed,
+                                               time.strftime("%Y-%m-%d", time.gmtime()), library.file_key, looked)
+            if roots and counts.get("roots_not_recorded"):
+                logger.info(ROOTS_RECORDED_SENTENCE, roots, mounts)
         except Unavailable as unavailable:
             result.details["warnings"].append("The mounts under the roots were not remembered (%s); the next sync "
                                               "remembers them." % unavailable)
