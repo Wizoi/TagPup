@@ -65,7 +65,7 @@ class TheServer(unittest.TestCase):
     def start(self, problem, *args):
         printed = []
         with mock.patch.object(config, "ffmpeg_problem", return_value=problem), \
-                mock.patch.object(tagpup_web, "print", side_effect=lambda line, **kw: printed.append(line), create=True), \
+                mock.patch.object(tagpup_web.logs, "print", side_effect=lambda line, **kw: printed.append(line), create=True), \
                 mock.patch.object(tagpup_web.launcher, "make_way") as make_way, \
                 mock.patch.object(tagpup_web.runtimes, "retire_run_logs") as retire, \
                 mock.patch.object(tagpup_web.web, "bind_all", side_effect=OSError("in use")) as bind_all, \
