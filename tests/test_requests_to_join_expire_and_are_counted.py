@@ -17,8 +17,12 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_signing_in_with_google import PASSWORD, GoogleDoor  # noqa: E402
 
+from tagpup.core import durations  # noqa: E402
 from tagpup.services import accounts, alerts  # noqa: E402
 from tagpup.web import security  # noqa: E402
+
+#: What the expired requests' event says, in the words of how long a request is kept (ASKING_KEPT).
+EXPIRED = "%%d removed, %s after they asked or were turned away" % durations.said(accounts.ASKING_KEPT)
 
 HERE = "http://localhost"
 
@@ -63,7 +67,7 @@ class ARequestIsKeptAWeek(RequestsToJoin):
         self.said(self.asks(self.ROWAN, "41"), "waiting")
         [again] = self.listed(self.ROWAN)
         self.assertNotEqual(first["id"], again["id"], "a fresh request")
-        self.assertEqual(["1 removed, 7 days after they asked or were turned away"], self.expired_events())
+        self.assertEqual([EXPIRED % 1], self.expired_events())
 
     def test_a_turned_away_request_is_kept_a_week_from_its_turning_away(self):
         self.said(self.asks(self.ROWAN, "41"), "waiting")
@@ -208,7 +212,7 @@ class TwentyThrowawayAccountsAsk(RequestsToJoin):
         self.said(self.asks(self.JUNIPER, "50"), "waiting")
         self.assertEqual([("caller3@example.net", True), (self.JUNIPER, False)],
                          [(p["email"], bool(p["disabled"])) for p in accounts.people(self.accounts) if p["asked"]])
-        self.assertEqual(["19 removed, 7 days after they asked or were turned away"], self.expired_events())
+        self.assertEqual([EXPIRED % 19], self.expired_events())
 
     def test_an_address_is_taken_twice_a_day(self):
         for n in range(2):

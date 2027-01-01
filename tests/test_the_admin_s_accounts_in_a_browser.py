@@ -211,7 +211,7 @@ class TheAdminsAccountsInABrowser(TwoAdmins):
         asked.locator(".btn-primary").click()
         box = page.locator(".confirm-box")
         box.wait_for(state="visible", timeout=SETTLED_MS)
-        self.assertIn("an email is set only in the 10 minutes", box.inner_text(), "the server's sentence says why")
+        self.assertIn(accounts.SIGN_IN_TO_SET_AN_EMAIL, box.inner_text(), "the server's sentence says why")
         page.wait_for_timeout(250)   # the dialog's own scale-in
         self.shot(page, "desktop-users-confirm")
         box.locator(".confirm-box-password").fill(PASSWORD)

@@ -1158,8 +1158,7 @@ class AGuestDrops(RemoteDoor):
         self.assertNotIn(again["passcode"], str(listed), "the passcode is given once, never listed")
         status, told = self.admin_post("/api/drop/make", {"gathering": self.gathering,
                                                           "closes_at": soon(drop.MOST_DAYS + 1)})
-        self.assertEqual(400, status, "past a month")
-        self.assertEqual(30, drop.MOST_DAYS)
+        self.assertEqual((400, drop.closes()), (status, told.get("error")), "past its longest, told that longest")
         self.link(closes_at=soon(drop.MOST_DAYS - 1))
         # A link written with no passcode (as no make writes now) opens nothing: it fails closed.
         token = self.link()

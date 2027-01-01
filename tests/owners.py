@@ -1106,6 +1106,10 @@ SCENARIOS = {
              "security value in its group with its default, read from its constant at each ask and kept by no "
              "browser; the public address's capped admin, a viewer, a visitor and another address at this PC's door "
              "read nothing; a constant renamed or removed fails the catalogue, which types no number of its own."),
+    "I132": ("apps", "What asks the admin to confirm says the length the code keeps, and a link's lifetime not offered "
+             "names each that is; a sharer asking past her longest link is told it, and once it is changed her next "
+             "ask is refused in the new value's words and her Share sheet's reply, as the admin's, offers the "
+             "lifetimes of now; a drop link's closing date past its longest is told that longest."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1332,6 +1336,7 @@ _SCENARIO_FILES = {
     "I105": "test_a_link_someone_else_makes_is_capped_and_told test_the_admin_revokes_a_persons_links_in_a_browser "
             "test_a_sharer_is_offered_only_what_a_link_allows_in_a_browser",
     "I130": "test_the_admin_reads_every_security_value",
+    "I132": "test_a_security_sentence_says_the_value_it_states",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",
@@ -1695,7 +1700,8 @@ _SIZES = {
         "test_admin_updates_in_a_browser test_the_host_keeps_the_server_running "
         "test_the_server_switches_to_a_staged_release test_a_person_holds_back_an_update_at_most_a_day "
         "test_a_flood_of_refusals_leaves_its_count "
-        "test_the_owners_phone_is_told_in_one_plain_sentence test_the_admin_reads_every_security_value test_the_owner_closes_the_public_address test_the_owner_closes_the_public_address_in_a_browser "
+        "test_the_owners_phone_is_told_in_one_plain_sentence test_the_admin_reads_every_security_value "
+        "test_a_security_sentence_says_the_value_it_states test_the_owner_closes_the_public_address test_the_owner_closes_the_public_address_in_a_browser "
         "test_the_owner_hears_the_public_address_went_dark "
         "test_a_script_that_takes_every_original_is_told_once test_every_route_that_serves_bytes_is_counted_or_says_why "
         "test_github_tests_what_a_server_installs "
