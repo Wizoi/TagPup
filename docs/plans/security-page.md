@@ -81,8 +81,8 @@ topic; the security file's full path at a remote door.
   is above 0. A test per editable value that its max + 1 and min - 1 are refused.
 - **Cross-value rules, asked in the one write and at each read**: SHORT_SESSION <= LONG_SESSION <= MOST_SESSION; a
   public link's default is finite and among EXPIRY_DAYS; a sharer's default link lifetime is the lesser of that default
-  and SHARER_DAYS; if the owner makes MOST_LOUD editable (Q5), MOST_FULL and MOST_VIEWS each below MOST_LOUD (the louder
-  mark stays the second).
+  and SHARER_DAYS; MOST_LOUD stays shown only (Q5), and MOST_FULL's and MOST_VIEWS' ceilings, their defaults,
+  keep each below it (the louder mark stays the second).
 - **A lowered cap reaches what is open, a raised one what is used**: by the check at use above, a hand edit as surely
   as the page; the first request past a lowered end is 401; a raised length reaches a session at its next touch. Share
   links and drop links keep the end they were made with, and the page says so. A test that an outstanding phone link's
@@ -114,7 +114,7 @@ every `Limit`, MIN_PASSWORD, COST, DOOR_SIDE, PICTURE_SECONDS, KNOWN_KEPT, and e
 the reconciling (2027-01-01), each by the rule that put its sibling here: SHARER_LIVE (as SHARER_MOST), FULL_SIDE and
 FULL_SHARE (what counts as a download: they decide what MOST_FULL counts, not who may take it), ZIP_WAITS_SECONDS (a
 decode's wait), RETELL_SECONDS (an alert's retelling), and alerts.HIGH, the louder alerts' priority (4; the main
-session, 2026-12-31: 5 breaks through do-not-disturb); MOST_LOUD too unless the owner answers Q5 yes.
+session, 2026-12-31: 5 breaks through do-not-disturb); MOST_LOUD too (owner, Q5, 2027-01-01: "Show only").
 
 ## Reconciled with the trunk (2027-01-01, at 1b77ff6af)
 
@@ -151,6 +151,7 @@ not.
   link (5,000, at priority 4), joins the editable alert thresholds, 1,000 to 5,000 [5,000], kept above MOST_FULL and
   MOST_VIEWS; or it stays shown only. Recommended: editable (it is an alert threshold, as the owner's answer to Q2 lists
   them, and lowering it only tells the phone sooner).
+  Owner, 2027-01-01 (AskUserQuestion, verbatim): "Show only". MOST_LOUD stays a constant, shown on the page.
 
 Decision for SP1, SP2, SP3a, SP3b: owner, 2026-12-31: "Show, some editable" (every value shown, grouped, read from its
 one owner) and "Plan now, build after release".
@@ -190,7 +191,7 @@ integration-contracts.md, tests/owners.py (every unit). SP2 and SP3a may run sid
   request, at the private address asked to confirm then taken, a hand-edited file ignored entry by entry, a lowered cap ends an open session at its next request, a phone
   link unchanged.
 - **SP4b, the links and the alarms** (after SP4a): the link default, SHARER_DAYS, the drop's longest, MOST_FULL,
-  MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable (MOST_LOUD too as Q5 is answered), constants deleted,
+  MOST_VIEWS, MANY_PHOTOS_A_DAY, PER_HOUR and PER_DAY editable (MOST_LOUD shown only, Q5), constants deleted,
   readers switched, the cross-value rules for links (and the marks'), the tests that patch them moved to the leaf's
   seam; a scenario: each read at use, the sheet's default follows the value, a lowered budget does not
   silence the change alert.
