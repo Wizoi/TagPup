@@ -5,7 +5,10 @@ The owner's scenario: on a Linux server the owner adds a folder on an NFS or SMB
 while its folder was on this machine's disk is later an NFS mount. A look at a network filesystem is not bounded on
 Linux (nothing there is a share), so a folder on one is refused where a root is added, in a sentence naming its kind,
 and a placed one is not walked: said, not looked at, its rows kept. On Windows there is no table and nothing changes.
+"Not looked at" is watched at every look that could reach the network filesystem (watching_looks): the stat, lstat,
+readlink and listing of a folder, and a resolve of where a link leads, which looks at every name of a path.
 """
+import contextlib
 import os
 import sys
 import unittest
@@ -22,7 +25,7 @@ import roots_library as rl  # noqa: E402
 from tagpup import config  # noqa: E402
 from tagpup.core import mounts, paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import metadata, shares  # noqa: E402
+from tagpup.files import images, metadata, shares  # noqa: E402
 from tagpup.services import job_runs as recorded_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
@@ -41,7 +44,9 @@ def _whole(_reader, file_paths, people=None, bakes=False):
 class ARootOnANetworkMount(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self, prefix="network_")
-        self.pictures = os.path.join(self.home.root, "Pictures")
+        # Where the home really is: a mount table names folders so, and a Windows temporary folder may be spelled short.
+        self.base = os.path.realpath(self.home.root)
+        self.pictures = os.path.join(self.base, "Pictures")
         self.harbour = os.path.join(self.pictures, "2025 Harbour")
         os.makedirs(self.harbour)
         self.db_path = self.home.library("library.db")
@@ -59,7 +64,7 @@ class ARootOnANetworkMount(unittest.TestCase):
         def spelled(folder):
             return os.path.realpath(folder).replace(os.sep, "/").replace(" ", chr(92) + "040")
         with open(self.table, "w", encoding="utf-8") as out:
-            for n, (point, kind) in enumerate([(self.home.root, "ext4")] + list(lines)):
+            for n, (point, kind) in enumerate([(self.base, "ext4")] + list(lines)):
                 out.write("%d 1 0:%d / %s rw,relatime shared:%d - %s server:/export/%d rw\n"
                           % (30 + n, 60 + n, spelled(point), n + 1, kind, n))
 
@@ -87,6 +92,42 @@ class ARootOnANetworkMount(unittest.TestCase):
         finally:
             conn.close()
 
+    @contextlib.contextmanager
+    def watching_looks(self, point):
+        """[(the look, the path)] of each look at `point` or under it, while the block runs: os.stat, os.lstat,
+        os.readlink and os.scandir of it, os.path.realpath of it (which looks at each name of the path), a listing
+        (shares.listing) and the walk's look at a folder's entry (images.walks_into, which stats it)."""
+        looked = []
+
+        def note(name, path):
+            try:
+                spelled = os.fsdecode(path)
+            except TypeError:
+                return
+            if paths.same(spelled, point) or paths.is_under(spelled, point):
+                looked.append((name, spelled))
+
+        def watched(owner, name):
+            look = getattr(owner, name)
+
+            def watching(path, *args, **kwargs):
+                note(name, path)
+                return look(path, *args, **kwargs)
+            return mock.patch.object(owner, name, watching)
+
+        walks_into = images.walks_into
+
+        def walks(entry):
+            note("walks_into", entry.path)
+            return walks_into(entry)
+
+        with contextlib.ExitStack() as stack:
+            for owner, name in ((os, "stat"), (os, "lstat"), (os, "readlink"), (os, "scandir"), (os.path, "realpath"),
+                                (shares, "listing")):
+                stack.enter_context(watched(owner, name))
+            stack.enter_context(mock.patch.object(images, "walks_into", walks))
+            yield looked
+
     def run_sync(self):
         with mock.patch("tagpup.files.field_values.Fields.whole", side_effect=_whole):
             return sync.sync(self.library, apply=True, roots=[self.pictures])
@@ -111,7 +152,7 @@ class ARootOnANetworkMount(unittest.TestCase):
                 self.assert_refused_as_a_root(self.harbour, kind)
 
     def test_a_folder_reached_through_a_link_onto_an_nfs_mount_is_refused_by_where_it_leads(self):
-        nas = os.path.join(self.home.root, "nas")
+        nas = os.path.join(self.base, "nas")
         os.rename(self.pictures, nas)
         if sys.platform == "win32":
             import _winapi
@@ -119,7 +160,9 @@ class ARootOnANetworkMount(unittest.TestCase):
         else:
             os.symlink(nas, self.pictures, target_is_directory=True)
         self.mounted((nas, "nfs4"))
-        self.assert_refused_as_a_root(self.pictures, "nfs4")
+        with self.watching_looks(nas) as looked:
+            self.assert_refused_as_a_root(self.pictures, "nfs4")
+        self.assertEqual([], looked, "the check looked at the network filesystem the link leads to")
 
     def test_a_placed_root_now_on_an_nfs_mount_is_not_walked_and_keeps_its_rows(self):
         gone, _kept = self.photos("IMG_0001.jpg", "IMG_0002.jpg")
@@ -127,13 +170,14 @@ class ARootOnANetworkMount(unittest.TestCase):
         with open(os.path.join(self.harbour, "IMG_0003.jpg"), "wb") as handle:
             handle.write(b"jpeg new")
         self.mounted((self.pictures, "nfs4"))
-        listed = mock.patch.object(shares, "listing", wraps=shares.listing)
-        with self.assertLogs("tagpup.services.sync", "INFO") as logs, listed as listing:
+        with self.assertLogs("tagpup.services.sync", "INFO") as logs, self.watching_looks(self.pictures) as looked:
             result = self.run_sync()
+            # A route that asks of a folder under it, as the pages do, and one that knows the folder did not answer.
+            for state in (None, "unanswered"):
+                refused = photo_actions.folder_refusal(self.harbour, state)
+                self.assertIn("is on a network filesystem (nfs4)", refused.refused)
         self.assertTrue(result.ok, result.message())
-        self.assertEqual([], [call for call in listing.call_args_list
-                              if paths.is_under(call.args[0], self.pictures) or paths.same(call.args[0], self.pictures)],
-                         "a folder on the network filesystem was listed")
+        self.assertEqual([], looked, "the network filesystem was looked at")
         counts = result.details["counts"]
         self.assertEqual((0, 0, 1), (result.details["changed"]["removed"], counts["new"], counts["folders_not_looked_at"]),
                          counts)

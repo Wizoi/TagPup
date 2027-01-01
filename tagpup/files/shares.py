@@ -457,19 +457,70 @@ ON_A_NETWORK_FILESYSTEM_SENTENCE = ("%s is on a network filesystem (%s): TagPup 
                                     "container), or copy the photos onto a disk of this one.")
 
 
+#: How many links _real follows before it takes the rest of a path as it is spelled: Linux's own bound (MAXSYMLINKS), so
+#: links in a loop end it, as os.path.realpath ends.
+_LINKS_FOLLOWED = 40
+#: How Windows begins a junction's target (os.readlink): a path with no limit on its length.
+_LONG_PREFIX = "\\\\?\\"
+
+
+def _components(path):
+    """(its anchor: "/", a drive's "C:\\", or "" for a relative path; [its names]) of `path`, with no look. A path as
+    Windows gives a junction's target (os.readlink: "\\\\?\\C:\\...") is taken as the plain one."""
+    if os.altsep:
+        path = path.replace(os.altsep, os.sep)
+    if path.startswith(_LONG_PREFIX):
+        path = path[len(_LONG_PREFIX):]
+    drive, rest = os.path.splitdrive(path)
+    anchor = drive + os.sep if rest.startswith(os.sep) else drive
+    return anchor, [name for name in rest.split(os.sep) if name not in ("", os.curdir)]
+
+
+def _real(folder, table):
+    """(where `folder` really is, the kind of the network's or program's filesystem (mounts.remote) it is on, or None) by
+    `table` (mounts.read), with no look at anything on one: each name of the path is asked of the table (mounts.on)
+    before it is looked at, a link followed where it leads a name at a time (os.readlink), and the first name on a
+    network filesystem ends it, the rest taken as spelled. Not os.path.realpath, which looks at every name of the path
+    (lstat), the mount's point and all below it, on the calling thread with no bound: a hard NFS mount whose server
+    stopped answering would hold the very check that keeps it from being looked at."""
+    anchor, rest = _components(folder if os.path.isabs(folder) else os.path.join(os.getcwd(), folder))
+    real, links = anchor, 0
+    while rest:
+        name = rest.pop(0)
+        if name == os.pardir:
+            real = os.path.dirname(real)
+            continue
+        real = os.path.join(real, name)
+        mount = mounts.on(real, table)
+        if mount is not None and mounts.remote(mount.kind):
+            return os.path.join(real, *rest), mount.kind
+        if links == _LINKS_FOLLOWED:
+            continue
+        try:
+            target = os.readlink(real)
+        except OSError:     # not a link, or not there: taken as it is spelled, as os.path.realpath takes it
+            continue
+        links += 1
+        anchor, names = _components(target)
+        real = anchor or os.path.dirname(real)
+        rest = names + rest
+    mount = mounts.on(real, table)
+    return real, (mount.kind if mount is not None and mounts.remote(mount.kind) else None)
+
+
 def network_kinds(folders):
     """{paths.key(folder): its filesystem's kind ("nfs4", "cifs", "fuse.sshfs")} of each of `folders` on a network's or a
-    program's filesystem (mounts.remote): the mount it is on (mounts.on) where it really is, a folder reached through
-    a link by where it leads (os.path.realpath), as _under compares a root with the table. One read of the mount table
-    (which raises the OSError of a read that fails: no folder is taken as local from a table not read); {} on
+    program's filesystem (mounts.remote): the mount it is on where it really is, a folder reached through a link by
+    where it leads, as _under compares a root with the table; nothing on one looked at (_real). One read of the mount
+    table (which raises the OSError of a read that fails: no folder is taken as local from a table not read); {} on
     Windows, where there is none, with no look."""
     table = mounts.read()
     if not table:
         return {}
     found = {}
     for folder in folders:
-        kind = mounts.on(os.path.realpath(folder), table).kind
-        if mounts.remote(kind):
+        kind = _real(folder, table)[1]
+        if kind is not None:
             found[paths.key(folder)] = kind
     return found
 
