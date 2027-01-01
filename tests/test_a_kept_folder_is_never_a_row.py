@@ -13,9 +13,11 @@ TagPup made in one: tests/test_doctor.py.)
 Fails with the walk's skip taken out (images.NEVER_WALKED empty): the outer library's sync took the photo kept in
 the inner root's bin for its row of it moved there, and listed four folders to review; the Folders tab listed them.
 """
+import io
 import os
 import sys
 import unittest
+import zipfile
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +28,7 @@ from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import NotFound  # noqa: E402
 from tagpup.files import field_values, images, recycle_bin  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import thumbnails  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import sync as sync_service  # noqa: E402
 
@@ -97,12 +100,21 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         self.assertEqual(1, len(kept_photo))
         with self.assertRaises(NotFound) as refused:
             photo_actions.page_copy(kept_photo[0])
-        self.assertEqual(photo_actions.IN_THE_BIN, str(refused.exception))
+        self.assertEqual(paths.IN_THE_BIN, str(refused.exception))
         clip = os.path.join(os.path.dirname(kept_photo[0]), "clip.mp4")
         with open(clip, "wb") as f:
             f.write(b"\0" * 64)
         with self.assertRaises(NotFound):
             photo_actions.video_at(clip)
+        # By a row's id: a row an older TagPup made of the kept file (the doctor's check names it) is never drawn, nor
+        # sent in an album's download.
+        photo_id = self.outer.photo(None, None, taken="2024:02:01 10:00:00", at=kept_photo[0])
+        with self.assertRaises(NotFound) as refused:
+            thumbnails.serve(self.outer.library, photo_id, lambda: None)
+        self.assertEqual(paths.IN_THE_BIN, str(refused.exception))
+        with zipfile.ZipFile(io.BytesIO(b"".join(photo_actions.originals_zip(kept_photo)))) as sent:
+            self.assertEqual([photo_actions.NOT_INCLUDED], sent.namelist())
+            self.assertIn(paths.IN_THE_BIN_NOTE, sent.read(photo_actions.NOT_INCLUDED).decode("utf-8"))
 
     def test_the_outer_library_counts_and_expires_only_its_own_tops_kept_folder(self):
         found, away = recycle_bin.deleted_folders([self.root])

@@ -553,7 +553,7 @@ def page_copy(photo_path, max_size=None, upright=True):
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
     if paths.in_bin(photo_path):
-        raise NotFound(IN_THE_BIN)
+        raise NotFound(paths.IN_THE_BIN)
     if shares.reachable_stamp(photo_path) is None:
         raise NotFound(NO_FILE)
     if max_size:
@@ -578,8 +578,6 @@ Video = collections.namedtuple("Video", "path size mtime content_type")
 
 #: Why a video's bytes are not read while a delete of its file is under way (recycle_bin.being_deleted): a 409.
 BEING_DELETED = "This video is being deleted."
-#: Why a file in the TagPup bin (paths.in_bin) is never served, asked beside each being_deleted: a 404.
-IN_THE_BIN = "This file was deleted: TagPup keeps it in its bin, and never shows it."
 #: Why a path that names no clip by its name (images.is_clip) is not served as one: a 400, and its file is not looked at.
 NOT_A_CLIP = "This file is not a video."
 
@@ -681,7 +679,7 @@ def video_at(path, gone="This video's file is not there."):
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
     if paths.in_bin(path):
-        raise NotFound(IN_THE_BIN)
+        raise NotFound(paths.IN_THE_BIN)
     stamp = shares.reachable_stamp(path, "video")
     if stamp is None:
         raise NotFound(gone)
@@ -917,10 +915,14 @@ def originals_zip(files):
     """The bytes of a ZIP of the files `files` (native paths, in order), made as it is sent (_sent_zip): each file read
     a READ_PIECE at a time through shares.read_span against the stamp it was looked at with (a share that stops
     answering is bounded, never a request stalled). Names are each file's own, made unique without case. A file gone,
-    on a share that is away, unreadable, or changed while read is named in NOT_INCLUDED, and why."""
+    on a share that is away, unreadable, or changed while read is named in NOT_INCLUDED, and why; so is one in the
+    TagPup bin (paths.in_bin), never looked at."""
     def entries():
         taken = {NOT_INCLUDED.casefold()}
         for path in files:
+            if paths.in_bin(path):         # a row an older TagPup made in a kept folder: never its bytes
+                yield os.path.basename(path), None, paths.IN_THE_BIN_NOTE
+                continue
             stamp = shares.stamp_of(path)
             why = shares.not_stamped(stamp)
             if why is not None:

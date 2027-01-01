@@ -147,6 +147,11 @@ def keyed_under(path_key, folder_key):
 #: walk's skip (tagpup.files.images.walks_into), a root's refusal (tagpup.core.validation), the doctor's check and every
 #: answer that serves a file's bytes (in_bin) read it.
 DELETED_FOLDER = ".tagpup-deleted"
+#: Why a file in the TagPup bin (in_bin) is never served, by path or by a row's id: a 404 (tagpup.services.photos,
+#: tagpup.services.thumbnails).
+IN_THE_BIN = "This file was deleted: TagPup keeps it in its bin, and never shows it."
+#: What a ZIP's note says of a file in the TagPup bin (tagpup.services.photos.originals_zip): none of its bytes sent.
+IN_THE_BIN_NOTE = "deleted: TagPup keeps it in its bin, and never sends it"
 
 #: What separates the parts of a path, native or a row's (ROW_SEP): "/" everywhere, and "\\" too on Windows.
 _PARTS = re.compile(r"[\\/]" if os.sep == "\\" else "/")
