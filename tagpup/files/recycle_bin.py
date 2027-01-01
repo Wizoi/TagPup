@@ -1000,7 +1000,9 @@ def _kept_not_kept(source, why):
 def _delete_kept(source, size, for_good, keeping):
     """Delete the file `source` of `size` bytes into the TagPup bin: renamed (names.move, never a copy) to
     <top>/DELETED_FOLDER/<UTC day>/<its path below the top>, the top the highest folder of its root on its own
-    filesystem (_top_of), a second of one name on one day named by _free_name. First what is past the age there goes
+    filesystem (_top_of), a second of one name on one day numbered as _free_name numbers (names.numbered), and one
+    found there under a name already (a delete killed between the move's link and its unlink) finished by
+    names.finish_move, so the settle's second send keeps it once. First what is past the age there goes
     (_expire_kept). Asked, NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
     `keeping`'s roots (or there is no `keeping`), when it is larger than the cap (deleted.cap_percent of its disk), when the
     kept folder's bytes with it would pass the cap, and when its volume will not move it (names.MoveRefused). A kept or
@@ -1039,8 +1041,14 @@ def _delete_kept(source, size, for_good, keeping):
         if not _plain_folder(st) or st.st_dev != device:
             raise OSError(NOT_OURS % part)
         part = os.path.dirname(part)
+    n = 1
     while True:
-        target = _free_name(wanted)
+        target = names.numbered(wanted, n)
+        if os.path.lexists(target):            # a name taken, a link at it too (_free_name's rule) ...
+            if names.finish_move(source, target):
+                break          # ... by this file: a delete killed between the move's link and its unlink, finished
+            n += 1
+            continue
         try:
             names.move(source, target)
             break

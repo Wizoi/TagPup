@@ -21,7 +21,8 @@ so a link planted at the kept name with nothing behind it was taken as free and 
 (test_a_planted_link_at_the_kept_name_is_passed_over hung); a name taken between the look and the move was numbered
 from the taken name ("IMG_0001 (3) (2).jpg"); a link planted as a folder of the day was moved through
 (test_a_link_planted_as_a_folder_of_the_day_...); and a listing's DirEntry gives st_dev 0 on Windows, so nothing was
-summed or expired where the kept arm runs there.
+summed or expired where the kept arm runs there; and a delete killed between the move's link and its unlink was kept
+twice by the settle's send (test_killed_between_the_moves_link_and_its_unlink_...).
 """
 import datetime
 import os
@@ -41,7 +42,7 @@ import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import field_values, recycle_bin, shares  # noqa: E402
+from tagpup.files import field_values, names, recycle_bin, shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import file_changes, job_runs  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
@@ -131,14 +132,13 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertTrue(self.delete(again).ok)
         third_id, third = self.photo("2026 Harbour", "IMG_0001.jpg")
         # Another delete takes "(3)" between this one's look and its move: this one is kept as "(4)".
-        free_name = recycle_bin._free_name
+        move = names.move
 
-        def taken_meanwhile(target):
-            name = free_name(target)
-            if name.endswith("(3).jpg"):
-                make_jpeg(name, size=(8, 8))
-            return name
-        with mock.patch.object(recycle_bin, "_free_name", side_effect=taken_meanwhile):
+        def taken_meanwhile(source, target):
+            if target.endswith("(3).jpg"):
+                make_jpeg(target, size=(8, 8))
+            return move(source, target)
+        with mock.patch.object(names, "move", side_effect=taken_meanwhile):
             self.assertTrue(self.delete(third).ok)
         folder = os.path.join(os.path.basename(self.today), "2026 Harbour")
         self.assertEqual([os.path.join(folder, name) for name in
@@ -204,6 +204,23 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertFalse(self.held(photo_id))
         self.assertEqual([os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0001.jpg")],
                          self.kept_files())
+
+    def test_killed_between_the_moves_link_and_its_unlink_the_settles_send_keeps_it_once(self):
+        # On Linux names.move links the kept name and then unlinks the photo's: killed between the two, the photo is at
+        # its path and in the bin, one file under two names. The settle finds it there and sends it again.
+        photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        self.assertTrue(self.delete(path).ok)          # a first of its name that day, kept
+        photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        second = os.path.join(self.today, "2026 Harbour", "IMG_0001 (2).jpg")
+        os.link(path, second)                          # the kill: linked, not yet unlinked
+        result = self.delete(path)
+        self.assertTrue(result.ok, result.message())
+        self.assertFalse(os.path.exists(path))
+        self.assertFalse(self.held(photo_id))
+        self.assertEqual(1, os.stat(second).st_nlink)
+        folder = os.path.join(os.path.basename(self.today), "2026 Harbour")
+        self.assertEqual([os.path.join(folder, "IMG_0001 (2).jpg"), os.path.join(folder, "IMG_0001.jpg")],
+                         self.kept_files(), "kept once, never under a third name")
 
     # ---- asked -----------------------------------------------------------------------------
 
