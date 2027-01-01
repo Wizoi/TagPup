@@ -263,6 +263,8 @@ NEEDS = {
                    "/api/activity/logs/<name>/download"),
     **_each(ADMIN, "/api/activity/home /api/activity/libraries"),
     **_each(ADMIN, "/api/activity/attention /api/activity/overview"),
+    # Every security value with its default (docs/plans/security-page.md): the admin's, never the public door's capped one.
+    **_each(ADMIN, "/api/activity/security"),
     **_each(ADMIN, "/api/activity/storage"),
     **_each(ADMIN, "/api/activity/changes /api/activity/looked"),
     **_each(ADMIN, "/api/activity/batches/cancel /api/activity/resources/dismiss /api/activity/jobs/run "

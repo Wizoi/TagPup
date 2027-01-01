@@ -47,6 +47,9 @@ raw, downloaded) show background work. What it asks:
 - GET /api/activity/home and /api/activity/libraries: what the home is now (tagpup.services.home_status): the doors and
   who is signed in at each, the version running and installed, the last hand-over's time, the values fixed outside the
   pages; and a row a library. Asked as a tab is shown, never by the page's poll.
+- GET /api/activity/security: every security value, grouped by what it protects, each with its default
+  (tagpup.services.security_values, docs/plans/security-page.md), the values held in tagpup/web, tagpup.logs and
+  tagpup.jobs given to it as a `Held` read from their constants at each ask; never kept by a browser (no-store).
 - GET /api/activity/attention: what waits for the admin and how many (activity.attention), one item per cause: the
   Admin entry's count. GET /api/activity/overview: that and the four cards' facts (home_status.overview).
 - GET /api/activity/changes?by=&what=&days=&limit=: every library's History as one list (activity.changes), each line
@@ -78,16 +81,17 @@ from tagpup import launcher, logs
 from tagpup import runtime as runtimes
 from tagpup.core import library as libraries
 from tagpup.core import paths, runs
-from tagpup.jobs import recurring
+from tagpup.jobs import recurring, resource_watch
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.core.result import Unavailable
 from tagpup.services import accounts, activity, alerts, batches, home_status, public_door, resource_health, storage
 from tagpup.services import indexing
-from tagpup.services import job_runs, usage
+from tagpup.services import job_runs, security_values, usage
 from tagpup.services import journal
-from tagpup.web import auth, history_routes
+from tagpup.web import accounts_routes, auth, history_routes, share_routes
 from tagpup.web import lifecycle as lifecycles
 from tagpup.web import responses, security
+from tagpup.web.identity import oidc
 from tagpup.web.libraries import NO_CACHE, page_blueprint
 
 logger = logging.getLogger(__name__)
@@ -618,6 +622,30 @@ def home():
 @routes.get("/api/activity/libraries")
 def library_rows():
     return jsonify({"libraries": home_status.libraries(_libraries())})
+
+
+# ---- The security values --------------------------------------------------------------------
+
+def _held():
+    """The security values held above the services, read from their constants now (security_values.Held)."""
+    from tagpup.web import app as web_app   # here, not at the top: app imports this module
+    return security_values.Held(
+        threads=web_app.THREADS, local_share=web_app.LOCAL_SHARE, person_share=web_app.PERSON_SHARE,
+        connections=web_app.CONNECTIONS, wait_seconds=web_app.WAIT_SECONDS, most_remote_body=web_app.MOST_REMOTE_BODY,
+        most_body=web_app.MOST_BODY, retry_after_seconds=responses.RETRY_AFTER_SECONDS,
+        picture_seconds=share_routes.PICTURE_SECONDS, passes_a_browser_keeps=share_routes.MOST_HELD,
+        events_shown=accounts_routes.EVENTS_SHOWN, provider_timeout=oidc.TIMEOUT, discovery_kept=oidc.DISCOVERY_KEPT,
+        provider_away_kept=oidc.AWAY_KEPT, clock_leeway=oidc.LEEWAY, top_addresses=logs.TOP_ADDRESSES,
+        addresses_held=logs.ADDRESSES_HELD, refusals_kept_days=logs.REFUSALS_KEPT_DAYS,
+        public_seconds=resource_watch.PUBLIC_SECONDS, public_timeout=resource_watch.PUBLIC_TIMEOUT)
+
+
+@routes.get("/api/activity/security")
+def security_values_now():
+    """Every security value with its default, the admin's (auth.NEEDS); a browser keeps no copy of it."""
+    answer = jsonify(security_values.answer(_held()))
+    answer.headers.update(NO_CACHE)
+    return answer
 
 
 # ---- The Admin overview ---------------------------------------------------------------------
