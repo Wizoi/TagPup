@@ -88,9 +88,6 @@ def own_home_environment(root):
     - TAGPUP_GPU_LOCK, the turns on the graphics card (tagpup.ml.gpu): a test never waits
       for the owner's index, nor holds it up. A sandbox that loads models takes it out
       again (scripts/sandbox.py, #810) and shares the owner's line.
-    - TAGPUP_DOWNLOADS, the folder a delete from a share is copied through, and
-      TAGPUP_RECYCLE_BIN, the Recycle Bin's size and settings: a large empty Bin's
-      (tagpup.files.recycle_bin), so nothing reads or fills the owner's.
     - DOOR_VARIABLES emptied: the names the owner's doors answer (tagpup.web.security). Saved in the owner's user
       environment, every shell has them, and a sandbox's server that kept them bound the remote and public doors'
       fixed ports, which the owner's server holds: it exited before it was ready. A test of the doors names its own.
@@ -104,8 +101,6 @@ def own_home_environment(root):
             "TAGPUP_SERVERS": os.path.join(root, "servers"),
             "TAGPUP_RESOURCES": os.path.join(root, "resources"),
             "TAGPUP_GPU_LOCK": os.path.join(root, "gpu"),
-            "TAGPUP_DOWNLOADS": os.path.join(root, "Downloads"),
-            "TAGPUP_RECYCLE_BIN": "1000000,0,0",
             UNDER_HOST: "0",
             **{name: "" for name in DOOR_VARIABLES}}
 

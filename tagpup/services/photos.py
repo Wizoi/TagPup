@@ -1431,26 +1431,23 @@ def shift_date_taken(library, photo_paths, minutes, fields):
 
 
 @roots_service.canonical_args("photo_path")
-def delete(library, photo_path, fields, for_good=False, fresh=True):
-    """Send a photo or a clip to the Recycle Bin, and forget it: its row, faces, cached
+def delete(library, photo_path, fields, for_good=False):
+    """Keep a photo or a clip in TagPup's bin, and forget it: its row, faces, cached
     embedding (a clip's frames with it) and thumbnail or poster. Clicking Delete in Organize's
     panel (a library view's bulk Delete is delete_in_chunks).
 
     The file goes first. A photo that could not be moved stays in the library, and its
     rows with it.
 
-    A photo of a folder the library does not hold (Just look) is sent to the Recycle Bin
-    and nothing else happens: it has no row to forget (tagpup.services.file_only).
+    A photo of a folder the library does not hold (Just look) is in none of its roots, where TagPup's bin is: it is
+    asked, deleted for good once confirmed, and nothing else happens: it has no row to forget (tagpup.services.file_only).
 
     Only an existing photo or clip FILE is deleted, in a held folder or not: a folder, a .txt, a
-    path that is not there or ends in a separator is refused, and nothing is moved (#520). A clip over
-    recycle_bin.MOST_CLIP_BYTES is deleted for good, never copied, only with `for_good` (DECISIONS 2026-11-08, A5). Any other
-    file on a network share, or a drive with no Recycle Bin, is never deleted for good (#694): it goes
-    THROUGH THIS PC (tagpup.files.recycle_bin.delete_file) -- copied under the Downloads folder's
-    "TagPup deleted from shares", the copy checked, the copy to this PC's Recycle Bin, then the
-    original -- and any step that fails leaves it, and its rows, where they are. A file its own drive's Bin would not
-    keep is deleted for good only with `for_good`, else refused untouched (file_only.send: details `not_kept`). The rows go
-    only once the file is. `fresh` (recycle_bin.delete_file's): a Bin that looks full is asked again first.
+    path that is not there or ends in a separator is refused, and nothing is moved (#520). It is renamed into TagPup's
+    bin at the top of its root (tagpup.files.recycle_bin.delete_file), on a share as on a local disk, and any step that
+    fails leaves it, and its rows, where they are. A file the bin would not keep (past its cap, larger than it, a move
+    refused) is deleted for good only with `for_good`, else refused untouched (file_only.send: details `not_kept`). The
+    rows go only once the file is.
 
     Under the lock of changes of photo files, the file judged in it: a Delete waits for a write under way, a write for
     it, and of two Deletes of one photo the second finds it gone and is refused. A held photo's Delete is one change of
@@ -1461,9 +1458,8 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
     does not answer leaves that change for the next settle, and the Delete goes on as it would.
 
     details: `removed`, the rows removed from each table (None for such a photo);
-    `file_only` and `with_rows`, 1 for the way it was done; `through_this_pc`, `no_bin_reason`
-    (why its place has no Bin, as a phrase), `copy` (where its copy was put, and so where the
-    Bin restores it) and `for_good` (it was deleted for good, confirmed).
+    `file_only` and `with_rows`, 1 for the way it was done; `for_good` (it was deleted for good, confirmed),
+    `why_for_good` and `keep_days` (the days TagPup's bin keeps it).
     """
     result = Result(attempted=1)
     with file_changes.exclusively():
@@ -1475,7 +1471,7 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
             result.refuse(why)
             return result
         if loose:
-            result = file_only.delete(photo_path, for_good, fresh)
+            result = file_only.delete(photo_path, for_good)
             result.details.update({file_only.FILE_ONLY: result.changed, file_only.WITH_ROWS: 0})
             return result
         try:
@@ -1485,7 +1481,7 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
             return result
         change_id, rows = plan_deletes(library, [(_photo_id_at(library, photo_path), photo_path, for_good, None)])
         try:
-            delete_planned(library, rows, result, fresh, keeping)
+            delete_planned(library, rows, result, keeping)
         except Exception:
             end_deletes(library, change_id)
             raise
@@ -1496,14 +1492,12 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
 
 
 def keeping_of(library):
-    """What a delete of `library`'s photo is kept by off Windows (recycle_bin.Keeping): its root folders and its settings
+    """What a delete of `library`'s photo is kept by (recycle_bin.Keeping): its root folders and its settings
     deleted.keep_days and deleted.cap_percent, and the root folders of the home's other libraries (kept_roots), read
-    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted), each before it plans or moves anything;
-    None on Windows, whose deletes go to the Recycle Bin (recycle_bin.KEPT). A library beside it that cannot be read is
+    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted), each before it plans or moves anything.
+    A library beside it that cannot be read is
     Refused(NEIGHBOUR_NOT_READ) naming its file (kept_roots), never taken as rooted nowhere: its nested root's kept
     folder would be kept in and expired by this library's days."""
-    if not recycle_bin.KEPT:
-        return None
     held = library_settings.read(library)
     others = [other for other in core_library.libraries_in(library.folder, core_library.is_test_library(library.path))
               if other != library]
@@ -1539,8 +1533,7 @@ def expire_deleted(library):
     """Remove for good what the TagPup bin keeps in `library`'s root folders past its days (recycle_bin.expire), under
     the lock of changes of photo files: the daily job's (tagpup.jobs.recurring). Reads no row and writes none. Result:
     `changed` the files removed; details `days`, `bytes`, `left` (entries a removal left: another filesystem), `away`
-    (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of), and
-    nothing, said in `unplaced`, for a library whose roots this machine does not place yet (paths.UnmappedRoot): a
+    (roots or kept folders that did not answer, skipped). Nothing, said in `unplaced`, for a library whose roots this machine does not place yet (paths.UnmappedRoot): a
     known state, no delete can have been kept here, never a failed run retried each hour. A library of the home that
     cannot be read (kept_roots) refuses the run with its sentence, nothing removed."""
     try:
@@ -1553,8 +1546,6 @@ def expire_deleted(library):
         result = Result(attempted=0)
         result.refuse(str(why))
         return result
-    if keeping is None:
-        return Result(attempted=0)
     with file_changes.exclusively():
         expired = recycle_bin.expire(keeping)
     result = Result(attempted=expired.files)
@@ -1568,12 +1559,12 @@ def expire_deleted(library):
 #: The steps of a Delete of a held photo, in order; `_reached` is told of each.
 DELETE_STEPS = ("delete planned", "delete writing", "delete sent")
 
-#: What a Delete whose share stopped answering at its Bin step is told (the route's error, the page's alert): its file is
+#: What a Delete whose share stopped answering at its bin step is told (the route's error, the page's alert): its file is
 #: left `writing`, and the next settle sends it once the share answers, if it is still the file the Delete stamped.
 DELETED_WHEN_THE_SHARE_ANSWERS = ("The share did not answer: the photo is deleted when the share answers, unless another "
                                   "file has taken its place.")
 
-#: What a Delete is told when the look at its file before the Bin step gave no answer (a share away, a file held open).
+#: What a Delete is told when the look at its file before the bin step gave no answer (a share away, a file held open).
 NOTHING_DELETED_NO_LOOK = "The share did not answer: nothing was deleted. Try again when it does."
 NOTHING_DELETED_CANNOT_READ = "This photo could not be read (no permission), so nothing was deleted."
 
@@ -1633,11 +1624,11 @@ def _look_of(row):
     return tuple(row.before["stamp"]) if row.before.get("stamp") else None
 
 
-def delete_planned(library, rows, result, fresh=True, keeping=None):
+def delete_planned(library, rows, result, keeping=None):
     """Carry out the Deletes `rows` (plan_deletes), one at a time: each marked `writing` with the stamp of the file at its
     path (its plan's look, else shares.stamp_of now; with no stamp it is taken out, nothing sent and nothing promised, as a
-    settle could not tell it from another file put at its path), sent to the Recycle Bin (file_only.send, `fresh` its),
-    then forgotten (_forget), its rows removed in the transaction that marks it done. One the Bin step did not send is
+    settle could not tell it from another file put at its path), moved into TagPup's bin (file_only.send), then
+    forgotten (_forget), its rows removed in the transaction that marks it done. One the bin step did not move is
     settled by what is at its path (_by_look): gone, forgotten; there, taken out of the change, nothing deleted; on a share
     that does not answer, left `writing` for a settle. `result` is told of each. The caller holds the lock of changes of
     photo files, and ends the change (end_deletes). `keeping`: keeping_of(library), read once by the caller."""
@@ -1656,7 +1647,7 @@ def delete_planned(library, rows, result, fresh=True, keeping=None):
             continue
         file_journal.writing(library.path, row.id, stamp if isinstance(stamp, tuple) else None)
         _reached("delete writing")
-        if file_only.send(row.path, row.after.get("for_good", False), result, fresh, keeping) is None:
+        if file_only.send(row.path, row.after.get("for_good", False), result, keeping) is None:
             _by_look(library, row, result, redo=False)
             continue
         _reached("delete sent")
@@ -1665,7 +1656,7 @@ def delete_planned(library, rows, result, fresh=True, keeping=None):
 
 def delete_in_chunks(library, deletes, told):
     """Delete `deletes` (plan_deletes's: a library view's bulk Delete, tagpup.services.bulk_edit) as ONE change, a
-    batches.CHUNK of photos at a time -- a clip a chunk of its own, its copy through this PC can take minutes --, the lock
+    batches.CHUNK of photos at a time, the lock
     of changes of photo files let go between chunks and a stop asked taken there (file_changes.between_chunks, of the batch
     this thread carries out). `told(row, result)` after each photo, with its Result.
 
@@ -1678,7 +1669,7 @@ def delete_in_chunks(library, deletes, told):
     batch, left = batches.current(), 0
     try:
         for n, row in enumerate(rows):
-            turn = n and (n % batches.CHUNK == 0 or images.is_clip(rows[n - 1].path) or images.is_clip(row.path))
+            turn = n and n % batches.CHUNK == 0
             if turn and not file_changes.between_chunks(batch):
                 left = len(rows) - n if batch.for_an_update else 0
                 for rest in rows[n:]:
@@ -1687,7 +1678,7 @@ def delete_in_chunks(library, deletes, told):
                     told(rest, stopped)
                 break
             result = Result(attempted=1)
-            delete_planned(library, [row], result, fresh=False, keeping=keeping)
+            delete_planned(library, [row], result, keeping=keeping)
             told(row, result)
     finally:
         end_deletes(library, change_id, left)
@@ -1706,10 +1697,10 @@ def _by_look(library, row, result, redo, keeping=None):
     """Settle the Delete `row`, `writing`, by what is at its path now (shares.stamp_of). Gone: its rows go (_forget).
     On a share that does not answer: left `writing`, never decided on, `result` failed with DELETED_WHEN_THE_SHARE_ANSWERS,
     and False. There: with `redo` (a settle: a stop
-    came before the Bin step or between the Bin's copy and the original's removal) it is sent to the Bin again and
+    came before the bin step or between the move's link and its unlink) it is moved into the bin again and
     forgotten -- only while it is the file the Delete stamped (`row.stamp`): another file put at its path meanwhile is
     taken out of the change, nothing deleted, its row left as it is, and skipped in `result`, as _settle_files holds out
-    a file holding another's write (#1937) --, else -- the Bin step failed and said why -- it is taken out of the change,
+    a file holding another's write (#1937) --, else -- the bin step failed and said why -- it is taken out of the change,
     nothing deleted. True when the row is settled."""
     stamp = shares.stamp_of(row.path)
     if stamp is shares.UNANSWERED:
@@ -1763,7 +1754,7 @@ def settle_delete(library, change):
     handing over (batches.closing) the change is left as it is, and one an update stops part-way is left again with the
     rest. Else it is never begun now (the owner's answer 4): it is taken out, nothing deleted, and a warning names the
     change and how many, no path. Each file `writing` is settled by a look (_by_look, redo): gone, its rows go; there and
-    the file it stamped, it is sent to the Bin; another file at its path, taken out, nothing deleted, with a warning (the
+    the file it stamped, it is moved into the bin; another file at its path, taken out, nothing deleted, with a warning (the
     change, a count, no path); on a share that does not answer, left for the next settle. Each resumed is looked at once
     (_resume): deleted (delete_planned) only while it is the file its plan looked at; anything else is taken out, nothing
     deleted, its rows and faces kept -- it was never begun, so a file gone (removed, its folder renamed, its drive not

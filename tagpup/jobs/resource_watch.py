@@ -89,11 +89,9 @@ MODELS_KEPT = "models kept"
 ASK_SECONDS = 60
 
 #: The disks the server looks at, by the word its records name each (tagpup.runtime.watched_disks hands them in, a
-#: folder of each): the home's (its data folder) and, where it is another disk, Downloads' (the copies of photos
-#: deleted from places with no Recycle Bin are made there). How a record's sentence names each.
-HOME, DOWNLOADS = "home", "downloads"
-DISK_SAID = {HOME: "TagPup's home (its libraries, snapshots and caches)",
-             DOWNLOADS: "Downloads (TagPup's copies of deleted photos waiting to be recycled)"}
+#: folder of each): the home's (its data folder). How a record's sentence names each.
+HOME = "home"
+DISK_SAID = {HOME: "TagPup's home (its libraries, snapshots and caches)"}
 
 #: What a tree judged by the ceilings is to the server: a child of its own, which a ceiling stops; and what it never
 #: stops, only records -- itself, and a TagPup process it did not start. (The server starts no child to outlive it:
@@ -125,7 +123,7 @@ class Watch:
     one could not be read -- asked only of a TagPup process on the card that this server did not start. The timings are
     a test's. `ask_to_stop(pid)`: ask the child `pid` to stop the way its own Cancel asks, whether it was asked (an
     index child's queue knows its run; None: no child can be asked, each is ended at once). `disks()`: [(word, folder)],
-    a folder on each disk to look at, one a disk (HOME, DOWNLOADS). `public_name()`: the name of the public address to
+    a folder on each disk to look at, one a disk (HOME). `public_name()`: the name of the public address to
     ask, None where the install has none; `public_closed()`: is it closed (services.public_door), then not asked."""
 
     def __init__(self, writer, *, ports, work, card_use, card_holder, card_turns, kept=dict, sweep_writer=None,
