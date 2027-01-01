@@ -5,7 +5,8 @@ WinSW runs it on the base Python from the tools folder, which only administrator
 <Tools>\\host\\start.py` (START_PY), beside it HOST_FILES in the folder `<Tools>\\host\\code.txt` names, both written by
 the installer alone from the release it verified (`put_bootstrap`: scripts/install_app.py --service). That copy
 refuses every account but the service's before it opens anything in the installed folder or starts a program
-(`bootstrap`, account.refusal), then runs the newer of its own host and the installed folder's: the folder
+(`bootstrap`, account.refusal), then runs the newer of its own host and the installed folder's (in a container its own
+alone: the app volume is written by the uid the server runs as): the folder
 `app\\host\\code.txt` names, which the host puts there itself, as the service's account, when a version brings another
 host (`put_host`), so a host is replaced whole by the one write of a code.txt. It is the one piece that runs across
 updates, so it loads the standard library, tagpup.core's processes, serving and dates, and tagpup.deploy's __init__,
@@ -29,9 +30,10 @@ installer wrote.
   (`rolled_back_from`, the update check's gate); when current.txt names none, only when no newer version is in
   `versions` (an update has come since the installer ran: an older release is never put back unasked); of the version
   current.txt names, only for what an install mends (a repair, `Host._mends`): its folder gone, or its environment
-  not built (an envs folder removed, machine.json's variant changed, a build ended part-way). A version with a file
-  changed is no install's to mend (`release.take` refuses a folder that is not its zip's unpack): it is started, and
-  its --check says why. A drop left is said when it is older than the version current.txt names, and what an
+  not built (an envs folder removed, machine.json's variant changed, a build ended part-way; in a container the
+  environment is the image's, which no install mends). A version with a file changed is no install's to mend
+  (`release.take` refuses a folder that is not its zip's unpack): on Windows it is started, and its --check says why;
+  in a container it is refused at its start (below). A drop left is said when it is older than the version current.txt names, and what an
   earlier one that failed kept (`drop_not_taken`) is cleared. It is installed by that release's own verified code,
   `install_app.py --release <zip> --tag <tag>` on the host's Python, isolated, never --local-build
   (`install_command`), with the servers' variables: as an update installs one (tagpup.deploy.install: the zip's hash
@@ -65,8 +67,16 @@ installer wrote.
   the local door). Stopped for the owner -- refused at its start, or any reason `Host._stop` keeps -- it stays up,
   idle, until the container is stopped (`stay_stopped`): an exit would have the runtime's `restart: unless-stopped`
   start it again and say the reason again, each round. It hears SIGINT, the image's STOPSIGNAL, as KeyboardInterrupt
-  (`hear_the_stop`), as it hears WinSW's Ctrl+C. When a version brings another host, the server is drained and stopped
-  before the host exits serving.HOST_CHANGED: the container ends with its host, and would end the server mid-write.
+  (`hear_the_stop`), as it hears WinSW's Ctrl+C.
+- In a container the app volume is written by the uid the server runs as (the updater installs there), so what a
+  process running as that uid wrote there would run at the next start. The host that runs is the image's alone (a
+  version's host is never taken, nor the volume's run by `bootstrap`: a new host comes with a new image); the servers
+  run on the image's Python environment (attestation.Image's `python`, PYTHONDONTWRITEBYTECODE set by the host, so no
+  .pyc is written beside a version's files); and the first thing a start and a rollback do is check the version
+  (`Host._refused`, tagpup.deploy.attestation's `refusal`: no older than the image's release, its kept zip verified by
+  gh offline against the image's trust root, every file that zip's member and no other, its lock the image's). A
+  version refused is said in a sentence and never tried again: the version before it (`previous`) is started, itself
+  checked, or with none the host stops, said. The check stops persistence across a restart only.
 - The tools folder is the one the XML names (--tools), which Install-TagPup.ps1 set administrators-only and unpacked
   each program's pinned zip into; nothing in the installed folder names it. A program no longer in its folder (a tool
   uninstalled) is said, and the server started all the same: what needs it says so (the update check on Admin, a
@@ -112,7 +122,7 @@ import time
 
 from tagpup import deploy
 from tagpup.core import dates, processes, serving
-from tagpup.deploy import account
+from tagpup.deploy import account, attestation
 
 #: In the installed folder: the host's folder, holding its state (for Admin), the server it started, and which folder
 #: beside it holds the host a version brought (CODE). In the tools folder, a folder of the same name: what the service
@@ -148,7 +158,7 @@ INSTALL_MOST = 2 * 3600
 #: (test_the_host_is_the_files_it_copies, tests/test_the_host_keeps_the_server_running.py, holds it so).
 HOST_FILES = ("tagpup/__init__.py", "tagpup/core/__init__.py", "tagpup/core/dates.py", "tagpup/core/processes.py",
               "tagpup/core/serving.py", "tagpup/core/mounts.py", "tagpup/core/paths.py", "tagpup/deploy/__init__.py",
-              "tagpup/deploy/account.py", "tagpup/deploy/host.py")
+              "tagpup/deploy/account.py", "tagpup/deploy/attestation.py", "tagpup/deploy/host.py")
 #: Windows' own variables, which a Python child needs to run at all; any other is the host's to give.
 FROM_WINDOWS = ("SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME", "USERDOMAIN",
                 "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
@@ -205,6 +215,10 @@ sys.exit(host.main(sys.argv[1:]))
 '''
 
 
+class Refusal(str):
+    """Why a container's host does not start a version (`Host._refused`): no try again mends it."""
+
+
 def _said(line):
     print("%s %s" % (dates.recorded(), line), flush=True)
 
@@ -226,9 +240,10 @@ def environment(installed, home, machine, tools, environ=None, container=IN_A_CO
     given.update({"PATH": os.pathsep.join(folders + system),
                   "UV_PYTHON_INSTALL_DIR": os.path.join(tools, UV_PYTHON), "UV_PYTHON_PREFERENCE": UV_PYTHON_PREFERENCE,
                   "UV_CACHE_DIR": os.path.join(installed, UV_CACHE)})
-    if container:
+    if container:   # no bytecode: a .pyc beside a version's files is a file its release does not hold
         given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
-                      "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1"})
+                      "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1",
+                      "PYTHONDONTWRITEBYTECODE": "1"})
     given.update(machine.doors)
     return given
 
@@ -296,6 +311,8 @@ def bootstrap(here, argv, facts=None):
         print("%s Refused: %s." % (dates.recorded(), why), flush=True)
         return None
     own, own_code = host_in(here)
+    if IN_A_CONTAINER:   # the image's host alone: the app volume is written by the uid the server runs as
+        return own_code
     name, code = host_in(os.path.join(args.installed, HOST))
     return code if code is not None and deploy.newer(name, own) else own_code
 
@@ -398,13 +415,15 @@ class Host:
     host's own, which WinSW writes to its log); `tools`: the tools folder the XML names; `repo`: the repository the
     XML names (--repo), `channel` its --channel; `base`: the Python a drop is installed on, the host's own unless a
     test gives another; `container`: whether it lives as a container's host (IN_A_CONTAINER: stopped, it stays up idle;
-    it drains its server before HOST_CHANGED; it refuses TAGPUP_ALLOWED_HOSTS), its server's variables being this
-    platform's (`environment`) whatever a test gives."""
+    it refuses TAGPUP_ALLOWED_HOSTS; it checks a version before it starts it, takes no version's host and runs the
+    servers on the image's Python), its server's variables being this platform's (`environment`) whatever a test gives;
+    `image`: what the image holds (attestation.IMAGE unless a test gives another)."""
 
     def __init__(self, installed, home, port, tools=None, environ=None, python=None, output=None, sleep=time.sleep,
-                 clock=time.monotonic, say=None, repo=None, base=None, channel=None, container=IN_A_CONTAINER):
+                 clock=time.monotonic, say=None, repo=None, base=None, channel=None, container=IN_A_CONTAINER,
+                 image=None):
         self.installed, self.home, self.port, self.tools, self.repo = installed, home, port, tools, repo
-        self.channel, self.container = channel, container
+        self.channel, self.container, self.image = channel, container, image or attestation.IMAGE
         self.base = base or sys.executable
         self.environ, self.output, self.sleep, self.clock = environ, output, sleep, clock
         self.python = python or self._python
@@ -469,7 +488,7 @@ class Host:
         return deploy.folder_of(os.path.join(self.installed, deploy.ENVS), lock)
 
     def _python(self, code):
-        return deploy.python_of(self._environment_of(code))
+        return self.image.python if self.container else deploy.python_of(self._environment_of(code))
 
     def _program(self, name, *args):
         """(why `tagpup_web.py <args>` of version `name` failed or None, what it printed)."""
@@ -497,8 +516,12 @@ class Host:
 
     def _start(self, name):
         """Start version `name` and wait for it to answer: None once it does, else why not (a serving.Failed whose
-        `answers` names the version answering instead, when another holds the port)."""
+        `answers` names the version answering instead, when another holds the port; a Refusal, in a container, when the
+        version is refused, nothing started)."""
         self.server = None
+        refused = self._refused(name)
+        if refused:
+            return refused
         checking = self.clock()
         why, _said = self._program(name, "--check")
         checked = self.clock() - checking
@@ -533,10 +556,20 @@ class Host:
             return (code is not None, code)
         return (not processes.recorded_alive(self.found), None)
 
+    def _refused(self, name):
+        """In a container, why version `name` is not started (attestation.refusal), a Refusal; else None."""
+        if not self.container:
+            return None
+        why = attestation.refusal(self.installed, name, self.variant, self._drop(), self.image, self.env)
+        return Refusal("TagPup %s is refused at its start: %s" % (name, why)) if why else None
+
     def _roll_back(self, new, previous, why):
-        """Version `new` did not come up after the update from `previous`: current.txt names `previous` again when its
-        own --check says it opens every library. None when rolled back, else the host's exit, stopped for the owner."""
-        failed, said = self._program(previous, "--check")
+        """Version `new` did not come up after the update from `previous`, or was refused: current.txt names `previous`
+        again when it is not refused itself and its own --check says it opens every library. None when rolled back,
+        else the host's exit, stopped for the owner."""
+        failed, said = self._refused(previous), ""
+        if not failed:
+            failed, said = self._program(previous, "--check")
         lines = [line.strip() for line in said.splitlines() if line.startswith(deploy.LIBRARIES)]
         if failed or deploy.LIBRARIES_OPEN not in lines:
             return self._stop("TagPup %s did not start (%s), and TagPup %s, the version before it, was not started in "
@@ -556,7 +589,7 @@ class Host:
         False, a host that does not run said and kept as `host_not_taken`."""
         code = self._code(name)
         own = host_in(os.path.join(self.tools, HOST))[0]
-        if not (deploy.newer(name, own or "") and host_differs(code, RUNNING)):
+        if self.container or not (deploy.newer(name, own or "") and host_differs(code, RUNNING)):   # the image's host
             return False
         why, files = host_files(code)
         if why is None:
@@ -601,6 +634,8 @@ class Host:
         code = self._code(name)
         if not os.path.isdir(code):   # unbounded: the installed folder, not a photo
             return "a repair: its folder %s is missing" % code
+        if self.container:   # the image's environment: no install mends it
+            return None
         try:
             folder = self._environment_of(code)
             if deploy.ready(folder):
@@ -744,15 +779,19 @@ class Host:
                         previous, tries, failures = None, 0, 0
                         continue
                     why = self._start(current)
+                    if isinstance(why, Refusal):   # no try again mends it: the version before, or a stop
+                        if not previous:
+                            return self._stop("%s. No version before it is kept to start in its place, so nothing "
+                                              "was started" % why)
+                        self.say(why + ".")
+                        self._keep(running=None)
+                        tries = START_TRIES
+                        continue
                     if why is None:
                         running, up_since = current, self.clock()
                         self.say("TagPup %s answers on port %d." % (current, self.port))
                         self._keep(running=current, stopped=None)
                         if self._took_host(current):
-                            if self.container:   # the container ends with its host: its server is drained first
-                                self.say("The container ends with this host: TagPup %s is stopped first, and the "
-                                         "new host starts it." % current)
-                                self.stop()
                             return serving.HOST_CHANGED
                         continue
                     failures += 1
