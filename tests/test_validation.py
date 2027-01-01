@@ -134,7 +134,7 @@ class TheSettings(unittest.TestCase):
     #: stamped before it does not hold: its default is read for it.
     HELD = {"model.name", "model.pretrained", "model.preserve_full_frame",
             "model.max_aspect_ratio", "model.force_image_size", "candidates.tags", "renaming.format", "library.roots",
-            "library.ignored", "faces.model", "audit.cap_gb", "today.hidden_photos", "today.hidden_people",
+            "library.ignored", "faces.model", "audit.cap_gb", "deleted.keep_days", "deleted.cap_percent", "today.hidden_photos", "today.hidden_people",
             "today.hidden_days", "access.hidden_tag"}
 
     def test_every_setting_is_declared(self):

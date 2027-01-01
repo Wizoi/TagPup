@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, Optional
 from tagpup.core import runs
 from tagpup.core.result import Result
 from tagpup.services import job_runs, picture_scrub
+from tagpup.services import photos as photo_service
 from tagpup.services import snapshots as snapshot_service
 from tagpup.services import sync as sync_service
 
@@ -212,6 +213,18 @@ def _picture_review(library, run):
     photo; at most an hour a day, and an update stops it at its next file: what it did not reach is left for the next
     day. A damaged file is said in the run's log, and counted by the doctor."""
     return picture_scrub.review(library, stopping=run.stopping)
+
+
+#: The TagPup bin's daily removal of what it kept past its days (docs/plans/linux-install.md, "The TagPup bin").
+DELETED = "deleted photos"
+
+
+@JOBS.job(DELETED, DAILY, reason=SAFETY)
+def _deleted(library, run):
+    """What the TagPup bin keeps in the library's root folders past deleted.keep_days is removed for good (each delete
+    removes it too, on its own disk): a day folder only, by its name and its own modified time, no link followed, a
+    root that does not answer skipped (tagpup.services.photos.expire_deleted). Nothing on Windows."""
+    return photo_service.expire_deleted(library)
 
 
 #: The server's check for a newer release, every ten minutes (tagpup.deploy.updater).

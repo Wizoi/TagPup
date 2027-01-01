@@ -34,7 +34,6 @@ OWNERS = {
     os.path.join("tagpup", "config.py"): "the home, its settings file and the data folder",
     os.path.join("tagpup", "launcher.py"): "the installed copy, its versions and its log",
     os.path.join("tagpup", "logs.py"): "the log folder",
-    os.path.join("tagpup", "runtime.py"): "the data folder's libraries",
     os.path.join("tagpup", "core", "processes.py"): "/proc",
     os.path.join("tagpup", "mcp", "server.py"): "the data folder's libraries",
     os.path.join("tagpup", "files", "thumbs.py"): "the thumbnail cache, a folder of this PC's",

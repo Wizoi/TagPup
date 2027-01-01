@@ -3,7 +3,10 @@
 A folder is the library's when it holds one of its photos directly, or when it was added
 (tagpup.store.added_folders) -- it, or a folder above it added with its subfolders --
 unless it is one of the library's ignored folders (`library.ignored`) or under one: an
-ignored folder is never the library's, even under a folder added with its subfolders.
+ignored folder is never the library's, even under a folder added with its subfolders. Nor is
+a folder in the TagPup bin (tagpup.core.paths.in_bin), whatever was added above it: what the
+bin keeps is never a row, and ensure_row asks here, so no way in -- an index, Suggest, a
+gathering's import -- makes one there (_never_held, the one rule of both).
 
 There were two answers: the rows (store.photos, sync's walk and its sorting of new files,
 the watcher, Remove Folder's list) and the rows or an add (Suggest, the writes). A folder
@@ -54,6 +57,12 @@ def _keyed_at_or_under(mine, other):
     return bool(mine) and (mine == other or paths.keyed_under(mine, other))
 
 
+def _never_held(folder, ignored_folders):
+    """Is `folder` one the library never holds, whatever was added above it: one in the TagPup bin (paths.in_bin, by
+    its parts, no look) or one of `ignored_folders` or under one? The first question of holds and of Folders.holds."""
+    return paths.in_bin(folder) or is_ignored(folder, ignored_folders)
+
+
 def has_rows(conn, folder):
     """Does the library hold a photo directly in `folder`, whatever its settings ignore? Rows are the
     library's: a write to a photo with a row keeps the row true (#521). One point query."""
@@ -65,7 +74,7 @@ def holds(conn, folder, ignored_folders=None):
     """Is `folder` the library's? `ignored_folders` are the library's ignored folders,
     read from its settings unless given. Two point queries and the added folders, a
     handful: what ensure_row asks for every row it would make."""
-    if is_ignored(folder, ignored(conn) if ignored_folders is None else ignored_folders):
+    if _never_held(folder, ignored(conn) if ignored_folders is None else ignored_folders):
         return False
     where, params = store_roots.sql_in(conn, "path", folder)
     if conn.execute("SELECT 1 FROM photos WHERE " + where + " LIMIT 1", params).fetchone() is not None:
@@ -122,7 +131,7 @@ class Folders:
     def holds(self, folder):
         """Is `folder` the library's (the module's holds, from what was read)? The added folders keyed once, for asking
         of many: keyed at each ask, photo_index's 1,097 took 8 ms a folder the rows do not hold (2026-12-08)."""
-        if is_ignored(folder, self.ignored):
+        if _never_held(folder, self.ignored):
             return False
         mine = paths.key(folder)
         if mine in self.rows:

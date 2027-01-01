@@ -49,7 +49,6 @@ from tagpup import deploy, logs
 from tagpup.core import gpu_turns
 from tagpup.core import library as libraries
 from tagpup.core.idle import IdleCaches
-from tagpup.core.library import Library
 from tagpup.core.per_library import PerLibrary
 from tagpup.deploy import updater
 from tagpup.files import field_values, images, recycle_bin
@@ -167,12 +166,8 @@ def runs_recurring_jobs():
 
 def home_libraries(test_mode=False):
     """Every library in the home's data folder that is there: the test libraries in test
-    mode, else the rest (tagpup.core.library.picker_names)."""
-    folder = tagpup_config.data_dir()
-    files = os.listdir(folder) if os.path.isdir(folder) else []
-    found = [Library(tagpup_config.library_path(libraries.for_mode(name + ".db", test_mode)))
-             for name in libraries.picker_names(files, test_mode)]
-    return [library for library in found if os.path.exists(library.path)]
+    mode, else the rest (tagpup.core.library.libraries_in)."""
+    return libraries.libraries_in(tagpup_config.data_dir(), test_mode)
 
 
 def retire_run_logs():
@@ -422,6 +417,8 @@ def watched_disks(data):
     drive that is away is said by the look that cannot read it."""
     def disks():
         found = [(resource_watch_job.HOME, data)]
+        if os.name != "nt":
+            return found    # no copies waiting to be recycled off Windows: a delete is kept in the TagPup bin
         try:
             apart = recycle_bin.bin_volume(recycle_bin.mirror_root()) != recycle_bin.bin_volume(data)
         except (OSError, AttributeError, ValueError):   # bin_volume's: Windows cannot say
@@ -440,7 +437,7 @@ def folder_watcher(libraries, sync_with, **timings):
     The catch-up at start is skipped for a library in step within CATCH_UP_SKIP, and a folder whose notifications were
     TagPup's own writes is not synced (sync.followed). `timings`: the Watcher's own (a test's shorter ones, its observer
     and clock)."""
-    return watching.Watcher(libraries, watch_folders, sync_with, images.is_media,
+    return watching.Watcher(libraries, watch_folders, sync_with, images.is_found,
                             recent=lambda library: sync_service.synced_whole_within(library, watching.CATCH_UP_SKIP),
                             whole=recurring.sync_whole, followed=sync_service.followed,
                             one_folder=recurring.sync_folder, **timings)

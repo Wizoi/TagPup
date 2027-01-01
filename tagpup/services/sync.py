@@ -569,6 +569,9 @@ def look(library, folder, fields, roots=(), ignored=()):
         problem = validation.problem("folder", folder)
         if problem:
             return maintenance.Plan(refused=problem)
+        in_bin = shares.bin_refusal(folder)       # a folder that may be gone is synced; one in the bin never
+        if in_bin is not None:
+            return maintenance.Plan(refused=in_bin.refused)
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         library_folders = store_folders.of(conn, list(ignored_by_key.values()))

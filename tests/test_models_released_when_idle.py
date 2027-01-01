@@ -269,6 +269,19 @@ class TheWebServerRunsIt(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.args = ["--tagpup-port", "1"]
 
+    def test_a_new_homes_start_warms_the_models_of_no_library_and_then_of_the_one_it_has(self):
+        warmed = []
+        with mock.patch.dict(os.environ), mock.patch.object(tagpup_web.web, "serve"), \
+                mock.patch.object(Runtime, "warm_up_in_background", side_effect=warmed.append):
+            os.environ.pop("TAGPUP_WEB_NO_WARMUP", None)
+            tagpup_web.main(self.args + ["--warm-up"])
+        self.assertEqual([[]], warmed, "a home holding no library was given one to warm")
+        data = tagpup_web.tagpup_config.data_dir()
+        os.makedirs(data, exist_ok=True)
+        with open(os.path.join(data, "cove.db"), "wb"):
+            pass
+        self.assertEqual(["cove"], [library.name for library in tagpup_web.served_libraries()])
+
     def test_the_release_is_a_background_task_looking_at_least_once_a_minute_given_a_period(self):
         task = runtimes.BACKGROUND["release idle caches"](Runtime(idle_after=IDLE))
         self.assertLessEqual(task._seconds, 60)

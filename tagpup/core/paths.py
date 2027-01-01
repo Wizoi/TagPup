@@ -142,6 +142,30 @@ def keyed_under(path_key, folder_key):
     return bool(path_key) and bool(folder_key) and path_key.startswith(_as_folder(folder_key))
 
 
+#: The name of the TagPup bin's kept folder (tagpup.files.recycle_bin, docs/plans/linux-install.md "The TagPup bin"): a
+#: delete off Windows renames a photo into <top>/DELETED_FOLDER/<UTC day>/<its path below the top>. The one spelling: the
+#: walk's skip (tagpup.files.images.walks_into), a root's refusal (tagpup.core.validation), the doctor's check and every
+#: answer that serves a file's bytes (in_bin) read it.
+DELETED_FOLDER = ".tagpup-deleted"
+#: Why a file in the TagPup bin (in_bin) is never served, by path or by a row's id: a 404 (tagpup.services.photos,
+#: tagpup.services.thumbnails).
+IN_THE_BIN = "This file was deleted: TagPup keeps it in its bin, and never shows it."
+#: What a ZIP's note says of a file in the TagPup bin (tagpup.services.photos.originals_zip): none of its bytes sent.
+IN_THE_BIN_NOTE = "deleted: TagPup keeps it in its bin, and never sends it"
+
+#: What separates the parts of a path, native or a row's (ROW_SEP): "/" everywhere, and "\\" too on Windows.
+_PARTS = re.compile(r"[\\/]" if os.sep == "\\" else "/")
+
+
+def in_bin(path):
+    """Is `path` a kept folder (DELETED_FOLDER) or inside one, at any depth? By its parts, compared as the file system
+    compares names (name_key), so it answers a native path and a row ("@name/rel") alike; never a look at the disk."""
+    if not path:
+        return False
+    kept = name_key(DELETED_FOLDER)
+    return any(name_key(part) == kept for part in _PARTS.split(os.fspath(path)))
+
+
 def sql_equals(column, path, roots=None):
     """(clause, params) matching rows whose `column` holds this file.
 

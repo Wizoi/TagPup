@@ -343,6 +343,12 @@ def native_rows_under_a_root(conn):
     return _check("native rows under a root", _rooted(conn)[roots_check.NATIVE])
 
 
+def _photo_paths(conn):
+    """[(id, path)] of every photo row, as stored: the one pass of `SELECT path FROM photos` the rules below read, once
+    while nothing is written (_once)."""
+    return _once(conn, "photo paths", lambda: conn.execute("SELECT id, path FROM photos").fetchall())
+
+
 def unrooted_by_folder(conn):
     """The photos held under no root of the library, by folder: [{"group", "count"}], the
     biggest first (paths.outside_roots). Reported, not broken: a folder outside the roots can be
@@ -353,8 +359,15 @@ def unrooted_by_folder(conn):
     roots, _why = _roots_or_why(conn)
     if roots is None:
         return []
-    return paths.outside_roots([os.path.dirname(path) for (path,) in conn.execute("SELECT path FROM photos")
+    return paths.outside_roots([os.path.dirname(path) for (_id, path) in _photo_paths(conn)
                                 if not path.startswith(paths.ROOT_MARK)], roots)
+
+
+def rows_in_a_kept_folder(conn):
+    """Photos whose row is in the TagPup bin's kept folder (paths.in_bin, by the row's parts, rooted or native): a file
+    TagPup deleted, which no walk of this version makes a row of, but an older TagPup run after a rollback walked into.
+    A photo is named by its id."""
+    return _check("rows in a kept folder", [photo_id for photo_id, path in _photo_paths(conn) if paths.in_bin(path)])
 
 
 #: The rules a library keeps, in the order a report lists them.
@@ -364,7 +377,7 @@ RULES = (schema_current, generations_kept, faces_without_a_photo, named_and_excl
          rooted_rows_convert, native_rows_under_a_root, photo_tags_out_of_date, photo_folders_out_of_date,
          folders_out_of_date, search_index_out_of_date, face_person_ids_out_of_step,
          listed_person_ids_out_of_step, patch_records_outside_writing, files_whose_picture_changed,
-         photos_reviewed_damaged)
+         photos_reviewed_damaged, rows_in_a_kept_folder)
 
 #: The rule of RULES that finds each derived table (derived.ALL, the one statement of which tables are derived) out of
 #: date: a table each, held to derived.ALL and to RULES by tests/test_doctor.py, so a new derived table is not left

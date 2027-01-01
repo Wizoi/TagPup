@@ -274,11 +274,20 @@ def is_media(path):
     return kind_of(path) is not None
 
 
+#: The folders no walk goes into, at any depth, by name (paths.name_key): the TagPup bin's kept folder, whose photos
+#: were deleted (paths.DELETED_FOLDER), and what a NAS appliance keeps beside the photos: a Synology's thumbnails
+#: (@eaDir) and its recycle bin (#recycle), a ZFS dataset's snapshots (.zfs).
+NEVER_WALKED = frozenset(paths.name_key(name) for name in (paths.DELETED_FOLDER, "@eaDir", "#recycle", ".zfs"))
+
+
 def walks_into(entry):
     """Is a folder's entry a folder to walk into? Not a link to one, and not a junction:
     os.scandir's is_symlink() is False for a junction on Python 3.11, and a junction back
     up the tree was walked round and round, finding the same photos under ever longer
-    names. Any reparse point is passed over."""
+    names. Any reparse point is passed over, and a folder NEVER_WALKED: the one skip of every walk, the Folders tab's
+    and the watcher's (is_found)."""
+    if paths.name_key(entry.name) in NEVER_WALKED:
+        return False
     try:
         if not entry.is_dir(follow_symlinks=False):
             return False
@@ -286,6 +295,16 @@ def walks_into(entry):
     except OSError:
         return False
     return not attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def is_found(path):
+    """Is `path` a photo or clip a walk finds: is_media, and in no folder NEVER_WALKED at any depth? What the folder
+    watcher asks of each file it is told of (tagpup.runtime.folder_watcher): a photo deleted into the TagPup bin is a
+    file gone from its folder, never one come into another."""
+    if not is_media(path):
+        return False
+    folders = paths.stored(path).split(os.sep)[:-1]
+    return not any(paths.name_key(folder) in NEVER_WALKED for folder in folders)
 
 
 def split_listing(listing):

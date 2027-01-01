@@ -37,6 +37,7 @@ import time
 
 from tagpup.core import paths, runs
 from tagpup.core.result import CONFLICT, REFUSED, NotFound, Result
+from tagpup.files import shares
 from tagpup.store import file_journal, job_runs, root_rows
 from tagpup.store import roots as store_roots
 from tagpup.services import batches
@@ -223,6 +224,10 @@ def change_location(library, name, location, machine, apply=False, override=Fals
         return result
     location = paths.stored(location)
     result.details["location"] = location
+    in_bin = shares.bin_refusal(location)
+    if in_bin is not None:
+        result.refuse("Not changed. " + in_bin.refused)
+        return result
     if places and paths.key(places[0]) == paths.key(location):
         result.details["unchanged"] = True
         result.details["message"] = "%s is at %s already; nothing to change." % (name, location)

@@ -44,6 +44,7 @@ import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from tagpup.core import paths
 from tagpup.core.result import NotFound, Unavailable
 from tagpup.files import images, shares, thumbs
 from tagpup.store import db
@@ -217,7 +218,7 @@ def serve(library, photo_id, find_ffmpeg, withheld=None):
     is asked only for a clip). Raises NotFound -- with its sentence -- for an id the library has no photo of, or one
     whose file is not there and was never shown; Unavailable when the file cannot be reached; paths.RootsError for a
     photo under a root this machine does not place. A photo a viewer is not shown (`withheld`, photos.photo_path's) is no
-    photo to them. A photo's thumbnail, made now or kept, carries its `copy` (images.kept_copy: its side from its
+    photo to them, and so is one in the TagPup bin (paths.in_bin). A photo's thumbnail, made now or kept, carries its `copy` (images.kept_copy: its side from its
     header, the photo's from its row), so what is sent is counted by the rule every copy is (photos.full_size)."""
     # An id SQLite cannot hold names no photo: a sentence, not an overflow.
     row = None
@@ -229,6 +230,8 @@ def serve(library, photo_id, find_ffmpeg, withheld=None):
             conn.close()
     if row is None:
         raise NotFound("There is no photo %d in this library." % photo_id)
+    if paths.in_bin(row.path):        # a row an older TagPup made in a kept folder: neither its file nor a kept thumb
+        raise NotFound(paths.IN_THE_BIN)
     root = library.thumbs
     stamp = shares.reachable_stamp(row.path, "video" if row.kind == "video" else "photo")
     if stamp is None:

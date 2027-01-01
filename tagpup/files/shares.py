@@ -327,11 +327,31 @@ def _refused_as_away(result, path):
     result.refuse(SHARE_AWAY_SENTENCE % os.path.splitdrive(paths.stored(path))[0], SHARE_AWAY)
 
 
+#: Why a folder in the TagPup bin (paths.in_bin) is no folder to add, index, scan, sync, list or make a root of.
+IN_THE_BIN_SENTENCE = ("%s is in TagPup's bin (" + paths.DELETED_FOLDER + "): it holds the photos TagPup deleted, "
+                       "which are never a library's, walked or shown. To put one back, move it out of the bin by hand.")
+
+
+def bin_refusal(folder):
+    """None unless `folder` is a kept folder of the TagPup bin or inside one (paths.in_bin, by its parts: no look); else
+    a Result refused with IN_THE_BIN_SENTENCE. Asked by folder_refusal, and by the asks of a folder that may be gone (a
+    sync of one folder, the Folders tab's children, a root's Change location)."""
+    if not paths.in_bin(folder):
+        return None
+    result = Result(attempted=1)
+    result.refuse(IN_THE_BIN_SENTENCE % folder)
+    return result
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, the same on every page,
     service and in the CLI (#2129): SHARE_AWAY_SENTENCE, refused as SHARE_AWAY (a route answers 503), for a folder
-    whose network share did not answer; NOT_A_FOLDER_SENTENCE for one that is not there or not a folder. `state` is
-    folder_state's answer when the caller has it already (a listing of the folder that did not answer: "unanswered")."""
+    whose network share did not answer; NOT_A_FOLDER_SENTENCE for one that is not there or not a folder; and first,
+    with no look, bin_refusal's for one in the TagPup bin. `state` is folder_state's answer when the caller has it
+    already (a listing of the folder that did not answer: "unanswered")."""
+    in_bin = bin_refusal(folder)
+    if in_bin is not None:
+        return in_bin
     result = Result(attempted=1)
     state = folder_state(folder) if state is None else state
     if state == "there":

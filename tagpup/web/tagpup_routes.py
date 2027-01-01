@@ -677,6 +677,9 @@ def library_folder_children():
     `path` is on a network share that did not answer, 400 when it is not there, 403 when Windows will not list it."""
     library = state.require()
     folder = _wanted_path()
+    in_bin = photo_actions.kept_folder_refusal(folder)
+    if in_bin is not None:
+        return responses.refused(in_bin)
     try:
         found = folder_marks.children(library, folder, state.runtime().index_queues.of(library).active)
     except responses.ANSWERED as why:

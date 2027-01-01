@@ -9,12 +9,15 @@ import threading
 import time
 import zipfile
 import re
+import sqlite3
 
 from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
+from tagpup.core import library as core_library
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, thumbs, video_frames
 from tagpup.services import batches, clip_makings, file_changes, file_only, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
+from tagpup.services import settings as library_settings
 from tagpup.store import db, faces, file_journal, generations, photos, taxonomy
 from tagpup.store import journal as store_journal
 from tagpup.store import roots as store_roots
@@ -121,6 +124,12 @@ def folder_refusal(folder, state=None):
     return shares.folder_refusal(folder, state)
 
 
+def kept_folder_refusal(folder):
+    """None unless `folder` is in the TagPup bin; else the Result refusing it (tagpup.files.shares.bin_refusal): the
+    ask, with no look at the disk, of a route whose folder may be gone."""
+    return shares.bin_refusal(folder)
+
+
 def file_refusal(path):
     """None when there is a file at `path` now; else a Result refused with the one sentence of why, 503's for a share
     that did not answer, never "not there" (tagpup.files.shares.file_refusal): the refusal of one photo for the routes."""
@@ -144,7 +153,8 @@ def folder_to_make(library, parent, name):
     """make_folder's rules of the folder `name` in `parent` (a path) for `library`, asked of the names and the library
     alone: nothing looked at on the disk, nothing made. A Result with details `folder` (as stored), the folder
     make_folder would make; refused for a name Windows would change (renaming.safe_file_name: its characters, a trailing
-    dot or space, a device's name) or none, a parent under which the library holds nothing (store.folders.holds_within)
+    dot or space, a device's name) or none, a folder that would be in the TagPup bin or the bin's own name
+    (shares.bin_refusal), a parent under which the library holds nothing (store.folders.holds_within)
     or one it ignores, or one holding photos or clips directly (a gallery: store.folders.of_one). What a gathering named with a new folder is checked by (gatherings.create) before its first Save
     makes it."""
     result = Result(attempted=1)
@@ -160,6 +170,7 @@ def folder_to_make(library, parent, name):
         result.refuse(PARENT_GONE % parent if isinstance(parent, str) and parent else NOT_THE_LIBRARYS)
         return result
     parent = paths.stored(parent)
+    in_bin = shares.bin_refusal(paths.stored(os.path.join(parent, name)))
     conn = db.connect(db.readonly_uri(library.path), uri=True)
     try:
         within = store_folders.holds_within(conn, parent)
@@ -170,6 +181,8 @@ def folder_to_make(library, parent, name):
     if not within:
         result.refuse(NOT_THE_LIBRARYS)
         return result
+    if in_bin is not None:   # named as the bin's folder is: the next delete there would find a folder not TagPup's
+        return in_bin
     if gallery:   # a gallery inside a gallery breaks the library's layout (DECISIONS 2026-12-19)
         result.refuse(PARENT_IS_A_GALLERY % parent)
         return result
@@ -211,11 +224,12 @@ def make_folder(library, parent, name):
 
 def subfolders(folder):
     """The names of the folders `folder` holds, in its listing's order (tagpup.files.shares.listing, waited for on a
-    share); None when its share did not answer. Raises the listing's OSError. What the folder pickers list."""
+    share), none a walk never goes into (images.NEVER_WALKED: the TagPup bin's, an appliance's); None when its share did
+    not answer. Raises the listing's OSError. What the folder pickers list."""
     listed = shares.listing(folder)
     if listed is shares.UNANSWERED:
         return None
-    return [entry.name for entry in listed if entry.is_dir()]
+    return [entry.name for entry in listed if entry.is_dir() and paths.name_key(entry.name) not in images.NEVER_WALKED]
 
 
 def folder_contents(folder):
@@ -551,6 +565,8 @@ def page_copy(photo_path, max_size=None, upright=True):
     """
     if not images.is_servable(photo_path):
         raise Refused("Forbidden: Invalid file type requested")
+    if paths.in_bin(photo_path):
+        raise NotFound(paths.IN_THE_BIN)
     if shares.reachable_stamp(photo_path) is None:
         raise NotFound(NO_FILE)
     if max_size:
@@ -675,6 +691,8 @@ def video_at(path, gone="This video's file is not there."):
         raise Refused(NOT_A_CLIP)
     if recycle_bin.being_deleted(path):
         raise Conflict(BEING_DELETED)
+    if paths.in_bin(path):
+        raise NotFound(paths.IN_THE_BIN)
     stamp = shares.reachable_stamp(path, "video")
     if stamp is None:
         raise NotFound(gone)
@@ -781,7 +799,7 @@ def video_bytes(video, start, length):
     log; never raises once the answer has begun."""
     end = start + length
     while start < end:
-        if recycle_bin.being_deleted(video.path):
+        if recycle_bin.being_deleted(video.path) or paths.in_bin(video.path):
             logger.info("A video's answer ended at byte %d of %d: its file is being deleted", start, video.size)
             return
         try:
@@ -910,10 +928,14 @@ def originals_zip(files):
     """The bytes of a ZIP of the files `files` (native paths, in order), made as it is sent (_sent_zip): each file read
     a READ_PIECE at a time through shares.read_span against the stamp it was looked at with (a share that stops
     answering is bounded, never a request stalled). Names are each file's own, made unique without case. A file gone,
-    on a share that is away, unreadable, or changed while read is named in NOT_INCLUDED, and why."""
+    on a share that is away, unreadable, or changed while read is named in NOT_INCLUDED, and why; so is one in the
+    TagPup bin (paths.in_bin), never looked at."""
     def entries():
         taken = {NOT_INCLUDED.casefold()}
         for path in files:
+            if paths.in_bin(path):         # a row an older TagPup made in a kept folder: never its bytes
+                yield os.path.basename(path), None, paths.IN_THE_BIN_NOTE
+                continue
             stamp = shares.stamp_of(path)
             why = shares.not_stamped(stamp)
             if why is not None:
@@ -1456,15 +1478,88 @@ def delete(library, photo_path, fields, for_good=False, fresh=True):
             result = file_only.delete(photo_path, for_good, fresh)
             result.details.update({file_only.FILE_ONLY: result.changed, file_only.WITH_ROWS: 0})
             return result
+        try:
+            keeping = keeping_of(library)
+        except Refused as why:
+            result.refuse(str(why))
+            return result
         change_id, rows = plan_deletes(library, [(_photo_id_at(library, photo_path), photo_path, for_good, None)])
         try:
-            delete_planned(library, rows, result, fresh)
+            delete_planned(library, rows, result, fresh, keeping)
         except Exception:
             end_deletes(library, change_id)
             raise
         end_deletes(library, change_id)
     if result.changed:
         result.details.update({file_only.FILE_ONLY: 0, file_only.WITH_ROWS: 1})
+    return result
+
+
+def keeping_of(library):
+    """What a delete of `library`'s photo is kept by off Windows (recycle_bin.Keeping): its root folders and its settings
+    deleted.keep_days and deleted.cap_percent, and the root folders of the home's other libraries (kept_roots), read
+    once a Delete, a bulk Delete, a settle or the daily job (expire_deleted), each before it plans or moves anything;
+    None on Windows, whose deletes go to the Recycle Bin (recycle_bin.KEPT). A library beside it that cannot be read is
+    Refused(NEIGHBOUR_NOT_READ) naming its file (kept_roots), never taken as rooted nowhere: its nested root's kept
+    folder would be kept in and expired by this library's days."""
+    if not recycle_bin.KEPT:
+        return None
+    held = library_settings.read(library)
+    others = [other for other in core_library.libraries_in(library.folder, core_library.is_test_library(library.path))
+              if other != library]
+    return recycle_bin.Keeping(tuple(held.roots), held.deleted_keep_days, held.deleted_cap_percent, kept_roots(others))
+
+
+#: Why nothing is deleted or removed from the TagPup bin while a library file of the home cannot be read (kept_roots):
+#: the file's name and SQLite's words, no path.
+NEIGHBOUR_NOT_READ = ("TagPup could not read the library file %s in the data folder (%s), so it does not know that "
+                      "library's root folders, where a deleted photo may be kept: nothing is deleted or removed from "
+                      "TagPup's bin until that file is repaired or moved out of the data folder.")
+
+
+def kept_roots(libraries):
+    """The root folders of `libraries`, each library's read from its settings (settings.read, which writes nothing): the
+    one reader of the roots the TagPup bin keeps deletes at, a delete's other libraries (keeping_of) and the storage
+    view's (tagpup.services.storage). A library whose roots this machine does not place (paths.UnmappedRoot: brought
+    here before the Roots dialog placed them) has no folder here to keep a delete in, so none. One whose file is no
+    database, or holds no settings (a file copied or half copied in, a library made and not yet stamped: the picker
+    offers every .db), is a library whose roots are not known: Refused(NEIGHBOUR_NOT_READ) naming it."""
+    roots = []
+    for library in libraries:
+        try:
+            roots += library_settings.read(library).roots
+        except paths.UnmappedRoot:
+            continue
+        except sqlite3.DatabaseError as why:
+            raise Refused(NEIGHBOUR_NOT_READ % (os.path.basename(library.path), why)) from None
+    return tuple(roots)
+
+
+def expire_deleted(library):
+    """Remove for good what the TagPup bin keeps in `library`'s root folders past its days (recycle_bin.expire), under
+    the lock of changes of photo files: the daily job's (tagpup.jobs.recurring). Reads no row and writes none. Result:
+    `changed` the files removed; details `days`, `bytes`, `left` (entries a removal left: another filesystem), `away`
+    (roots or kept folders that did not answer, skipped). Nothing on Windows, where no delete is kept (keeping_of), and
+    nothing, said in `unplaced`, for a library whose roots this machine does not place yet (paths.UnmappedRoot): a
+    known state, no delete can have been kept here, never a failed run retried each hour. A library of the home that
+    cannot be read (kept_roots) refuses the run with its sentence, nothing removed."""
+    try:
+        keeping = keeping_of(library)
+    except paths.UnmappedRoot:
+        result = Result(attempted=0)
+        result.details.update(unplaced=True)
+        return result
+    except Refused as why:
+        result = Result(attempted=0)
+        result.refuse(str(why))
+        return result
+    if keeping is None:
+        return Result(attempted=0)
+    with file_changes.exclusively():
+        expired = recycle_bin.expire(keeping)
+    result = Result(attempted=expired.files)
+    result.changed = expired.files
+    result.details.update(days=expired.days, bytes=expired.bytes, left=expired.left, away=expired.away)
     return result
 
 
@@ -1538,14 +1633,14 @@ def _look_of(row):
     return tuple(row.before["stamp"]) if row.before.get("stamp") else None
 
 
-def delete_planned(library, rows, result, fresh=True):
+def delete_planned(library, rows, result, fresh=True, keeping=None):
     """Carry out the Deletes `rows` (plan_deletes), one at a time: each marked `writing` with the stamp of the file at its
     path (its plan's look, else shares.stamp_of now; with no stamp it is taken out, nothing sent and nothing promised, as a
     settle could not tell it from another file put at its path), sent to the Recycle Bin (file_only.send, `fresh` its),
     then forgotten (_forget), its rows removed in the transaction that marks it done. One the Bin step did not send is
     settled by what is at its path (_by_look): gone, forgotten; there, taken out of the change, nothing deleted; on a share
     that does not answer, left `writing` for a settle. `result` is told of each. The caller holds the lock of changes of
-    photo files, and ends the change (end_deletes)."""
+    photo files, and ends the change (end_deletes). `keeping`: keeping_of(library), read once by the caller."""
     for row in rows:
         unsettled = file_changes.unsettled(row.path)
         if unsettled:
@@ -1561,7 +1656,7 @@ def delete_planned(library, rows, result, fresh=True):
             continue
         file_journal.writing(library.path, row.id, stamp if isinstance(stamp, tuple) else None)
         _reached("delete writing")
-        if file_only.send(row.path, row.after.get("for_good", False), result, fresh) is None:
+        if file_only.send(row.path, row.after.get("for_good", False), result, fresh, keeping) is None:
             _by_look(library, row, result, redo=False)
             continue
         _reached("delete sent")
@@ -1577,7 +1672,8 @@ def delete_in_chunks(library, deletes, told):
     Asked to stop by the owner (Cancel): the photos not reached are taken out of the change, nothing deleted, each told
     STOPPED_NOT_DELETED. By an update (Batch.for_an_update; a Cancel in the same chunk is the owner's): they are left `planned`, the change released with how many in its
     summary (LEFT_FOR_THE_NEXT_START), each told DELETED_WHEN_TAGPUP_STARTS, and the next start deletes them (settle_delete).
-    The caller holds the lock."""
+    The caller holds the lock. What keeps its deletes (keeping_of) is asked first: Refused there, nothing is planned."""
+    keeping = keeping_of(library)
     change_id, rows = plan_deletes(library, deletes)
     batch, left = batches.current(), 0
     try:
@@ -1591,7 +1687,7 @@ def delete_in_chunks(library, deletes, told):
                     told(rest, stopped)
                 break
             result = Result(attempted=1)
-            delete_planned(library, [row], result, fresh=False)
+            delete_planned(library, [row], result, fresh=False, keeping=keeping)
             told(row, result)
     finally:
         end_deletes(library, change_id, left)
@@ -1606,7 +1702,7 @@ def _forget(library, row, result):
     result.changed += 1
 
 
-def _by_look(library, row, result, redo):
+def _by_look(library, row, result, redo, keeping=None):
     """Settle the Delete `row`, `writing`, by what is at its path now (shares.stamp_of). Gone: its rows go (_forget).
     On a share that does not answer: left `writing`, never decided on, `result` failed with DELETED_WHEN_THE_SHARE_ANSWERS,
     and False. There: with `redo` (a settle: a stop
@@ -1627,7 +1723,7 @@ def _by_look(library, row, result, redo):
         result.skip(row.path, "another file is at its path")
         return True
     if redo:
-        if file_only.send(row.path, row.after.get("for_good", False), result) is not None:
+        if file_only.send(row.path, row.after.get("for_good", False), result, keeping=keeping) is not None:
             _forget(library, row, result)
             return True
         return _by_look(library, row, result, redo=False)
@@ -1671,7 +1767,13 @@ def settle_delete(library, change):
     change, a count, no path); on a share that does not answer, left for the next settle. Each resumed is looked at once
     (_resume): deleted (delete_planned) only while it is the file its plan looked at; anything else is taken out, nothing
     deleted, its rows and faces kept -- it was never begun, so a file gone (removed, its folder renamed, its drive not
-    connected) is not the Delete's doing --, with a warning. True when the change is finished."""
+    connected) is not the Delete's doing --, with a warning. True when the change is finished. While a library of the
+    home cannot be read (keeping_of: Refused), the change is left as it is for the next settle, with a warning."""
+    try:
+        keeping = keeping_of(library)
+    except Refused as why:
+        logger.warning("%s: change %d (%s) is left for the next settle: %s", library.path, change.id, change.operation, why)
+        return False
     left = change.summary.get(LEFT_FOR_THE_NEXT_START, 0)
     if left and batches.closing():
         return False
@@ -1690,13 +1792,13 @@ def settle_delete(library, change):
     with file_changes.exclusively():
         for row in rows:
             if row.state == "writing":
-                _by_look(library, row, result, redo=True)
+                _by_look(library, row, result, redo=True, keeping=keeping)
         for n, row in enumerate(planned):
             if batches.closing():
                 end_deletes(library, change.id, len(planned) - n)
                 finished = False
                 break
-            _resume(library, row, result, kept)
+            _resume(library, row, result, kept, keeping)
     for why, count in kept.items():
         if count:
             logger.warning("%s: change %d (%s): %d photo(s) it was to delete %s; they were not deleted and keep their rows",
@@ -1714,7 +1816,7 @@ NOT_FOUND = "were not found or could not be read"
 NO_ANSWER = "were on a share that did not answer"
 
 
-def _resume(library, row, result, kept):
+def _resume(library, row, result, kept, keeping=None):
     """Delete the photo of `row`, left `planned` by an update's stop, by one look at its file now: the file its plan looked
     at, deleted (delete_planned, with that look); another file at its path, taken out and skipped in `result`; none there,
     one that cannot be read, or one planned with no look, taken out and counted in kept[NOT_FOUND]; on a share that does not
@@ -1722,7 +1824,7 @@ def _resume(library, row, result, kept):
     out keeps the photo's row and faces."""
     look, now = _look_of(row), shares.stamp_of(row.path)
     if look is not None and now == look:
-        delete_planned(library, [row], result)
+        delete_planned(library, [row], result, keeping=keeping)
         return
     file_journal.withdraw(library.path, [row.id])
     if now is shares.UNANSWERED:

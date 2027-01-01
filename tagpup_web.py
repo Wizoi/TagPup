@@ -147,15 +147,13 @@ def public_address_looks():
 
 
 def served_libraries(startup=None):
-    """The libraries whose models are warmed at start: the startup library, or else each
-    one the picker offers in the data folder, of which the warm-up loads the one set of
-    models most of them share (tagpup.runtime.Runtime.warm_up)."""
+    """The libraries the server serves at start: the startup library, or else each one in
+    the data folder (tagpup.runtime.home_libraries; none in a new home). They are brought
+    up to date, and of the models they name the warm-up loads the one set most of them
+    share (tagpup.runtime.Runtime.warm_up)."""
     if startup is not None:
         return [startup]
-    folder = tagpup_config.data_dir()
-    files = os.listdir(folder) if os.path.isdir(folder) else []
-    return [Library(tagpup_config.library_path(libraries.for_mode(name + ".db", False)))
-            for name in libraries.picker_names(files, False)]
+    return runtimes.home_libraries()
 
 
 def say_setup_code(data_folder, door_address):

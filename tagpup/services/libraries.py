@@ -530,10 +530,11 @@ def _record_held(library, wanted):
 
 
 def _addable(folders):
-    """Each of `folders` that is a full path on disk, as stored: what record_added records."""
+    """Each of `folders` that is a full path on disk, as stored, and none in the TagPup bin (shares.folder_refusal):
+    what record_added records."""
     return [paths.stored(folder) for folder in folders
             if isinstance(folder, str) and not validation.problem("folder", folder)
-            and shares.folder_state(folder) == "there"]
+            and shares.folder_refusal(folder) is None]
 
 
 #: What a removal of a folder waits for while a live process runs it for the library, its row in job_runs any process's:

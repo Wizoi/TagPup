@@ -183,10 +183,13 @@ class IndexQueue:
         folders were read by the run that just ended, so they are not asked of the disk again
         (the caller holds the lock, and a share that is waking would hold it with the call)."""
         result = Result(attempted=len(folders))
-        valid, invalid, away, seen = [], [], [], set()
+        valid, invalid, away, in_bin, seen = [], [], [], [], set()
         for folder in folders:
             state = None if not folder or not isinstance(folder, str) else (
                 "there" if looked else photo_actions.folder_state(folder))
+            if state == "there" and photo_actions.kept_folder_refusal(folder) is not None:
+                state = "in the bin"       # what the TagPup bin keeps is never indexed
+                in_bin.append(folder)
             if state != "there":
                 invalid.append(str(folder))
                 if state == "unanswered":
@@ -232,6 +235,8 @@ class IndexQueue:
             # None to queue, and a share did not answer: the share's sentence, a 503 (#2129), not "no valid folder".
             refusal = photo_actions.folder_refusal(away[0], "unanswered")
             result.refuse(refusal.refused, refusal.refused_kind)
+        elif not valid and in_bin:
+            result.refuse(photo_actions.kept_folder_refusal(in_bin[0]).refused)
         elif not valid:
             result.refuse("No valid folder path" + (": %s" % ", ".join(invalid[:3]) if invalid else ""))
         result.changed = len(queued)

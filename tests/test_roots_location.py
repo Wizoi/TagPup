@@ -102,6 +102,7 @@ class TheMapsWriter(unittest.TestCase):
                 config.set_location("pictures", bad)
         self.assertEqual(before, open(self.file, "rb").read())
 
+
     def test_a_map_changed_since_the_caller_looked_is_not_overwritten(self):
         """A hand edit, or the other tab, between the dry run and Confirm."""
         config.set_location("pictures", self.new)      # what the other tab did
@@ -172,6 +173,16 @@ class RootsCase(unittest.TestCase):
 
 @unittest.skipUnless(WINDOWS, "spellings below are Windows paths")
 class ChangingTheLocation(RootsCase):
+    def test_a_place_in_the_tagpup_bin_is_refused_and_nothing_is_written(self):
+        # A copy of the root's photos inside another root's kept folder: a root is never a folder of the bin.
+        kept = os.path.join(self.home.root, "Elsewhere", ".tagpup-deleted", "2027-01-01", "Pictures")
+        shutil.copytree(self.side.pictures, kept, copy_function=shutil.copy2)
+        before = self.places()
+        result = self.move(kept, apply=True)
+        self.assertFalse(result.ok)
+        self.assertIn("is in TagPup's bin", result.message())
+        self.assertEqual(before, self.places())
+
     def test_a_dry_run_shows_what_the_new_place_holds_and_writes_nothing(self):
         before, map_before = self.rows_dump(), open(config.machine_roots_path(), "rb").read()
         result = self.move()

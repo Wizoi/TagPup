@@ -295,6 +295,16 @@ class LibrarySettings:
         """How many GB the library's write audit may hold (tagpup.store.write_audit)."""
         return int(_trim(self.values["audit.cap_gb"]))
 
+    @property
+    def deleted_keep_days(self):
+        """How many days the TagPup bin keeps a deleted photo (tagpup.files.recycle_bin.expire)."""
+        return int(_trim(self.values["deleted.keep_days"]))
+
+    @property
+    def deleted_cap_percent(self):
+        """The most of a disk the TagPup bin's kept folders on it may take, in percent (tagpup.files.recycle_bin)."""
+        return int(_trim(self.values["deleted.cap_percent"]))
+
 
 def _folders(text):
     return validation.folder_list(text)
