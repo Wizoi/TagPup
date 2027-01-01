@@ -213,9 +213,10 @@ def default_days(data_folder):
 
 def lifetimes(data_folder):
     """{days, default}: the lifetimes a link may be given (EXPIRY_DAYS, None: until it is revoked) and the one given
-    unless another is chosen in the home of `data_folder` (default_days), read when asked, so the Share sheet offers
-    them from the collection's reply (tagpup.web.collections_routes) and no page keeps a copy; a sharer's cap on them is
-    link_tokens.limits'."""
+    unless another is chosen in the home of `data_folder` (default_days), read when asked, given in the collection's
+    reply (tagpup.web.collections_routes) for the Share sheet to offer and preselect, so no page keeps a copy (the
+    sheet reads them from SP3b, docs/plans/security-page.md; until then it offers its own and sends its choice); a
+    sharer's cap on them is link_tokens.limits'."""
     return {"days": list(EXPIRY_DAYS), "default": default_days(data_folder)}
 
 
