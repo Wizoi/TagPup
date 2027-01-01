@@ -213,6 +213,11 @@ SCENARIOS = {
             "folder it is mounted on) or not answering is removed: the sync names it, is not in step and is tried again "
             "in an hour, as a share is; a dry run remembers nothing, and a mounts file that cannot be read removes "
             "nothing and says so; a mounted dataset and a bind of another folder of the root's disk are synced as ever."),
+    "F26": ("files", "An index of a large folder on a Linux server while the watcher runs: reading its photos notifies "
+            "nothing and no sync follows; a folder past the user's inotify watches or instances is not watched, said "
+            "once in a sentence naming the limit and not asked again, the watches it took let go of; a folder made past "
+            "the limit under a watched one lets go of the watch and syncs its library whole once; the kernel's queue "
+            "overflowing syncs the library whole; a photo the bin lets go of, and its day folder, are no sync."),
     "F27": ("files", "On a Linux server every module of the product imports, no Windows call made until a function "
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
@@ -1300,6 +1305,7 @@ _SCENARIO_FILES = {
     "F23": "test_a_kept_folder_is_never_a_row",
     "F24": "test_a_rename_stopped_part_way test_on_linux_a_move_never_lands_on_a_file",
     "F25": "test_a_mount_under_a_root_not_confirmed test_on_linux_a_mount_not_there",
+    "F26": "test_on_linux_the_watcher",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
     "F29": "test_adding_a_root_on_a_network_mount",
     "C1": "test_a_clip_is_indexed_as_a_video",
@@ -1755,7 +1761,7 @@ _SIZES = {
         "test_local_server_socket test_models_in_use_survive_an_unload test_no_colour_or_corner_outside_the_theme "
         "test_no_test_loads_a_model test_no_test_waits_a_fixed_time test_one_value_for_a_suggested_tag "
         "test_on_linux_a_move_never_lands_on_a_file test_on_linux_a_photo_rewritten_keeps_its_mode "
-        "test_on_linux_every_module_imports test_on_linux_the_kept_folder_is_ours "
+        "test_on_linux_every_module_imports test_on_linux_the_kept_folder_is_ours test_on_linux_the_watcher "
         "test_page_module_names test_page_record_fields test_patch_tool test_path_locker "
         "test_person_ids_single_owner test_person_tag_edges test_photo_identity test_photo_looks_have_one_owner "
         "test_photo_meta test_result test_roots_map test_scrfd_adaface_faces "
