@@ -347,15 +347,23 @@ def _scan(conn, folder, roots, library_folders, phase=WALKING):
     The whole library walks every root and every folder of the library's
     (`library_folders`, tagpup.store.folders: those with rows, and those added), each once
     from the topmost; a folder, that folder alone. Each is asked through one patient shares.Walk: a share taken as away
-    as the sync starts is waited for, once, up to FOLDER_WAIT, to be back (#2101). How far it got is told as `phase`
-    (_Walked)."""
+    as the sync starts is waited for, once, up to FOLDER_WAIT, to be back (#2101). A root or folder on a network
+    filesystem (Linux: shares.network_kinds, one read of the mount table) is not walked, not even looked at: said, and a
+    folder that did not answer, so its rows are unseen, never missing. How far it got is told as `phase` (_Walked)."""
     by_key = {}
     for photo_id, path, mtime, size in store_photos.stamps(conn, folder):
         by_key.setdefault(paths.key(path), (photo_id, path, mtime, size))
     walked = [paths.stored(folder)] if folder else walk_roots(set(roots) | set(library_folders.walked()))
     on_disk, gone, unanswered, unlisted = {}, [], [], []
     walk, told = shares.Walk(patient=True, wait=FOLDER_WAIT), _Walked(phase)
+    on_a_network = shares.network_kinds(walked)
     for root in walked:
+        kind = on_a_network.get(paths.key(root))
+        if kind is not None:
+            logger.warning("%s It is not walked: no row under it is removed, and the library is not in step.",
+                           shares.ON_A_NETWORK_FILESYSTEM_SENTENCE % (root, kind))
+            unanswered.append(root)
+            continue
         state = walk.folder_state(root, FOLDER_WAIT)
         if state == "there":
             on_disk.update(images.stamps_under(root, unlisted, told.listed))

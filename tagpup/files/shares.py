@@ -448,15 +448,56 @@ def bin_refusal(folder):
     return result
 
 
+#: Why a folder on a network filesystem (Linux: an NFS or SMB mount, or a program's, FUSE) is no folder to add, index,
+#: sync, list or make a root of: a look at one is not bounded as a share's is on Windows, so a server that stops
+#: answering would hold the walk, the page and every request behind it. Its folder, then its filesystem's kind.
+ON_A_NETWORK_FILESYSTEM_SENTENCE = ("%s is on a network filesystem (%s): TagPup on Linux keeps only folders on this "
+                                    "machine's own disks, since a look at a network filesystem that stops answering is "
+                                    "never bounded. Run TagPup on the machine whose disk holds it (a NAS appliance's "
+                                    "container), or copy the photos onto a disk of this one.")
+
+
+def network_kinds(folders):
+    """{paths.key(folder): its filesystem's kind ("nfs4", "cifs", "fuse.sshfs")} of each of `folders` on a network's or a
+    program's filesystem (mounts.remote): the mount it is on (mounts.on) where it really is, a folder reached through
+    a link by where it leads (os.path.realpath), as _under compares a root with the table. One read of the mount table
+    (which raises the OSError of a read that fails: no folder is taken as local from a table not read); {} on
+    Windows, where there is none, with no look."""
+    table = mounts.read()
+    if not table:
+        return {}
+    found = {}
+    for folder in folders:
+        kind = mounts.on(os.path.realpath(folder), table).kind
+        if mounts.remote(kind):
+            found[paths.key(folder)] = kind
+    return found
+
+
+def network_refusal(folder):
+    """None unless `folder` is on a network filesystem (network_kinds); else a Result refused with
+    ON_A_NETWORK_FILESYSTEM_SENTENCE, naming its kind. Asked by folder_refusal, before it looks at the folder."""
+    kind = network_kinds([folder]).get(paths.key(folder))
+    if kind is None:
+        return None
+    result = Result(attempted=1)
+    result.refuse(ON_A_NETWORK_FILESYSTEM_SENTENCE % (paths.stored(folder), kind))
+    return result
+
+
 def folder_refusal(folder, state=None):
     """None when `folder` is a folder now; else a Result refused with the one sentence of why, the same on every page,
     service and in the CLI (#2129): SHARE_AWAY_SENTENCE, refused as SHARE_AWAY (a route answers 503), for a folder
     whose network share did not answer; NOT_A_FOLDER_SENTENCE for one that is not there or not a folder; and first,
-    with no look, bin_refusal's for one in the TagPup bin. `state` is folder_state's answer when the caller has it
-    already (a listing of the folder that did not answer: "unanswered")."""
+    with no look, bin_refusal's for one in the TagPup bin, then network_refusal's for one on a network filesystem
+    (Linux; the mount table alone). `state` is folder_state's answer when the caller has it already (a listing of the
+    folder that did not answer: "unanswered")."""
     in_bin = bin_refusal(folder)
     if in_bin is not None:
         return in_bin
+    on_a_network = network_refusal(folder)
+    if on_a_network is not None:
+        return on_a_network
     result = Result(attempted=1)
     state = folder_state(folder) if state is None else state
     if state == "there":
