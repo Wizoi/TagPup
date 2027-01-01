@@ -269,7 +269,9 @@ class AMoveKilledBetweenItsLinkAndItsUnlink(RenameCase):
         self.assertEqual((0, 0, 0, 0), (counts["new"], counts["ambiguous_rows"], counts["missing"],
                                         result.details["changed"]["removed"]), counts)
         self.assertEqual([], queued, counts)
-        self.assertGreater(counts["renaming"], 0)
+        # Killed in the first pass: the photo's name and the temporary one, the row at its name. In the second: the
+        # temporary name and the new, the row at the old name missing from the disk and held.
+        self.assertEqual({1: 1, 2: 3}[nth], counts["renaming"], counts)
         self.assertFalse(result.details["in_step"], "a rename not finished is work left")
         self.assertEqual(before, self.rows("SELECT id, path FROM photos ORDER BY id"))
         self.assert_renamed_at_the_next_start(change, 2)

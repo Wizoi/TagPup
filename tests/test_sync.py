@@ -610,8 +610,8 @@ class MovedWithoutAnIdentity(SyncTestCase):
 
         result = self.run_sync(apply=True, queue=queue)
         counts = result.details["counts"]
-        self.assertEqual((0, 1, 1, 2), (counts["moved"], counts["missing"], counts["ambiguous_rows"],
-                                        counts["ambiguous_files"]))
+        self.assertEqual((0, 1, 1, 2, 0), (counts["moved"], counts["missing"], counts["ambiguous_rows"],
+                                           counts["ambiguous_files"], counts["renaming"]), "no rename is stopped part way")
         self.assertIn(old, self.rows(), "a row was moved onto one of two copies")
         self.assertEqual([self.meet], asked, "a folder holding a possible copy of a missing photo was queued")
         self.assertFalse(result.details["in_step"])

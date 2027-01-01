@@ -638,7 +638,7 @@ def look(library, folder, fields, roots=(), ignored=()):
         # A rename stopped part way holds its names until the next start settles it: a row at one is not missing, a
         # file under one not new (a temporary name is never a photo of its own, #6707).
         renaming = _renaming(library)
-        held_rows = [found for found in missing if paths.key(found[1]) in renaming]
+        renamed_rows = [found for found in missing if paths.key(found[1]) in renaming]
         missing = [found for found in missing if paths.key(found[1]) not in renaming]
         changed, never_stamped, empty, read_empty = {}, 0, store_photos.read_empty(conn, folder), {}
         for key, (photo_id, path, mtime, size) in by_key.items():
@@ -686,9 +686,9 @@ def look(library, folder, fields, roots=(), ignored=()):
         # and only when a second walk, made only then, finds it gone too (_gone_again: a file moved mid-walk).
         to_remove = []
         if folder is None and not not_looked_at:
-            held_rows = {paths.key(path) for path in ambiguous_rows}
+            twins = {paths.key(path) for path in ambiguous_rows}
             to_remove = _removable(conn, [(photo_id, path) for photo_id, path in missing
-                                          if paths.key(path) not in held_rows], by_key, on_disk, walked)
+                                          if paths.key(path) not in twins], by_key, on_disk, walked)
             if to_remove:
                 to_remove = _gone_again(conn, to_remove, roots, library_folders, fields)
         removing = {photo_id: (0, 0) for photo_id, _path in to_remove}
@@ -752,7 +752,7 @@ def look(library, folder, fields, roots=(), ignored=()):
                 "to_remove_named": sum(named for _faces, named in removing.values()),
                 "folders_gone": sum(1 for _f, _n, gone in by_folder if gone), "roots_gone": len(roots_gone),
                 "not_looked_at": len(unseen), "folders_not_looked_at": len(not_looked_at),
-                "renaming": len(held_rows) + len(held_files)},
+                "renaming": len(renamed_rows) + len(held_files)},
         ids={"changed": sorted(changed.values()), "read_empty": sorted(read_empty.values()),
              "to_write": sorted(reread[p] for p in to_write), "unreadable": sorted(changed[p] for p in unreadable), "to_check": sorted(to_check.values()),
              "moved": sorted(id_of[paths.key(m["from"])] for m in moves),
