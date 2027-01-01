@@ -20,7 +20,7 @@ function renaming(found) {
     const names = found ? found.renaming : 0;
     if (!names) return null;
     return buildElement('span', { className: 'detail',
-        text: `${names} name${names === 1 ? '' : 's'} held by a rename not finished (TagPup's next start settles it)` });
+        text: `${names} name${names === 1 ? '' : 's'} held by a rename not finished (until it ends, or TagPup's next start settles it)` });
 }
 
 function syncLine(label, record, library) {

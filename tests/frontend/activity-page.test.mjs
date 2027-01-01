@@ -332,8 +332,8 @@ describe("the other sections", () => {
     // A sync that could not look at a folder on a share asleep says so, and is not in step.
     assert.match(sync.textContent, /1 folder not looked at \(a share not answering, a folder not listable, or a mount not confirmed\)/);
     assert.match(sync.textContent, /not in step/);
-    // A whole sync held by a rename stopped part way says so, and what settles it.
-    assert.match(sync.textContent, /2 names held by a rename not finished \(TagPup's next start settles it\)/);
+    // A whole sync held by a rename not finished says so, and both things that settle it.
+    assert.match(sync.textContent, /2 names held by a rename not finished \(until it ends, or TagPup's next start settles it\)/);
     assert.match(sync.querySelector('[data-part="review"]').textContent, /None: .* Looked for at 2026-09-26 08:59\. Sync now/);
     assert.equal(sync.querySelectorAll("tr.snapshot").length, 2);
     assert.match(document.getElementById("libraries-body").textContent, /, snapshots 2\.8 GB/);

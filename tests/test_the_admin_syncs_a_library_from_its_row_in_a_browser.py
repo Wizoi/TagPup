@@ -164,7 +164,7 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
                 self.assertIn("not in step", said)
                 self.assertIn("1 folder not looked at (a share not answering, a folder not listable, or a mount not "
                               "confirmed)", said)
-                self.assertIn("(TagPup's next start settles it)", said)
+                self.assertIn("(until it ends, or TagPup's next start settles it)", said)
                 box = line.bounding_box()
                 self.assertLessEqual(box["x"] + box["width"], viewport["width"], "the line runs off the window")
                 self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"])
