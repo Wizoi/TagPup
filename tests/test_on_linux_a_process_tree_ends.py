@@ -25,15 +25,20 @@ from waiting import wait_until  # noqa: E402
 ON_LINUX = sys.platform.startswith("linux")
 
 #: A program that starts `children` of its own through tagpup.core.processes (each a sleeper, the first deaf to
-#: SIGTERM when asked), prints their ids on one line, and sleeps. argv: root, how many, deaf, end_with_this.
+#: SIGTERM when asked), prints their ids on one line once the deaf one has said it is deaf (a child's start returns
+#: at its exec, before its interpreter has ignored anything), and sleeps. argv: root, how many, deaf, end_with_this.
 PARENT = "\n".join([
-    "import os, signal, sys, time",
+    "import os, signal, subprocess, sys, time",
     "sys.path.insert(0, sys.argv[1])",
     "from tagpup.core import processes",
-    "deaf = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)'",
+    "deaf = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(120)'",
     "plain = 'import time; time.sleep(120)'",
-    "kids = [processes.start([sys.executable, '-c', deaf if i == 0 and sys.argv[3] == '1' else plain],",
+    "deafened = sys.argv[3] == '1'",
+    "kids = [processes.start([sys.executable, '-c', deaf if i == 0 and deafened else plain],",
+    "                        stdout=subprocess.PIPE if i == 0 and deafened else None,",
     "                        end_with_this=sys.argv[4] == '1') for i in range(int(sys.argv[2]))]",
+    "if deafened and not kids[0].stdout.readline():",
+    "    sys.exit('the deaf child ended before it said it was deaf')",
     "print(' '.join(str(k.pid) for k in kids), flush=True)",
     "time.sleep(120)",
 ])
