@@ -130,6 +130,6 @@ def album_download():
     except responses.ANSWERED as why:
         return responses.of(why)
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
-    return Response(bytes_served.Counted(made, "photo"), mimetype="application/zip", direct_passthrough=True, headers={
+    return Response(bytes_served.Counted(made), mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name)),
         "Cache-Control": "no-store"})

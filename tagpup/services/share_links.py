@@ -615,7 +615,7 @@ def download(data_folder, link, address, turn=None):
     try:
         return photos.download(album["title"], photos.pictures_zip(pictures),
                                ("link", paths.key(data_folder), accounts.address_key(address)), LINK_DOWNLOADS,
-                               holds=range(1, len(held) + 1))
+                               holds=[photo_id for photo_id, _document in held])
     except Refused as why:
         raise TooMany(str(why)) from None
 
@@ -631,8 +631,8 @@ def _still_given(data_folder, library, link, photo_id):
 
 
 def picture(data_folder, link, n, address, small=False, version=None, turn=None):
-    """The JPEG of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a view before, or
-    made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
+    """(the JPEG, its photo's id) of item `n` of the live `link`, asked from `address` (`small`: the grid's): kept from a
+    view before, or made now from its photo. TooMany past PICTURE_RATE; NotFound for an item the link does not have, and for a photo the collection no
     longer holds, the library no longer has or the hidden tag now withholds, or whose root this machine does not place;
     Unavailable when its share does not answer. A live link's item `n` is the n-th it holds now (`_album`): asked with
     a `version` (the page's, from `about`) the list no longer has, Conflict(CHANGED), so the page reads it again rather
@@ -647,7 +647,8 @@ def picture(data_folder, link, n, address, small=False, version=None, turn=None)
             raise Conflict(CHANGED)
         if n > len(held):
             raise NotFound(NO_PICTURE)
-        return _made(data_folder, link, n, *held[n - 1], small, turn=turn)
+        photo_id, document = held[n - 1]
+        return _made(data_folder, link, n, photo_id, document, small, turn=turn), photo_id
     item = collections_store.read(_file(data_folder), lambda cursor: store.item(cursor, link.id, n)) \
         if n <= link.count else None
     if item is None:
@@ -662,7 +663,7 @@ def picture(data_folder, link, n, address, small=False, version=None, turn=None)
         thumbs.remove(link_tokens.pictures_of(data_folder, link.id), n)
         thumbs.remove(os.path.join(link_tokens.pictures_of(data_folder, link.id), GRID), n)
         raise NotFound(NO_PICTURE)
-    return _made(data_folder, link, n, photo_id, document, small, turn=turn)
+    return _made(data_folder, link, n, photo_id, document, small, turn=turn), photo_id
 
 
 def _revoked_meanwhile(data_folder, share_id):

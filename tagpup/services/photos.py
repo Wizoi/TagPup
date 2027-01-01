@@ -802,8 +802,8 @@ _sending_lock = threading.Lock()
 
 
 class Download:
-    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes; `holds`, what it is made of: an album's photo
-    ids, a link's item numbers, for tagpup.web.bytes_served to count): close() -- the server's, when the answer ended,
+    """A ZIP as it is sent (`name`, the file's; iterate it for the bytes; `holds`, the ids of the photos it is made of,
+    an album's or a link's, for tagpup.web.bytes_served to count): close() -- the server's, when the answer ended,
     was cut or never began -- ends the sender's turn (`download`)."""
 
     def __init__(self, name, chunks, key, holds=()):

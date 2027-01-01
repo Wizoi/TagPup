@@ -13,6 +13,7 @@ import sys
 import unittest
 from unittest import mock
 
+from flask import Response
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -233,7 +234,8 @@ class AScriptTakesEveryOriginal(RemoteDoor):
 
 
 class ALinkIsCountedByItsLink(unittest.TestCase):
-    """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up."""
+    """A public link's pictures are counted by the link: its token's hash, nothing of the link looked up; each picture
+    is the photo its answer says it showed (bytes_served.showing)."""
 
     def setUp(self):
         self.home = own_home.for_test(self).data   # where the day's total goes: a link names no library
@@ -242,14 +244,18 @@ class ALinkIsCountedByItsLink(unittest.TestCase):
             self.addCleanup(patched.stop)
 
     def test_two_links_count_apart_and_the_grid_is_a_view(self):
-        first = bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 1}, None, None)
-        self.assertEqual(((usage.LINK, bytes_served.link_tokens.hash_of("aaaa")), usage.FULL, ("item", 1)), first)
-        self.assertEqual(usage.VIEW, bytes_served.taken("/s/<token>/t/<int:n>", {}, {"token": "aaaa", "n": 1}, None, None)[1])
+        def taken(rule, token, photo_id):
+            answer = bytes_served.showing(Response(b""), photo_id)
+            return bytes_served.taken(rule, {}, {"token": token, "n": 1}, None, answer)
+
+        first = taken("/s/<token>/i/<int:n>", "aaaa", 11)
+        self.assertEqual(((usage.LINK, bytes_served.link_tokens.hash_of("aaaa")), usage.FULL, ("photo", 11)), first)
+        self.assertEqual(usage.VIEW, taken("/s/<token>/t/<int:n>", "aaaa", 11)[1])
         with mock.patch.object(alerts, "tell", return_value=True) as tell:
             usage.served(*first, home=self.home)
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "bbbb", "n": 2}, None, None), home=self.home)
+            usage.served(*taken("/s/<token>/i/<int:n>", "bbbb", 12), home=self.home)
             self.assertEqual(0, tell.call_count, "one each: two links count apart")
-            usage.served(*bytes_served.taken("/s/<token>/i/<int:n>", {}, {"token": "aaaa", "n": 2}, None, None), home=self.home)
+            usage.served(*taken("/s/<token>/i/<int:n>", "aaaa", 12), home=self.home)
             tell.assert_called_once_with(alerts.MANY_DOWNLOADS, 2)
 
 
@@ -332,6 +338,25 @@ class AnAlbumsZipAndALinkAreCounted(Collections):
         self.assertEqual((200, "application/zip"), (reply.status_code, reply.mimetype))
         self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], self.told)
 
+    def test_a_links_zip_then_its_pictures_are_each_photo_once_and_a_photo_put_in_its_place_is_another(self):
+        """A stranger downloads a link's ZIP, then opens its pictures: the same three photos. The album's maker puts two
+        of them and another in its place between the takes: the link's items are 1 to 3 again, and the new photo is a
+        fourth."""
+        public, path = self.app(public=True).test_client(), self.link_path()
+        with mock.patch.object(usage, "MOST_FULL", 3):
+            reply = public.get(path + "/download", base_url=REMOTE, headers=STRANGER, buffered=True)
+            self.assertEqual(200, reply.status_code)
+            for n in (1, 2, 3):
+                self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
+            self.assertEqual([], self.told, "three photos, taken twice: still three")
+            folder = self.opened(self.warden, self.shore_days)["folders"][0]["item"]
+            self.assertEqual(1, self.post(self.warden, "/remove", {"id": self.shore_days, "item": folder})[1]["removed"])
+            kept = [self.ids[name] for name in ("Shore/pier.jpg", "Shore/Rocks/gull.jpg", "Garden/rose.jpg")]
+            self.assertEqual(3, self.post(self.warden, "/add", {"id": self.shore_days, "photos": kept})[1]["added"])
+            for n in (1, 2, 3):
+                self.assertEqual(200, public.get("%s/i/%d" % (path, n), base_url=REMOTE, headers=STRANGER).status_code)
+        self.assertEqual([(alerts.MANY_DOWNLOADS, 4)], self.told, "the photo put in, a fourth")
+
 
 class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
     """Six links past the mark in one hour spend the kind's budget (alerts.PER_HOUR): the one not queued is asked again
@@ -347,10 +372,10 @@ class AnAlertNotQueuedIsAskedAgain(unittest.TestCase):
     def test_the_next_thing_taken_asks_again_until_it_is_queued(self):
         link = (usage.LINK, "a link's hash")
         with mock.patch.object(alerts, "tell", side_effect=[False, True]) as tell:
-            usage.served(link, usage.FULL, ("item", 1), home=self.home)
-            self.assertEqual([], usage.served(link, usage.FULL, ("item", 2), home=self.home), "not queued: not told")
-            self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], usage.served(link, usage.FULL, ("item", 3), home=self.home))
-            usage.served(link, usage.FULL, ("item", 4), home=self.home)
+            usage.served(link, usage.FULL, ("photo", 1), home=self.home)
+            self.assertEqual([], usage.served(link, usage.FULL, ("photo", 2), home=self.home), "not queued: not told")
+            self.assertEqual([(alerts.MANY_DOWNLOADS, 3)], usage.served(link, usage.FULL, ("photo", 3), home=self.home))
+            usage.served(link, usage.FULL, ("photo", 4), home=self.home)
         self.assertEqual(2, tell.call_count, "asked again once, then told: nothing more that day")
 
 

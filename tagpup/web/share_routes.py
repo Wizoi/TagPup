@@ -217,10 +217,11 @@ def _picture(token, n, small):
     if refusal is not None:
         return refusal
     try:
-        data = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"), _turn(link))
+        data, photo_id = share_links.picture(tagpup_config.data_dir(), link, n, asker(), small, request.args.get("v"),
+                                             _turn(link))
     except _REFUSED as why:   # 404 gone, withheld or out of the collection; 409 an album changed; 429; 503 its share asleep
         return plain_refusal(why)
-    return responses.image(data, "image/jpeg", PICTURE_SECONDS)
+    return bytes_served.showing(responses.image(data, "image/jpeg", PICTURE_SECONDS), photo_id)
 
 
 @public.get("/s/<token>/i/<int:n>")
@@ -266,7 +267,7 @@ def _sent_zip(made):
     """The answer of a link's ZIP (photos.Download), streamed as it is made, its bytes counted when it ends
     (bytes_served.Counted: the day's total of what was sent, docs/plans/door-hardening.md, DV8)."""
     plain = made.name.encode("ascii", "ignore").decode() or "Album.zip"
-    return Response(bytes_served.Counted(made, "item"), mimetype="application/zip", direct_passthrough=True, headers={
+    return Response(bytes_served.Counted(made), mimetype="application/zip", direct_passthrough=True, headers={
         "Content-Disposition": "attachment; filename=\"%s\"; filename*=UTF-8''%s" % (plain, quote(made.name))})
 
 
