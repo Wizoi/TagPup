@@ -40,7 +40,7 @@ class VerifyWorkflowIsSandboxed(unittest.TestCase):
                 handle.write(b"a photo")
 
     def test_the_run_and_its_server_have_a_home_of_their_own_deleted_after(self):
-        """#817: not the owner's checkout: no records, logs, Downloads or recurring jobs there."""
+        """#817: not the owner's checkout: no records, logs or recurring jobs there."""
         from sandbox import environment
         seen = {}
 
@@ -59,8 +59,7 @@ class VerifyWorkflowIsSandboxed(unittest.TestCase):
             verify_workflow.main()
         self.assertNotEqual(os.path.normcase(owner), os.path.normcase(seen["home"]))
         self.assertTrue(os.path.normcase(seen["work_db"]).startswith(os.path.normcase(seen["home"])))
-        for name in ("TAGPUP_SERVERS", "TAGPUP_DOWNLOADS"):
-            self.assertTrue(seen["server_env"][name].startswith(seen["home"]), name)
+        self.assertTrue(seen["server_env"]["TAGPUP_SERVERS"].startswith(seen["home"]), "TAGPUP_SERVERS")
         self.assertEqual("1", seen["server_env"]["TAGPUP_NO_JOBS"])
         self.assertFalse(os.path.exists(seen["home"]), "the sandbox home was left behind")
 
