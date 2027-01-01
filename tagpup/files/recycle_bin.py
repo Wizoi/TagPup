@@ -8,7 +8,8 @@ Only a photo or clip FILE goes (problem): a folder, a path that is not there, a 
 
 It is asked, never done quietly (NotKept: the page asks "delete for good?", and `for_good` confirms it), when the file
 is under none of the library's roots (a Just-look file), when it is larger than deleted.cap_percent of its disk, when
-the kept folder's bytes with it would pass that cap, and when its volume will not move it (names.MoveRefused). Never a
+the kept folder's bytes with it would pass that cap, when its volume will not move it (names.MoveRefused), and when
+the kept folder cannot be made there (a root whose top TagPup's account may not make a folder in). Never a
 purge of other kept files, never a copy: a clip is an ordinary file against the cap.
 
 The kept folder is TagPup's own: off Windows made 0700 and owned by TagPup's user, on Windows hidden (one Windows
@@ -130,6 +131,7 @@ UNDER_NO_ROOT_WHY = "it is in none of the library's root folders, where TagPup k
 OVER_CAP_WHY = "what TagPup keeps of deleted photos on its disk would pass %d%% of the disk (%s)"
 LARGER_THAN_CAP_WHY = "it is larger than the %d%% of its disk TagPup keeps of deleted photos (%s)"
 NOT_MOVED_WHY = "TagPup could not move it into its bin: %s"
+NOT_MADE_WHY = "TagPup could not make its bin's folder beside it (%s)"
 #: A kept folder or day folder that is a link, not a folder, or not TagPup's own: the delete is refused, nothing moved.
 NOT_OURS = ("%s is not TagPup's own folder (a folder, not a link, owned by TagPup's user and open to no one else): "
             "nothing was deleted. Move it away by hand, and TagPup makes its own.")
@@ -431,8 +433,9 @@ def _delete_kept(source, size, for_good, keeping):
     (_expire_kept; one that fails, a listing that did not answer, fails no delete: the daily job counts it). Asked,
     NotKept, nothing touched -- and with `for_good` removed where it is -- when it is under none of
     `keeping`'s roots, when it is larger than the cap (deleted.cap_percent of its disk), when the
-    kept folder's bytes with it would pass the cap, and when its volume will not move it (names.MoveRefused). A kept or
-    day folder that is a link or not TagPup's own refuses it (NOT_OURS)."""
+    kept folder's bytes with it would pass the cap, when its volume will not move it (names.MoveRefused), and when its
+    kept or day folder may not be made (NOT_MADE_WHY). A kept or day folder that is a link or not TagPup's own refuses
+    it (NOT_OURS)."""
     def for_good_or_asked(why, full=False):
         if not for_good:
             raise NotKept(_kept_not_kept(source, why), full=full)
@@ -458,11 +461,14 @@ def _delete_kept(source, size, for_good, keeping):
         return for_good_or_asked(LARGER_THAN_CAP_WHY % (keeping.cap_percent, _mb(cap)))
     if deleted_bytes(kept.folder, device) + size > cap:
         return for_good_or_asked(OVER_CAP_WHY % (keeping.cap_percent, _mb(cap)), full=True)
-    _own_folder(kept.folder, device, hidden=True)
     day = os.path.join(kept.folder, time.strftime(DAY_FORMAT, time.gmtime(now)))
-    _own_folder(day, device)
     wanted = os.path.join(day, os.path.relpath(source, top))
-    os.makedirs(os.path.dirname(wanted), 0o700, exist_ok=True)
+    try:
+        _own_folder(kept.folder, device, hidden=True)
+        _own_folder(day, device)
+        os.makedirs(os.path.dirname(wanted), 0o700, exist_ok=True)
+    except PermissionError as e:
+        return for_good_or_asked(NOT_MADE_WHY % (e.strerror or type(e).__name__))
     part = os.path.dirname(wanted)
     while paths.key(part) != paths.key(day):    # a link planted in the day folder is never moved through
         st = os.lstat(part)
@@ -483,7 +489,7 @@ def _delete_kept(source, size, for_good, keeping):
         except FileExistsError:
             continue           # another delete took the name between the look and the move: the next one
         except names.MoveRefused as refusal:
-            return for_good_or_asked(NOT_MOVED_WHY % refusal.strerror)
+            return for_good_or_asked(NOT_MOVED_WHY % refusal.strerror.rstrip("."))
         except OSError as e:
             raise OSError("It could not be moved into TagPup's bin (%s): it is still where it was, and nothing was "
                           "deleted." % lock_owners.explain(e, source, e.strerror or str(e))) from None

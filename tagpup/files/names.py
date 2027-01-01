@@ -67,6 +67,9 @@ def read_for_renaming(fields, photo_paths):
 BY_LINK = os.name != "nt"
 #: How TagPup moves a file off Windows, said before why a volume would not let it.
 HOW = "TagPup moves a file by giving it its new name and then taking away its old one, so that it never lands on another"
+#: How TagPup moves a file on Windows, said before why a volume would not let it (a rename across volumes, WinError 17,
+#: which Python gives errno EXDEV: a folder under the root that is a junction to, or the mount of, another volume).
+HOW_ON_WINDOWS = "TagPup moves a file by renaming it"
 #: Why a link was refused, by its errno: each says the fix. Never a rename or a copy instead (a rename lands on a file
 #: at the name, a copy is a second file and the 2 GB clip rule's read of it).
 REFUSED = {
@@ -88,12 +91,17 @@ def move(source, target):
     """Move the file at `source` to `target`, a name no file may hold: every move of a file to a new name (a rename, a
     move aside, a part claimed, a clip's copy put in place) is this one. Raises FileExistsError when a file holds
     `target` -- of two moves to one name the first wins and the second is refused, its file where it was --
-    MoveRefused when the volume will not link (REFUSED), and the OSError of any other failure; the file is then where
-    it was. On Windows a rename, which refuses a name taken; elsewhere a link to `target`, the symlink itself for a
+    MoveRefused when the volume will not link (REFUSED) or, on Windows, rename across volumes (EXDEV), and the OSError
+    of any other failure; the file is then where it was. On Windows a rename, which refuses a name taken; elsewhere a link to `target`, the symlink itself for a
     symlink, then an unlink of `source`, never a rename and never a copy. A process killed between the two leaves one
     file under both names, which the next start's settle finishes (finish_move)."""
     if not BY_LINK:
-        os.rename(source, target)
+        try:
+            os.rename(source, target)
+        except OSError as error:
+            if error.errno != errno.EXDEV:
+                raise
+            raise MoveRefused(errno.EXDEV, "%s, and %s." % (HOW_ON_WINDOWS, REFUSED[errno.EXDEV]), source) from error
         return
     _link(source, target)
     try:

@@ -15,6 +15,7 @@ trailing-separator refusal of recycle_bin.problem is caught by the route first, 
 The bin is the real one, in the test's home: nothing reaches, or reads, the owner's.
 """
 import ctypes
+import errno
 import json
 import os
 import sys
@@ -69,10 +70,26 @@ class DeletingAPhoto(unittest.TestCase):
                              " SELECT id, 'm|p|cropped|1.0|1', 1.0, 1, x'00' FROM photos WHERE path = ?", (path,))
 
     def delete(self, refusal=None):
+        """Delete the photo, the system's own call of the move into the bin (a rename on Windows, a link elsewhere: the
+        call names.move makes) refused `refusal` when there is one, as the volume refuses it."""
         if refusal is None:
             return photo_actions.delete(self.lib.library, self.photo, field_values.opened())
-        with mock.patch.object(names, "move", side_effect=refusal):
+        call = "rename" if os.name == "nt" else "link"
+        real = getattr(os, call)
+
+        def refused(source, target, **kwargs):
+            if paths.in_bin(target):
+                raise refusal
+            return real(source, target, **kwargs)
+        with mock.patch.object(names.os, call, refused):
             return photo_actions.delete(self.lib.library, self.photo, field_values.opened())
+
+    def across_volumes(self):
+        """The OSError the system raises for a move across volumes: Windows' ERROR_NOT_SAME_DEVICE (17), which Python
+        gives errno EXDEV, and EXDEV itself elsewhere."""
+        if os.name == "nt":
+            return OSError(None, "The system cannot move the file to a different disk drive", self.photo, 17)
+        return OSError(errno.EXDEV, "Invalid cross-device link", self.photo)
 
     def counts(self, path):
         # Faces by their photo's path, and the faces that point at no photo row at all: a face whose photo row went while
@@ -83,10 +100,32 @@ class DeletingAPhoto(unittest.TestCase):
             "SELECT COUNT(*) FROM embeddings e LEFT JOIN photos p ON p.id = e.photo_id WHERE p.path = ? OR p.id IS NULL"))
 
     def test_a_photo_the_bin_refused_or_could_not_move_stays_in_the_library_and_one_it_took_takes_its_index_rows_only(self):
-        refused = self.delete(names.MoveRefused(18, "its volume will not move it"))
+        # A root whose top TagPup's account may not make a folder in (a share's rights): asked, never a raw error.
+        # Fails on the old code: the mkdir's own error, naming the native path, and never asked.
+        real_mkdir = os.mkdir
+
+        def no_right_to_make(path, *args):
+            if os.path.lexists(path):
+                return real_mkdir(path, *args)
+            raise PermissionError(13, "Access is denied", path)
+        with mock.patch.object(recycle_bin.os, "mkdir", no_right_to_make):
+            unmade = photo_actions.delete(self.lib.library, self.photo, field_values.opened())
+        self.assertEqual((False, 0), (unmade.ok, unmade.changed))
+        self.assertIn("TagPup could not make its bin's folder beside it (Access is denied)", unmade.message())
+        self.assertNotIn(self.lib.photos, unmade.message(), "no native path said")
+        self.assertEqual(["finish.jpg"], unmade.details["not_kept"], "asked, for the page to confirm")
+        self.assertFalse(os.path.lexists(os.path.join(self.lib.photos, paths.DELETED_FOLDER)))
+        # A folder under the root that is another volume (a junction to it, its mount): the system refuses the move,
+        # and it is asked. Fails on the old code on Windows: names.move let Windows' refusal through as any failure,
+        # "It could not be moved", never asked, so the photo could not be deleted through TagPup at all.
+        refused = self.delete(self.across_volumes())
+        self.assertEqual(errno.EXDEV, self.across_volumes().errno)
         self.assertEqual((False, 0), (refused.ok, refused.changed))
-        self.assertIn("not kept in TagPup's bin", refused.message())
+        self.assertIn("not kept in TagPup's bin: TagPup could not move it into its bin: TagPup moves a file by",
+                      refused.message())
+        self.assertIn("two filesystems; keep the folder on one filesystem. Nothing was deleted.", refused.message())
         self.assertEqual(["finish.jpg"], refused.details["not_kept"], "asked, for the page to confirm")
+
         failed = self.delete(OSError(13, "the file is open elsewhere"))
         self.assertEqual(0, failed.changed)
         self.assertIn("It could not be moved into TagPup's bin (the file is open elsewhere)", failed.message())
