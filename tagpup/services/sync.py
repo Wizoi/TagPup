@@ -897,14 +897,15 @@ def in_step(counts, result=None):
 
 def could_not_look(result):
     """Why a sync whose Result is ok did not do its work: the folders it could not look at (a share that did not answer,
-    a folder that would not list, a mount under a root not confirmed), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
+    a folder that would not list, a mount under a root not confirmed, a folder on a network filesystem), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
     every one. What ends the daily `sync` job's run failed, so it is tried again in an hour, not a day later
     (tagpup.jobs.recurring, #2103)."""
     folders = ((result.details or {}).get("counts") or {}).get("folders_not_looked_at") or 0
     if not folders:
         return None
     return recorded_runs.Failure(recorded_runs.SHARE, "%d folder%s could not be looked at (a share that did not answer,"
-                                 " a folder that would not list, or a mount under a root not confirmed): the library is not in step."
+                                 " a folder that would not list, a mount under a root not confirmed, or a folder on a"
+                                 " network filesystem, never walked): the library is not in step."
                                  % (folders, "" if folders == 1 else "s"))
 
 

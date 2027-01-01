@@ -185,7 +185,9 @@ class ARootOnANetworkMount(unittest.TestCase):
                          counts)
         self.assertEqual(2, self.rows(), "a row under a root not walked was removed")
         self.assertFalse(result.details["in_step"])
-        self.assertEqual(recorded_runs.SHARE, sync.could_not_look(result).kind)
+        failed = sync.could_not_look(result)
+        self.assertEqual(recorded_runs.SHARE, failed.kind)
+        self.assertIn("a folder on a network filesystem, never walked", failed.sentence)
         self.assertTrue(any("is on a network filesystem (nfs4)" in line and "It is not walked" in line
                             for line in logs.output), logs.output)
 
