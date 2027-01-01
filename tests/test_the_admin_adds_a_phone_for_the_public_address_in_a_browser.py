@@ -175,14 +175,17 @@ class TheAdminAddsAPhoneInABrowser(unittest.TestCase):
         page.goto(REMOTE + "/account")
         make = page.locator("#account-phone-make")
         make.wait_for(state="visible", timeout=SETTLED_MS)
-        make.click()
+        with page.expect_response(lambda response: response.url.endswith("/api/account/phone-link")) as made:
+            make.click()
         page.locator("#account-phone-made").wait_for(state="visible", timeout=SETTLED_MS)
         link = page.locator("#account-phone-link").input_value()
         self.assertTrue(link.startswith(POND + "/add-phone#"), link)
         code = page.locator("#account-phone-qr svg.qr-code")
         box = code.bounding_box()
         self.assertGreaterEqual(min(box["width"], box["height"]), 150, "a QR code a phone's camera reads")
-        self.assertTrue(page.locator("text=Good for 10 minutes, once.").is_visible())
+        ends = made.value.json()["expires_at"]   # the server's PHONE_LINK_LIFETIME, never a length typed here
+        self.assertEqual("Good once, until %s UTC." % ends.replace("T", " ")[:16],
+                         page.locator("#account-phone-ends").inner_text())
         self.within(page, DESKTOP["width"])
         self.saved(page, "phone-link-desktop.png")
 
