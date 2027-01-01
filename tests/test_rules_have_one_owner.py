@@ -87,6 +87,8 @@ RULES = (
      r"\bos\.(rename|link)\(", (os.path.join("tagpup", "deploy", "install.py"),)),
     # Which mounts are under a root, and how each is spelled, had two answers: the bin's by where a linked root leads,
     # a sync's by its spelling, which found no mount under a root reached through a link and removed its rows (M1).
+    # Which are under a folder is core/mounts' `under`; the host's judge, which cannot import shares, asks
+    # `mounts.spanning` for the filesystems a volume spans (linux-install L7).
     ("the mounts under a root are shares'", os.path.join("tagpup", "files", "shares.py"), r"\bmounts\.read\(", ()),
 )
 

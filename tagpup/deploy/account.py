@@ -12,7 +12,8 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   and CapBnd 0), and a seccomp filter (Seccomp 2), both read from /proc/self/status; the installed folder and the home
   owned by its effective uid, writable by neither its group nor others (either could replace TagPup's code, or a
   library), and on a filesystem of the server's own disk, never a network's or a program's (FUSE: SQLite's
-  write-ahead log is not safe there; tagpup.core.mounts, the mount table's one reader, says which kind each is); and
+  write-ahead log is not safe there; tagpup.core.mounts, the mount table's one reader, says which kind each is), and so
+  is each mount under either (a second volume at <home>/data, where the libraries are, is judged as the home); and
   a network namespace of its own, never the server's (`network_mode: host`: every program of the server would reach
   the local door, which asks no sign-in), told by the interfaces only a server's own namespace holds (HOST_INTERFACES).
   A fact that cannot be read (/proc not mounted, a folder not there, no folder judged) refuses, never allows; each
@@ -120,13 +121,9 @@ def posix_facts(folders=()):
     """This process's PosixFacts, read here (never given by the arguments or the environment), a Folder of each of
     `folders` among them: the installed folder and the home."""
     status = _status()
-    try:
-        table = mounts.read()
-    except OSError:   # each folder's kind then unread, which refuses
-        table = None
     return PosixFacts(os.getresuid(), os.getresgid(), tuple(os.getgroups()), _no_new_privs(),
                       _number(status, "CapEff", 16), _number(status, "CapBnd", 16), _number(status, "Seccomp", 10),
-                      tuple(_folder(folder, table) for folder in folders), _interfaces())
+                      tuple(judged for folder in folders for judged in _folders(folder)), _interfaces())
 
 
 def _status():
@@ -155,14 +152,28 @@ def _no_new_privs():
     return answer if answer in (0, 1) else None
 
 
-def _folder(folder, table):
-    """The Folder of `folder`, its kind from the mount table `table` (mounts.read; None: not read)."""
+def _folders(folder):
+    """The Folder of `folder`, then one of each mount under it (mounts.spanning), each its kind from the mount table: a
+    kind None when the table cannot be read (the folder's alone then: no mount under it is known)."""
     try:
         found = os.stat(folder)   # unbounded: the installed folder or the home, a volume of the container
     except OSError:
-        return Folder(folder, None, None, None)
-    mount = mounts.on(os.path.realpath(folder), table) if table is not None else None
-    return Folder(folder, found.st_uid, stat.S_IMODE(found.st_mode), mount.kind if mount is not None else None)
+        return (Folder(folder, None, None, None),)
+    try:
+        on, under = mounts.spanning(os.path.realpath(folder))
+    except OSError:   # the kind then unread, which refuses
+        on, under = None, []
+    return (Folder(folder, found.st_uid, stat.S_IMODE(found.st_mode), on.kind if on is not None else None),
+            ) + tuple(_mount(mount) for mount in under)
+
+
+def _mount(mount):
+    """The Folder of a mount under a folder judged (mounts.Mount), at its point."""
+    try:
+        found = os.stat(mount.point)   # unbounded, as the folder it is under
+    except OSError:
+        return Folder(mount.point, None, None, mount.kind)
+    return Folder(mount.point, found.st_uid, stat.S_IMODE(found.st_mode), mount.kind)
 
 
 def _interfaces():

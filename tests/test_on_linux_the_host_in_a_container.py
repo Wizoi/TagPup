@@ -114,6 +114,24 @@ class TheHostInAContainer(unittest.TestCase):
         self.assertIn("the filesystem %s is on (%s) could not be read" % (self.home.root, self.home.root),
                       account.posix_refusal(unread))
 
+    def test_a_second_volume_under_the_home_is_judged_as_the_home_is(self):
+        """The libraries are in <home>/data: a share of the NAS mounted there is refused, as the home on it would be."""
+        data = os.path.join(self.home.root, "data")
+        os.makedirs(data, exist_ok=True)
+        os.chmod(data, 0o777)
+        real = os.path.realpath(self.home.root)
+        table = os.path.join(self.home.root, "mountinfo")
+        with open(table, "w", encoding="utf-8") as handle:
+            handle.write("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+                         "40 22 8:2 / %s rw - ext4 /dev/sdb1 rw\n"
+                         "41 40 0:50 /photos %s/data rw - cifs //nas/photos rw\n" % (real, real))
+        with mock.patch.object(mounts, "MOUNT_TABLE", table):
+            facts = account.posix_facts((self.home.root,))
+        self.assertEqual(["ext4", "cifs"], [folder.kind for folder in facts.owners])
+        why = account.posix_refusal(facts)
+        self.assertIn("%s/data is on a cifs filesystem" % real, why)
+        self.assertIn("%s/data may be written by its group or by others (mode 0777)" % real, why)
+
     def test_the_servers_own_network_is_refused_and_interfaces_not_read_refuse(self):
         self.assertIn("lo", account.posix_facts().interfaces, "this process's own namespace, read")
         for interfaces in (("lo", "eth0", "docker0"), ("lo", "enp3s0", "veth1a2b3c"), ("lo", "br-0a1b2c3d4e5f"),

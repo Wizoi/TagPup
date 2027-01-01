@@ -2,9 +2,12 @@
 
 A root can span more than one filesystem on a Linux server (a NAS's child dataset for each year, or a second bind mount
 of a container under the first). What is mounted where, and which folder of which filesystem each mount shows, is read
-here alone, for tagpup.files.shares alone: it answers which mounts are under a root, spelled under the root as given
-(a root reached through a link by where it leads), for a sync, which confirms each before it removes a row under it, and
-for tagpup.files.recycle_bin, whose kept folder is at the top of each filesystem a root spans.
+here alone, and which mounts are under a folder is `under`'s one answer. Two ask it: tagpup.files.shares, which spells
+the mounts under a root under the root as given (a root reached through a link by where it leads), for a sync, which
+confirms each before it removes a row under it, and for tagpup.files.recycle_bin, whose kept folder is at the top of
+each filesystem a root spans; and the host's judge of its volumes (tagpup.deploy.account, through `spanning`, one of the
+host's files, which cannot ask shares), which refuses a home or an installed folder any filesystem of which is not the
+server's own disk's: a second volume at <home>/data, where the libraries are, is judged as the home is.
 
 Windows has no such table: MOUNT_TABLE is not there, and `read` answers no mount.
 """
@@ -53,6 +56,23 @@ def read():
 def remote(kind):
     """Is a filesystem of `kind` a network's or a program's (REMOTE_KINDS, and every "fuse.<program>")?"""
     return kind in REMOTE_KINDS or kind.startswith("fuse.")
+
+
+def under(folder, table):
+    """[Mount] of `table` (read) mounted under `folder`, a folder where it really is (os.path.realpath), as the table
+    names it: one a point, the later of two at one point (the one seen there), in the table's order."""
+    found = {}
+    for mount in table:
+        if paths.is_under(mount.point, folder):
+            found[paths.key(mount.point)] = mount
+    return list(found.values())
+
+
+def spanning(folder):
+    """(the Mount `folder` is on (on), [each Mount under it] (under)): the filesystems a folder where it really is
+    spans, by one read of the table (read, whose OSError it raises); (None, []) where there is no table (Windows)."""
+    table = read()
+    return on(folder, table), under(folder, table)
 
 
 def on(folder, table):
