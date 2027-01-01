@@ -1,10 +1,10 @@
 /**
- * Admin, the admin's view of the workbench page (`#admin`; docs/plans/admin-redesign.md): the overview, and three of its
- * four pages. The overview is what needs attention, whatever library or part of the home it is of, each with what to do
+ * Admin, the admin's view of the workbench page (`#admin`; docs/plans/admin-redesign.md): the overview, and four of its
+ * five pages. The overview is what needs attention, whatever library or part of the home it is of, each with what to do
  * and the button that does it, then a card a page: its question answered in a few facts, and its tabs. Status is a page
- * of its own (/activity/); People & access, Activity and Settings are here, a module each (admin-people.js,
- * admin-activity.js, admin-settings.js: `{ id, title, question, mark, tabs, facts }`), shown as the trail, the row of
- * tabs (common/page-tabs.js) and the tab's own view, mounted as it is.
+ * of its own (/activity/); People & access, Activity, Settings and Security are here, a module each (admin-people.js,
+ * admin-activity.js, admin-settings.js, admin-security.js: `{ id, title, question, mark, tabs, facts }`), shown as the
+ * trail, the row of tabs (common/page-tabs.js) and the tab's own view, mounted as it is.
  *
  * A place in it is its address (common/rail.js adminAddress): a tab chosen replaces it, so Back leaves the page, not the
  * tab; a card is a step. An address naming no page or tab there is is replaced by the nearest one. Whatever changes the
@@ -23,11 +23,12 @@ import { STATUS_ADDRESS, STATUS_TABS, adminAddress, adminPlace, showHash } from 
 import { unreadLines } from './activity-parts.js';
 import { activityPage } from './admin-activity.js';
 import { peoplePage } from './admin-people.js';
+import { securityPage } from './admin-security.js';
 import { settingsPage } from './admin-settings.js';
 import { state } from './state.js';
 
 /** The pages shown here, in the order of their cards, after Status's. */
-const PAGES = [peoplePage, activityPage, settingsPage];
+const PAGES = [peoplePage, activityPage, settingsPage, securityPage];
 
 /** `said` in `words`, or why that part could not be read. */
 function read(said, words) {

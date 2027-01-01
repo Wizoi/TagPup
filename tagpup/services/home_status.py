@@ -1,7 +1,8 @@
 """What the home is now, as Status shows it to the admin (docs/plans/admin-redesign.md, AR2): `home`, its doors and who is
 signed in at each, the version running and the one installed, the public address's switch, whether phone alerts are
 set, and the values fixed outside the pages; `libraries`, a row
-a library; and `overview`, the facts of the Admin overview's four cards (AR5). Each fact is asked of its owner and none
+a library; and `overview`, the facts of the Admin overview's cards (AR5), Security's the catalogue's
+(security_values). Each fact is asked of its owner and none
 is decided here. What this module owns is the join: which door is which address, and which server's record is this one's.
 
 Reads only: no library is brought up to date, given a setting or written in its journal by being looked at. A part whose
@@ -16,7 +17,8 @@ from typing import NamedTuple, Optional, Tuple
 from tagpup import launcher
 from tagpup import resource_records as records
 from tagpup.core import resources
-from tagpup.services import accounts, activity, alerts, public_door, resource_health, settings, usage
+from tagpup.services import accounts, activity, alerts, public_door, resource_health, security_values, settings
+from tagpup.services import usage
 from tagpup.store import db, generations, job_runs, photos, schema, snapshots
 
 logger = logging.getLogger(__name__)
@@ -226,7 +228,7 @@ CHANGES_LISTED, EVENTS_LOOKED_AT = 4, 200
 
 
 def overview(here, every, attention, running, next_sync):
-    """{"attention", "status", "people", "changes", "settings", "unread"}: what the Admin overview shows, a part a card
+    """{"attention", "status", "people", "changes", "settings", "security", "unread"}: what the Admin overview shows, a part a card
     and each {"error"} alone when it fails, of the server `here` (Here) over the libraries `every`; `unread`, [{"name",
     "error"}], the libraries no card could read. `attention`, `running` and `next_sync` are called for what another layer
     reads: activity.attention's answer, given the libraries that answer and those that do not, and, of those that answer,
@@ -237,7 +239,8 @@ def overview(here, every, attention, running, next_sync):
             "status": _status_card(here, lambda: running(answers), lambda: next_sync(answers)),
             "people": _part("the people", _people_card, accounts_file),
             "changes": _part("the newest changes", _changes_card, answers, accounts_file),
-            "settings": _part("the settings", _settings_card, here, every), "unread": unread}
+            "settings": _part("the settings", _settings_card, here, every),
+            "security": _part("the security values", _security_card), "unread": unread}
 
 
 def _status_card(here, running, next_sync):
@@ -294,3 +297,10 @@ def _settings_card(here, every):
     """{"libraries": how many, "recording": is what the family look at kept, "fixed": how many values no page changes}."""
     return {"libraries": len(every), "recording": usage.recording(usage.file_of(every[0])) if every else None,
             "fixed": len(_fixed(here))}
+
+
+def _security_card():
+    """{"groups": how many, "values": how many}: what Admin > Security shows, counted in the catalogue (security_values),
+    whose values the page reads of GET /api/activity/security."""
+    return {"groups": len(security_values.GROUPS),
+            "values": sum(len(group.values) for group in security_values.GROUPS)}

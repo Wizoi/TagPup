@@ -1,0 +1,4 @@
+/* Security, a page of Admin (admin-security.js): its groups are Settings' rows (settings.css, admin-settings.css); what is
+   its own is a value's words, which a Limit's sentence or a list of sizes makes long, wrapping inside its column. */
+
+.security-page .settings-fixed { overflow-wrap: anywhere; }
