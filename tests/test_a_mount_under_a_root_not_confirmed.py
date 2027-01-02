@@ -10,8 +10,9 @@ as one added by where it leads.
 
 And a root's very first whole sync (#6769, M3): a Linux server's first sync with a year's dataset not mounted sees its
 mount point as a folder emptied, and nothing seen before says otherwise. It removes no row, records the mounts it sees
-under each root (none, for a root with no mount: it never holds back for ever), says so, and is tried again in an hour;
-the next removes what is really gone, one undoable change. A library or a root added later is first in its turn, and so
+under each root (none, for a root with no mount: it never holds back for ever), says so, and is tried again in an hour
+as TagPup's own work the next run settles (WAITED, never one of Needs you, #6835), or as a share is when a folder was
+not looked at besides; the next removes what is really gone, one undoable change. A library or a root added later is first in its turn, and so
 is a second library at a root another library recorded, or at a folder under it: the record is the library's. A first
 sync told of a mount under a root it could not confirm records no root, so a later sync that no longer sees the mount
 is first again. On Windows no root waits, and the mounts file is never written.
@@ -62,6 +63,7 @@ class _ARootOnADisk(unittest.TestCase):
         self.library = Library(self.db_path)
         files_table.standing_in(self)
         self.mounts_file = mounts_seen.file_in(self.library.folder)
+        self.roots = [self.pictures]
         self.table = os.path.join(self.home.root, "mountinfo")
         # The Linux server the injected table stands for: a root no sync has recorded waits for its first record.
         for patcher in (mock.patch.object(mounts, "MOUNT_TABLE", self.table),
@@ -79,9 +81,9 @@ class _ARootOnADisk(unittest.TestCase):
                 out.write("%d 1 %s %s %s rw,relatime shared:%d - zfs tank/%d rw\n"
                           % (30 + n, device, spelled(source), spelled(point), n + 1, n))
 
-    def photos(self, *paths, db_path=None, root=None, name=rl.NAME):
+    def photos(self, *paths, db_path=None, root=None, name=rl.NAME, address=rl.ADDRESS):
         """The files on disk and their rows as a whole index leaves them, the library (this test's, or the one at
-        `db_path`) held under its root (`root`, named `name`; the Pictures folder)."""
+        `db_path`) held under its root (`root`, named `name` at the share `address`; the Pictures folder)."""
         for path in paths:
             with open(path, "wb") as handle:
                 handle.write(b"jpeg " + os.path.basename(path).encode())
@@ -93,11 +95,11 @@ class _ARootOnADisk(unittest.TestCase):
             conn.commit()
         finally:
             conn.close()
-        rl.convert_to_root(db_path or self.db_path, root or self.pictures, name=name)
+        rl.convert_to_root(db_path or self.db_path, root or self.pictures, name=name, address=address)
 
     def run_sync(self, apply=True, library=None, roots=None):
         with mock.patch("tagpup.files.field_values.Fields.whole", side_effect=_whole):
-            return sync.sync(library or self.library, apply=apply, roots=roots or [self.pictures])
+            return sync.sync(library or self.library, apply=apply, roots=roots or self.roots)
 
     def recorded(self):
         """A whole sync with nothing gone yet: the root's very first, which records its mounts (M3)."""
@@ -251,16 +253,19 @@ class AMountUnderARoot(_ARootOnADisk):
 class ARootsFirstSync(_ARootOnADisk):
     """A root's very first whole sync only records its mounts (#6769, M3; the owner: "First sync only records")."""
 
-    def assert_first(self, result, rows, db_path=None):
+    def assert_first(self, result, rows, db_path=None, kind=recorded_runs.WAITED):
         """`result` the root's first whole sync: no row removed, said in the log and in the run's sentence, the library
-        not in step and tried again in an hour, as a share is."""
+        not in step and tried again in an hour: TagPup's own work the next run settles, or, a folder not looked at
+        besides (`kind` SHARE), as a share is."""
         self.assertTrue(result.ok, result.message())
         self.assertEqual(0, result.details["changed"]["removed"], result.details["counts"])
         self.assertEqual(rows, self.held(db_path), "a root's first sync removed a row")
         self.assertEqual(1, result.details["counts"]["roots_not_recorded"], result.details["counts"])
         self.assertFalse(result.details["in_step"])
         failed = sync.could_not_look(result)
-        self.assertEqual(recorded_runs.SHARE, failed.kind, "it is tried again in an hour, as a share is")
+        self.assertEqual(kind, failed.kind, "a root's first sync alone was said as a share asleep" if kind ==
+                         recorded_runs.WAITED else "a folder not looked at besides was said as TagPup's own work")
+        self.assertEqual(kind == recorded_runs.SHARE, "could not be looked at" in failed.sentence, failed.sentence)
         self.assertTrue(failed.sentence.startswith("No sync had recorded the mounts under 1 root yet, so no row was "
                                                    "removed"), failed.sentence)
         self.assertTrue(any("no sync has recorded the mounts under this root yet" in line for line in self.logged),
@@ -346,6 +351,43 @@ class ARootsFirstSync(_ARootOnADisk):
         self.assertEqual({paths.stored(self.pictures)}, set(mounts_seen.recorded(self.mounts_file, self.library.file_key)),
                          "a library's record was written under another's")
 
+    def test_a_first_sync_of_two_roots_and_a_share_asleep_says_both(self):
+        """A new server's first daily sync of two roots, and a folder of the library on a share that did not answer: a
+        share's failure (Needs you), its sentence both the roots' first record and the folder; then the share back, the
+        next sync is that folder's first record alone, TagPup's own work, and the one after it in step. Break: could_not_look saying the mix as WAITED (the share asleep
+        never reached Needs you), or a first sync alone as SHARE (#6835)."""
+        harbour = os.path.join(self.home.root, "Harbour")
+        os.makedirs(harbour)
+        asleep = os.path.join(self.home.root, "Share", "Quay")
+        os.makedirs(asleep)
+        self.roots = [self.pictures, harbour]
+        self.photos(os.path.join(self.meet, "IMG_0001.jpg"))
+        self.photos(os.path.join(harbour, "IMG_0002.jpg"), root=harbour, name="harbour",
+                    address=rl.ADDRESS.replace("Pictures", "Harbour"))
+        self.photos(os.path.join(asleep, "IMG_0003.jpg"))
+        self.mounted((harbour, "8:2", "/"))
+        real, asleep_key = shares.Walk.folder_state, paths.key(asleep)
+
+        def walked(walk, folder, *args, **kwargs):
+            return "unanswered" if paths.key(folder) == asleep_key else real(walk, folder, *args, **kwargs)
+        with mock.patch.object(shares.Walk, "folder_state", walked):
+            first = self.synced_logging()
+        self.assertTrue(first.ok, first.message())
+        counts = first.details["counts"]
+        self.assertEqual((2, 3), (counts["roots_not_recorded"], counts["folders_not_looked_at"]), counts)
+        failed = sync.could_not_look(first)
+        self.assertEqual(recorded_runs.SHARE, failed.kind, "a share asleep at a root's first sync never asked the owner")
+        self.assertTrue(failed.sentence.startswith("No sync had recorded the mounts under 2 roots yet"), failed.sentence)
+        self.assertIn("1 folder could not be looked at", failed.sentence)
+        self.assertEqual(3, self.held())
+
+        # The share awake again: its folder, walked for the first time, is recorded now, and removes nothing until next.
+        again = self.synced_logging()
+        self.assertEqual((1, 1), (again.details["counts"]["roots_not_recorded"],
+                                  again.details["counts"]["folders_not_looked_at"]), again.details["counts"])
+        self.assertEqual(recorded_runs.WAITED, sync.could_not_look(again).kind)
+        self.assertIsNone(sync.could_not_look(self.run_sync()), "every folder recorded, the library was not in step")
+
     def first_told_of_a_mount_not_confirmed(self, line, answering=True):
         """The server's very first sync with the 2025 folder named by the line `line` of the table, and that mount not
         confirmed (or, not `answering`, reading it failing with EIO); then the container started without that line."""
@@ -358,7 +400,7 @@ class ARootsFirstSync(_ARootOnADisk):
         failing = mock.patch.object(shares, "_mounted", side_effect=OSError(5, "Input/output error"))
         with failing if not answering else contextlib.nullcontext():
             first = self.synced_logging()
-        self.assert_first(first, 3)
+        self.assert_first(first, 3, kind=recorded_runs.SHARE)
         self.assertEqual(2, first.details["counts"]["folders_not_looked_at"], first.details["counts"])
         self.assertEqual({}, mounts_seen.recorded(self.mounts_file, self.library.file_key),
                          "a root was recorded with a mount the table names under it not confirmed")
@@ -367,7 +409,7 @@ class ARootsFirstSync(_ARootOnADisk):
         # Left that way, every sync holds the root again: what the owner reads names the mount as what keeps it first.
         with failing if not answering else contextlib.nullcontext():
             again = self.synced_logging()
-        self.assert_first(again, 3)
+        self.assert_first(again, 3, kind=recorded_runs.SHARE)
         told = [line for line in self.logged if "no sync has recorded the mounts under this root" in line]
         self.assertEqual(1, len(told), self.logged)
         self.assertIn("a mount under it is not confirmed, which keeps it from being recorded", told[0])

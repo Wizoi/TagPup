@@ -942,9 +942,11 @@ def in_step(counts, result=None):
 
 def could_not_look(result):
     """Why a sync whose Result is ok did not do its work: the folders it could not look at (a share that did not answer,
-    a folder that would not list, a mount under a root not confirmed, a folder on a network filesystem), a Failure of the kind SHARE whose sentence names no folder, or None when it looked at
-    every one. What ends the daily `sync` job's run failed, so it is tried again in an hour, not a day later
-    (tagpup.jobs.recurring, #2103)."""
+    a folder that would not list, a mount under a root not confirmed, a folder on a network filesystem), a Failure of the
+    kind SHARE whose sentence names no folder, or None when it looked at every one. When each of them is a root no sync
+    had recorded yet (a root's first sync, M3), the kind is WAITED: TagPup's own work, which the next run settles, never
+    one of Needs you (#6835). Either ends the daily `sync` job's run failed, so it is tried again in an hour, not a day
+    later (tagpup.jobs.recurring, #2103)."""
     counts = (result.details or {}).get("counts") or {}
     folders = counts.get("folders_not_looked_at") or 0
     if not folders:
@@ -959,7 +961,8 @@ def could_not_look(result):
         said.append("%d folder%s could not be looked at (a share that did not answer, a folder that would not list, a"
                     " mount under a root not confirmed, or a folder on a network filesystem, never walked)."
                     % (folders - first, "" if folders - first == 1 else "s"))
-    return recorded_runs.Failure(recorded_runs.SHARE, " ".join(said)[:-1] + ": the library is not in step.")
+    return recorded_runs.Failure(recorded_runs.WAITED if folders == first else recorded_runs.SHARE,
+                                 " ".join(said)[:-1] + ": the library is not in step.")
 
 
 @roots_service.canonical_args("folder")

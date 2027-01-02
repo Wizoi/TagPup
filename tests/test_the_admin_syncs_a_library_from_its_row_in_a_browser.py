@@ -4,8 +4,9 @@ opened and the first's Sync now pressed again, which sends nothing; the sync ove
 reload. Then the folders to review, all in Admin (docs/plans/review-folders.md): Needs attention says two wait, its Review
 folders leads to that library's row, open, both folders in view with no walk made; one is included (a double click, sent
 once, the next folder untouched) and the other ignored, the count going with each; a reload opens nothing again; and a
-folder made since is listed after a Sync now. A whole sync not in step says why on its row: a folder not looked at (a mount
-not confirmed among the causes) and the names a rename stopped part way holds.
+folder made since is listed after a Sync now. A whole sync not in step says why on its row: the roots synced for the first
+time (a new server's, #6835) apart from a folder not looked at (a mount not confirmed among the causes), and the names a
+rename stopped part way holds.
 At 1440x900 a table; at 390x844 a row is a block, each cell under its column's name; nothing scrolls sideways.
 
 The recurring runner and the sync are the real ones, the walk held on an event while the admin presses; the index an
@@ -149,10 +150,12 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
         self.assertEqual([], self.errors)
 
     def test_a_whole_sync_not_in_step_says_why_on_its_row(self):
-        # The server started before a year's dataset was mounted (F25) and a Smart Rename was stopped part way (#6707).
+        # A new server's first whole sync of two roots (M3), started before a year's dataset was mounted (F25), and a
+        # Smart Rename stopped part way (#6707).
         name = NAMES[0]
         job_runs.record_sync(self.libraries[name].path, job_runs.stamp(time.time()), whole=True, in_step=False,
-                             found={"not_looked_at": 4, "folders_not_looked_at": 1, "renaming": 3}, changed={"rows": 0})
+                             found={"not_looked_at": 4, "folders_not_looked_at": 3, "roots_not_recorded": 2, "renaming": 3},
+                             changed={"rows": 0})
         for width, viewport in WIDTHS:
             with self.subTest(width=width):
                 page = self.opened(STATUS + "#libraries", viewport)
@@ -162,6 +165,9 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
                 line.get_by_text("3 names held by a rename not finished").wait_for(timeout=SETTLED_MS)
                 said = " ".join(line.inner_text().split())
                 self.assertIn("not in step", said)
+                self.assertIn("2 roots with no mounts recorded by an earlier sync: nothing removed under them. A sync "
+                              "that confirms every mount under a root records it, and the one after removes what is gone",
+                              said)
                 self.assertIn("1 folder not looked at (a share not answering, a folder not listable, or a mount not "
                               "confirmed)", said)
                 self.assertIn("(until it ends, or TagPup's next start settles it)", said)

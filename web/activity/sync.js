@@ -6,12 +6,20 @@ import { badge, none } from './view.js';
 import { runLinks } from './logs.js';
 
 /** The folders a sync could not look at (a share asleep, a listing denied, a mount under a root not confirmed): their rows
- *  were neither missing nor moved. */
+ *  were neither missing nor moved. The roots no sync had recorded yet (off Windows) are among them, said apart: one
+ *  with a mount under it not confirmed stays unrecorded sync after sync, so no "next sync" is promised. A record an
+ *  older TagPup wrote has no `roots_not_recorded`: none. */
 function notLookedAt(found) {
-    const folders = found ? found.folders_not_looked_at : 0;
-    if (!folders) return null;
-    return buildElement('span', { className: 'detail',
-        text: `${folders} folder${folders === 1 ? '' : 's'} not looked at (a share not answering, a folder not listable, or a mount not confirmed)` });
+    const folders = (found && found.folders_not_looked_at) || 0;
+    const first = (found && found.roots_not_recorded) || 0;
+    const rest = folders - first;
+    const said = [];
+    if (first) said.push(buildElement('span', { className: 'detail',
+        text: `${first} root${first === 1 ? '' : 's'} with no mounts recorded by an earlier sync: nothing removed under ${first === 1 ? 'it' : 'them'}. `
+            + 'A sync that confirms every mount under a root records it, and the one after removes what is gone' }));
+    if (rest) said.push(buildElement('span', { className: 'detail',
+        text: `${rest} folder${rest === 1 ? '' : 's'} not looked at (a share not answering, a folder not listable, or a mount not confirmed)` }));
+    return said;
 }
 
 /** The names a rename not finished holds (a Smart Rename stopped part way, or still being written): neither new nor
@@ -31,7 +39,7 @@ function syncLine(label, record, library) {
         buildElement('span', { text: ago(record.finished), title: record.finished }),
         badge(record.in_step ? 'in step' : 'not in step', record.in_step ? 'ok' : 'busy'),
         buildElement('span', { className: 'detail', text: counts(record.changed) || 'nothing changed' }),
-        notLookedAt(record.found),
+        ...notLookedAt(record.found),
         renaming(record.found),
         ...runLinks(record.run, record.logs,
                     { title: `${label}, ${library}`, outcome: record.in_step ? 'in step' : 'not in step' }),
