@@ -64,6 +64,9 @@ export const state = {
         /** The read last asked: a reply to an earlier one is dropped. */
         reads: 0,
         saving: false,
+        /** Settles once every Empty of the bin asked has answered, else null (settings-deleted.js). Kept when the view
+         * is shown again: the Empty is still removing. */
+        emptying: null,
         /** Saved, and the page going: nothing here is lost by leaving. */
         left: false,
         /** The view's controls: { save, discard, status, unsaved, groups, folders }. */

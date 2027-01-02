@@ -51,12 +51,13 @@ const DECLARED = Object.keys(PUBLISHED_RULES.kinds).filter(onThePage).map((k) =>
 const SAVED = { success: true, changed: 1, settings: ["candidates.tags"], locked: false, change: 7 };
 
 /** The Settings page of LIBRARY; `saved` answers a POST, `read` a GET (a function of the reads so far). */
-async function settingsPage(t, { saved = SAVED, read = () => settingsAnswer(), url = AT } = {}) {
+async function settingsPage(t, { saved = SAVED, read = () => settingsAnswer(), url = AT, serve = () => {} } = {}) {
   let reads = 0;
   const server = new FakeServer()
     .on("/api/databases", { databases: [LIBRARY, "cedar-yard"] })
     .on("/api/server", { version: "20261208-101500-abc1234" })
     .on("/api/settings", (u, body) => (body ? (typeof saved === "function" ? saved() : saved) : read(reads++)));
+  serve(server);
   const ctx = await loadApp("workbench", { t, url, server });
   await flush(ctx.window, 6);
   const { document, window } = ctx;
@@ -406,5 +407,73 @@ describe("the library's folders", () => {
     await setARoot(ctx);
     assert.ok(ctx.field("candidates.tags"), "the settings were not read once the root was placed");
     assert.deepEqual(shownIn(ctx, "library.roots"), ["pictures/", "scans/"]);
+  });
+});
+
+/** What /api/deleted lists of a bin keeping `names`. */
+function binListing(names) {
+  const files = names.map((path) => ({ root: "D:/Photos", top: "", day: "2027-01-01", goes: "2027-01-09", path, size: 10 }));
+  return { files, count: files.length, bytes: 10 * files.length, away: [], cut: false, seen: names.join(",") };
+}
+
+describe("a Save while the bin is being emptied", () => {
+  /** The Settings page over a bin keeping `names`: each Empty held until the test answers it. */
+  async function binPage(t, names) {
+    const kept = { names, reads: 0, held: [] };
+    const ctx = await settingsPage(t, {
+      // The fake answer holds only the groups with settings the tests change: the bin is drawn in Deleted photos.
+      read: () => {
+        const data = settingsAnswer();
+        data.groups.push({ name: "deleted", title: "Deleted photos", locked: false, consequences: [], settings: [] });
+        return data;
+      },
+      serve: (server) => server
+        .on("/api/deleted/empty", () => new Promise((resolve) => kept.held.push(resolve)))
+        .on(/\/api\/deleted$/, () => { kept.reads++; return binListing(kept.names); }),
+    });
+    ctx.kept = kept;
+    ctx.summary = () => ctx.document.querySelector(".settings-bin-summary").textContent;
+    ctx.emptyButton = () => ctx.document.querySelector(".settings-bin-empty");
+    answerDialogs(ctx, "ok");
+    ctx.saveASetting = async () => {
+      ctx.type("candidates.tags", "Barn");
+      click(ctx.window, ctx.save());
+      await flush(ctx.window, 8);
+    };
+    return ctx;
+  }
+
+  test("the bin is read after the Empty, never part-way through it", async (t) => {
+    const ctx = await binPage(t, ["a.jpg", "b.jpg", "c.jpg"]);
+    click(ctx.window, ctx.emptyButton());
+    await flush(ctx.window, 6);
+    assert.equal(ctx.kept.held.length, 1);
+    ctx.kept.names = ["c.jpg"];   // part-way: two are gone, the Empty has not answered
+    await ctx.saveASetting();
+    assert.equal(ctx.kept.reads, 1, "no read while the Empty is removing");
+    ctx.kept.names = [];
+    ctx.kept.held[0]({ ...binListing([]), message: "Removed 3 files." });
+    await flush(ctx.window, 8);
+    assert.equal(ctx.summary(), "Nothing is kept.");
+    assert.ok(ctx.emptyButton().disabled);
+    assert.equal(ctx.kept.reads, 2, "read once it answered");
+  });
+
+  test("with two removes in flight the read waits for both, whichever answers first", async (t) => {
+    const ctx = await binPage(t, ["a.jpg", "b.jpg"]);
+    for (const remove of ctx.document.querySelectorAll(".settings-bin-remove")) {
+      click(ctx.window, remove);
+      await flush(ctx.window, 6);
+    }
+    assert.equal(ctx.kept.held.length, 2);
+    await ctx.saveASetting();
+    ctx.kept.held[1]({ ...binListing(["a.jpg"]), message: "Removed 1 file." });
+    await flush(ctx.window, 8);
+    assert.equal(ctx.kept.reads, 1, "the first Remove is still removing");
+    ctx.kept.names = [];
+    ctx.kept.held[0]({ ...binListing([]), message: "Removed 1 file." });
+    await flush(ctx.window, 8);
+    assert.equal(ctx.kept.reads, 2);
+    assert.equal(ctx.summary(), "Nothing is kept.");
   });
 });

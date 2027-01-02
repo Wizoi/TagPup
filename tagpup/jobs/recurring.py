@@ -227,6 +227,7 @@ def _deleted(library, run):
     return photo_service.expire_deleted(library)
 
 
+
 #: The server's check for a newer release, every ten minutes (tagpup.deploy.updater).
 UPDATES = job_runs.UPDATES
 
