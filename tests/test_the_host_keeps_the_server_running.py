@@ -114,6 +114,8 @@ SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES"
 SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
 #: An administrator's account of a machine, and the mark of a tools folder an install made with -NoService.
 OWNER = not_elevated.OWNER
+#: Their tokens' facts (account.WindowsFacts), neither elevated.
+AS_SERVICE, AS_OWNER = not_elevated.FACTS._replace(user=SERVICE), not_elevated.FACTS
 #: A domain's SID and its forest root's (Schema and Enterprise Admins are the root's), and the facts of a gMSA's token
 #: on a domain controller as the service manager gives it: in Domain Computers, as a service, holding its one privilege.
 DOMAIN, FOREST = "S-1-5-21-1444444444-1555555555-1666666666-", "S-1-5-21-1777777777-1888888888-1999999999-"
@@ -592,7 +594,7 @@ class TheHost(unittest.TestCase):
         taken = os.path.join(self.installed, hosts.HOST, V2)
         self.assertEqual((V2, taken), hosts.host_in(os.path.join(self.installed, hosts.HOST)))
         self.assertEqual(taken, hosts.bootstrap(os.path.join(self.tools, hosts.HOST), self.arguments(),
-                                                facts=(SERVICE, False)), "the service's start.py runs the newer host")
+                                                facts=AS_SERVICE), "the service's start.py runs the newer host")
         self.assertIn("tagpup/core/extra.py", hosts.host_files(taken)[1])
         again = self.host(until=lambda: True)
         with self.assertRaises(Enough):
@@ -648,24 +650,29 @@ class TheHost(unittest.TestCase):
                 ("an administrator not elevated (a filtered token)", OWNER, False, False, False),
                 ("an administrator not elevated, a rehearsal's tools folder", OWNER, False, True, True)):
             with self.subTest(case):
-                why = account.refusal((user, administrator), SERVICE, marked)
+                facts = AS_OWNER._replace(user=user, administrator=administrator)
+                why = account.refusal(facts, SERVICE, marked)
                 self.assertEqual(allowed, why is None, why)
                 if why is not None:
                     self.assertIn("runs only as the service's own account (%s)" % SERVICE, why)
-        self.assertIsNotNone(account.refusal((SERVICE, False), None, False), "an XML naming no account allows none")
-        self.assertIn("LocalSystem", account.refusal(("S-1-5-18", True), "S-1-5-18", False), "nor one naming SYSTEM")
+        self.assertIsNotNone(account.refusal(AS_SERVICE, None, False), "an XML naming no account allows none")
+        system = AS_OWNER._replace(user="S-1-5-18", administrator=True)
+        self.assertIn("LocalSystem", account.refusal(system, "S-1-5-18", False), "nor one naming SYSTEM")
+        with self.assertRaises(TypeError, msg="two facts are no token: never taken as off a controller"):
+            account.refusal((SERVICE, False), SERVICE, False)
 
         here = os.path.join(self.tools, hosts.HOST)
         with redirect_stdout(io.StringIO()) as out:
-            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, False)))
+            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=AS_OWNER))
         self.assertIn("Refused: TagPup's host was started as the account %s" % OWNER, out.getvalue())
         mark = os.path.join(self.tools, hosts.SERVICE, hosts.NO_SERVICE)   # what an install made with -NoService leaves
         os.makedirs(os.path.dirname(mark))
         open(mark, "w").close()
-        self.assertEqual(os.path.join(here, BOOTSTRAP), hosts.bootstrap(here, self.arguments(), facts=(OWNER, False)),
+        self.assertEqual(os.path.join(here, BOOTSTRAP), hosts.bootstrap(here, self.arguments(), facts=AS_OWNER),
                          "the rehearsal's window: its own host, none brought by a version")
         with redirect_stdout(io.StringIO()):
-            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, True)), "elevated: never")
+            self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=AS_OWNER._replace(administrator=True)),
+                              "elevated: never")
 
     def test_on_a_domain_controller_the_host_runs_only_as_the_gmsa_the_xml_names(self):
         """I84 on a domain controller (owner, Q2: "A"): the owner made the gMSA by the guide and the installer named it
@@ -811,7 +818,7 @@ class TheHost(unittest.TestCase):
         with open(os.path.join(brought, hosts.CODE), "w", encoding="utf-8") as handle:
             handle.write(V2)
         code, said = self.run_start(
-            lambda copied: mock.patch.object(copied.account, "token_facts", return_value=(SERVICE, False)))
+            lambda copied: mock.patch.object(copied.account, "token_facts", return_value=AS_SERVICE))
         self.assertEqual((7, "the host of %s\n" % newer), (code, said))
 
     def test_the_tokens_facts_are_what_whoami_says(self):
@@ -954,7 +961,7 @@ class TheHost(unittest.TestCase):
         here = os.path.join(self.tools, hosts.HOST)
         for container, runs in ((True, here), (False, self.installed)):
             with self.subTest(container=container), mock.patch.object(hosts, "IN_A_CONTAINER", container):
-                self.assertTrue(hosts.bootstrap(here, self.arguments(), facts=(SERVICE, False)).startswith(runs))
+                self.assertTrue(hosts.bootstrap(here, self.arguments(), facts=AS_SERVICE).startswith(runs))
 
     def test_in_a_container_a_version_with_a_file_changed_is_refused_and_the_version_before_started_itself_checked(self):
         """A restart after a file in the app volume changed, mid-update: the version current.txt names is refused in a
