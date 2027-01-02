@@ -10,7 +10,7 @@ No reply ever carries a token, a code or a secret.
 
 Google and Microsoft are faked in-process at the one HTTPS function (tagpup.services.https_json.ask):
 their token endpoints check the code, the client, its secret, the redirect address and the PKCE verifier; their
-"who is this" endpoints answer for the token. No network. Tokens are sealed by the real DPAPI. Each test in a home of
+"who is this" endpoints answer for the token. No network. Tokens are sealed by the real key file, the home's own. Each test in a home of
 its own, through Flask's test client. Fictional names and example.org only.
 """
 import base64

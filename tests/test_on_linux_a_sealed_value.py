@@ -3,7 +3,8 @@
 What the owner lives through: TagPup runs in its container on a Linux server with the key given as a compose secret.
 The owner sets the Google and Microsoft clients there and connects two Google accounts: every token and client secret
 is kept sealed, and a token copied onto the other connection, or a secret onto the other client, opens nothing there.
-A sign-in providers file carried over from an older TagPup, its secrets plain, is read once and written again sealed.
+A sign-in providers file carried over from an older TagPup, its secrets plain, is read as it is, never written on its
+own, and sealed at its next save.
 A key that is not there, or one TagPup must not trust (a link or a folder, not 32 bytes, readable by others, writable
 by TagPup or TagPup running as root, a file lying on its folder's device rather than a secret mounted on its own),
 refuses a connection before it begins, with the sentence that names the fix; a token kept is then neither opened nor
@@ -11,7 +12,7 @@ marked, and nothing plain is stored, but a connection is still removed, by the a
 token dropped unrevoked. The key lost and made again, each client shows its id and no secret set until the admin
 pastes it again, and a save of one keeps the other as it was, so the first key put back opens it again.
 
-Linux only (GitHub's ubuntu job): the key's modes are POSIX's; on Windows sealing is DPAPI's until L8w. A test
+Linux only (GitHub's ubuntu job): the key's modes are POSIX's; Windows' key is tests/test_the_key_file_on_windows.py's. A test
 cannot mount a file on its own, so every test but the one of that refusal takes the key's mount as given
 (sealing._mounted_alone). Google and Microsoft are faked in-process (tests/test_connecting_accounts.FakeServices).
 Fictional names and example.org only.
@@ -46,7 +47,8 @@ def make_key(folder, mode=0o400, size=sealing.KEY_BYTES):
     return path
 
 
-@unittest.skipUnless(sys.platform.startswith("linux"), "the key's modes are POSIX's; Windows seals by DPAPI until L8w")
+@unittest.skipUnless(sys.platform.startswith("linux"),
+                     "the key's modes are POSIX's; Windows' key is test_the_key_file_on_windows's")
 class OnALinuxServer(Connecting):
     def setUp(self):
         self.enterContext(mock.patch.object(sealing, "_mounted_alone", lambda found: True))
@@ -160,21 +162,22 @@ class TheOwnerConnectsAccountsOnTheServer(OnALinuxServer):
 class TheProvidersFile(OnALinuxServer):
     EXPECTED = {name: {"client_id": client_id, "client_secret": secret} for name, (client_id, secret) in CLIENTS.items()}
 
-    def test_plain_secrets_are_read_once_written_sealed_and_read_back(self):
-        self.keep_providers_file({"version": 1, "providers": self.EXPECTED})   # as an older TagPup kept it
+    def test_plain_secrets_are_read_as_they_are_and_sealed_at_the_next_save(self):
+        plain = {"version": 1, "providers": self.EXPECTED}
+        self.keep_providers_file(plain)   # as an older TagPup kept it
         self.assertEqual(self.EXPECTED, oauth_clients.configured(self.folder))
-        kept = self.providers_file()
-        for _client_id, secret in CLIENTS.values():
-            self.assertNotIn(secret, json.dumps(kept))
-        self.assertEqual(2, kept["version"])
-        self.assertEqual({"client_id", "sealed_secret"}, set(kept["providers"]["google"]))
-        self.assertEqual(self.EXPECTED, oauth_clients.configured(self.folder))
-        # A secret saved again is sealed; one copied onto the other client opens nothing there, whose secret is then
-        # not set.
+        self.assertEqual(plain, self.providers_file(), "never written on its own")
+        # Saved again: every secret sealed, the other client's too; one copied onto the other client opens nothing
+        # there, whose secret is then not set.
         self.assertEqual(1, oauth_clients.save(self.folder, "google", CLIENTS["google"][0], "GOCSPX-another-0123",
                                                asker=None, accounts_file=self.accounts).changed)
         self.assertEqual("GOCSPX-another-0123", oauth_clients.configured(self.folder)["google"]["client_secret"])
         kept = self.providers_file()
+        for _client_id, secret in CLIENTS.values():
+            self.assertNotIn(secret, json.dumps(kept))
+        self.assertEqual(2, kept["version"])
+        self.assertEqual({"client_id", "sealed_secret"}, set(kept["providers"]["microsoft"]))
+        self.assertEqual(self.EXPECTED["microsoft"], oauth_clients.configured(self.folder)["microsoft"])
         kept["providers"]["microsoft"]["sealed_secret"] = kept["providers"]["google"]["sealed_secret"]
         self.keep_providers_file(kept)
         self.assertEqual({"google"}, set(oauth_clients.configured(self.folder)))
@@ -203,12 +206,14 @@ class TheProvidersFile(OnALinuxServer):
         os.replace(backup, self.key)
         self.assertEqual({"microsoft": self.EXPECTED["microsoft"]}, oauth_clients.configured(self.folder))
 
-    def test_with_no_key_a_plain_file_is_neither_read_nor_written(self):
+    def test_with_no_key_a_plain_file_is_read_and_never_written(self):
         plain = {"version": 1, "providers": self.EXPECTED}
         self.keep_providers_file(plain)
         os.remove(self.key)
+        self.assertEqual(self.EXPECTED, oauth_clients.configured(self.folder))   # nothing sealed in it to open
         with self.assertRaises(sealing.NoKey):
-            oauth_clients.configured(self.folder)
+            oauth_clients.save(self.folder, "google", CLIENTS["google"][0], "GOCSPX-another-0123", asker=None,
+                               accounts_file=self.accounts)
         self.assertEqual(plain, self.providers_file())
 
     def test_a_windows_seal_is_never_opened_by_the_key(self):

@@ -67,7 +67,8 @@ as the program on --host-python (the base Python), with the installed folder (--
 folder, the repository and channel (--repo, required, and --channel) and the SID of the service's own account, NT
 SERVICE\\TagPup, the one account the host runs as; on a domain controller the group-managed service account the
 installer names instead (--account and --account-sid, its name and SID, which the installer read from the domain and
-registers the service as). --to and --home are only named there: nothing under either is read,
+registers the service as). It makes the server's key, 32 random bytes, in `<tools>\\key\\` (tagpup.deploy.KEY_FOLDER),
+whose rights Install-TagPup.ps1 gave (tagpup.core.sealing.put_installers_key): once, a key there kept. --to and --home are only named there: nothing under either is read,
 locked or written, since the service's account writes both and an administrator's run never does. A tools folder a
 program is not in is refused, nothing written. It registers no service and never runs WinSW. --no-service (the
 installer's -NoService, a desktop rehearsal) also marks the tools folder so (tagpup.deploy.host.NO_SERVICE, which lets
@@ -89,10 +90,11 @@ import _root  # noqa: E402,F401
 from code_snapshot import REPO_ROOT, copy_code  # noqa: E402
 from tagpup import config as tagpup_config  # noqa: E402
 from tagpup import launcher as launches  # noqa: E402
-from tagpup.core import byte_lock, paths, processes, serving  # noqa: E402
+from tagpup.core import byte_lock, paths, processes, sealing, serving  # noqa: E402
 from tagpup.core.result import Refused, Unavailable  # noqa: E402
 from tagpup.services import https_json  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
+from tagpup import deploy  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
     CHANNELS, ENVS, INSTALL_LOCK, MACHINE_FILE, MachineError, environments, machine, release)
 from tagpup.deploy import account as account_judge  # noqa: E402
@@ -674,6 +676,8 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     say("account      %s (%s): the one account the host runs as%s" % (
         who, sid, ", the group-managed service account of this domain controller" if account else ""))
     say("runs         %s" % subprocess.list2cmdline(command))
+    key = os.path.join(tools, deploy.KEY_FOLDER, deploy.KEY_NAME)
+    say("key          %s  (the one the server seals its secrets by: made when none is there, one there kept)" % key)
     if not apply:
         say("\nDry run. Nothing was changed. Re-run with --apply to write them.")
         return 0
@@ -689,6 +693,11 @@ def install_service(destination, home, python, port, apply=False, say=print, win
         return 1
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
         handle.write(service_xml(python, tools, destination, home, port, repo, channel, sid))
+    # The service's files stand without it: a server with no key says so at each connection, naming the fix.
+    try:
+        say("key          %s  (%s)" % (key, sealing.put_installers_key(key)))
+    except sealing.NoKey as e:
+        say("key          %s  (not made: %s)" % (key, e))
     mark, cmd = os.path.join(folder, hosts.NO_SERVICE), os.path.join(folder, HOST_BY_HAND)
     if no_service:
         with open(cmd, "w", encoding="utf-8", newline="") as handle:

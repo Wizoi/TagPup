@@ -108,8 +108,10 @@ This stage did not change who can reach the server. That is the doors' design,
   there by passkey alone.
 
 A connected account's tokens, an iCloud album link's token and the sign-in providers' client secrets are sealed by
-`tagpup/core/sealing.py`: on Windows with DPAPI, for the account the server runs as; off Windows with AES-256-GCM
-under a key file the server may read and not write (below, "In a container").
+`tagpup/core/sealing.py`, with AES-256-GCM under a key file on both: on a Windows server the key install_app.py makes
+in `<Tools>\key`, a folder Install-TagPup.ps1 gives Administrators and SYSTEM full control and the account the
+server runs as read alone (the service's; a -NoService rehearsal's, the account running it); off Windows a key file
+the server may read and not write (below, "In a container").
 
 What TagPup keeps of a deleted photo in a root's `.tagpup-deleted` folder (the TagPup bin, `tagpup/files/recycle_bin.py`,
 which says on which platform a delete goes there) is, on Linux, a folder of TagPup's own user alone (0700). On Windows
@@ -210,9 +212,8 @@ in `docs/CONTAINER.md`, which its own unit (linux-install L9) writes; it is not 
     refused).
   The judge on a controller refuses a list of groups, where the installer refuses any group; an allow-list of the
   groups a service's token holds waits on that captured token.
-- **DPAPI under a virtual account**, after the move: whether tokens sealed on the desktop can be opened by
-  `NT SERVICE\TagPup` (or a domain controller's gMSA) on the server has not been checked.
-- **The desktop rehearsal** (`-NoService`) registers nothing and grants nothing. The host runs as the owner in a window
+- **The desktop rehearsal** (`-NoService`) registers nothing and grants nothing but the key's read, to the account
+  running it. The host runs as the owner in a window
   that is not elevated. It is a test of the steps, not of the boundary.
 
 ## Where each rule is kept
