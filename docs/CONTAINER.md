@@ -34,7 +34,7 @@ a process running now, and it does not cover the model files in the app volume's
 3. **The key**, which seals the sign-in clients' secrets: 32 random bytes in a file outside the volumes, owned by
    TagPup's uid, mode 0400:
    ```
-   head -c 32 /dev/urandom > tagpup.key && sudo chown 568:568 tagpup.key && sudo chmod 0400 tagpup.key
+   sudo sh -c 'umask 077; head -c 32 /dev/urandom > tagpup.key; chown 568:568 tagpup.key; chmod 0400 tagpup.key'
    ```
    **Back the key up on its own, outside the home's backup.** Lose it and every connected account must connect again; a
    backup holding the key beside the home gives both to whoever has the backup.
@@ -48,11 +48,14 @@ a process running now, and it does not cover the model files in the app volume's
    loopback. TagPup is not there: it has a network of its own (below), its local door, which asks no sign-in, on its
    own loopback alone, and its remote door takes requests from its sidecar alone. The policy is the second layer: TagPup's
    machine is reached on tcp 443 alone, by the people who use TagPup, and the Funnel's machine by no one on the tailnet. Tag the
-   auth keys `tag:tagpup` and `tag:tagpup-public`, and put these in place of the default rule that lets every device
-   reach every port (`group:tagpup-users` is a group of yours, under `groups`):
+   auth keys `tag:tagpup` and `tag:tagpup-public`, and narrow the default rule that lets every device reach every port,
+   never remove it: a policy denies what no rule grants, so the tailnet's other machines need a rule of their own. The
+   first grant below keeps every member's machines reaching each other and covers neither tag (a tagged machine is no
+   member's); the second is TagPup's (`group:tagpup-users` is a group of yours, under `groups`):
    ```
    "tagOwners": {"tag:tagpup": ["autogroup:admin"], "tag:tagpup-public": ["autogroup:admin"]},
-   "grants": [{"src": ["group:tagpup-users"], "dst": ["tag:tagpup"], "ip": ["tcp:443"]}],
+   "grants": [{"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"]},
+              {"src": ["group:tagpup-users"], "dst": ["tag:tagpup"], "ip": ["tcp:443"]}],
    "nodeAttrs": [{"target": ["tag:tagpup-public"], "attr": ["funnel"]}]
    ```
    No other rule may give either tag another port. The policy is the tailnet's, which TagPup cannot check; the network
@@ -183,9 +186,12 @@ tagpup_app`, then the first start above), starts from the image's release with t
 
 WSL2 proves the steps, not the boundary: any Windows user is root there. In WSL2's Ubuntu, with Docker Engine, volumes
 under `~/tagpup-proof`, a copied folder of a few photos and one clip as the photo root, and a tailnet auth key of its
-own, in the folder set-up wrote:
+own, in the folder set-up wrote, the first start's four lines, then the checks:
 
 ```
+docker compose create
+docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
+docker compose cp home/machine_roots.json tagpup:/var/lib/tagpup/home/machine_roots.json
 docker compose up -d          # pulls by digest; first start installs the baked release
 docker compose ps; docker inspect --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' tagpup
 docker compose logs tagpup | grep -c 'setup code'   # 1

@@ -281,6 +281,14 @@ class TheRunbook(unittest.TestCase):
             self.assertEqual(posixpath.join(compose.HOME, posixpath.basename(source)), to, "by name, into the home")
             self.assertEqual("home", posixpath.dirname(source))
 
+    def test_each_secret_file_is_made_readable_by_no_one_else_from_its_first_byte(self):
+        """The key and the auth keys are written under `umask 077`: a file made under the usual umask is readable by
+        every user of the NAS until a later chmod runs."""
+        made = re.findall(r"^.*> \S*(?:\.key|\.authkey)\b.*$", self.section("Before you start (once)"), re.M)
+        self.assertEqual(2, len(made), made)
+        for line in made:
+            self.assertIn("umask 077;", line.split(">", 1)[0], line)
+
     def test_the_network_it_names_is_the_compose_files_and_a_subnet_held_fails_the_first_up(self):
         """The owner checks the subnet against the NAS's own networks, and the harness shows B-7's request refused, by
         what the runbook says: serving's subnet, serving's addresses and no other, Docker's own error for a collision."""
@@ -297,7 +305,10 @@ class TheRunbook(unittest.TestCase):
         self.assertIn(str(tagpup_web.PORT), proof.split("for port in ", 1)[1].split(";", 1)[0])
 
     def test_the_first_start_copies_both_files_before_tagpup_starts(self):
-        self.assertIn("\n".join(compose.FIRST_START), self.section("First start"))
+        """The runbook's first start and the owner's harness alike: on empty volumes a TagPup started before the copies
+        finds no machine.json and stays idle."""
+        for section in ("First start", "Proof (the owner's harness, Docker Engine in WSL2)"):
+            self.assertIn("\n".join(compose.FIRST_START), self.section(section), section)
         self.assertLess(compose.FIRST_START.index(compose._copy(compose.ROOTS)),
                         compose.FIRST_START.index("docker compose up -d"))
 
