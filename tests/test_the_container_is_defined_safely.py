@@ -74,7 +74,8 @@ class TheComposeFile(unittest.TestCase):
             self.assertRegex(service["image"], PINNED, name)
             self.assertEqual((True, ["ALL"], ["/tmp"], "unless-stopped"),
                              (service["read_only"], service["cap_drop"], service["tmpfs"], service["restart"]), name)
-            self.assertIn("no-new-privileges:true", service["security_opt"], name)
+            self.assertEqual(["no-new-privileges:true"], service["security_opt"],
+                             "%s: the runtime's default seccomp profile kept (account.posix_refusal)" % name)
 
     def test_tagpup_runs_as_its_own_uid_in_the_sidecars_network_with_the_key_mounted_alone(self):
         tagpup = self.services["tagpup"]
