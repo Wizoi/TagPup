@@ -32,7 +32,7 @@ function facts(data) {
     return [
         ...fact('Last check', `${data.checked} (${ago(data.checked)})`),
         ...fact('Newest release', data.found || (data.failure ? 'Not known: the last check failed' : 'None published yet')),
-        ...(data.taking && data.found && data.taking !== data.found
+        ...(data.taking && data.found && data.taking !== data.found && data.passed_over
             ? fact('Taken first', `${data.taking}, before ${data.found}: ${data.passed_over}`, 'warn') : []),
         ...fact('Staged', data.staged || 'Nothing'),
         ...(data.waits_for ? fact('Waits for', data.waits_for) : []),
