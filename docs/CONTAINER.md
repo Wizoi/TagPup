@@ -213,6 +213,11 @@ docker compose logs models
   ```
   docker compose down && docker volume rm tagpup_models && docker compose up -d
   ```
+- **A folder of your own in place of the volume** (a bind mount in the compose file) is an empty folder made for it,
+  never a disk's root: a new filesystem's root holds `lost+found`, and the step refuses a folder holding anything no
+  fill has held ("it is not a models folder, and nothing in it was removed"), so TagPup is not started. Make a
+  subfolder owned by the step's uid, 0755 (`sudo mkdir /mnt/disk/tagpup-models && sudo chown 569:569
+  /mnt/disk/tagpup-models && sudo chmod 0755 /mnt/disk/tagpup-models`), and bind that.
 - A `docker compose restart tagpup`, or the NAS restarting the container after a reboot, runs no fill: the volume is as
   the last `up` left it, read-only to TagPup. An update from the Update page reads the same volume.
 
