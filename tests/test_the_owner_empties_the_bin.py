@@ -93,7 +93,7 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
 
     # ---- what it holds ------------------------------------------------------------------------------------------------
 
-    def test_the_bin_lists_each_file_by_its_day_path_size_and_the_day_it_goes_never_where_it_is(self):
+    def test_the_bin_lists_each_file_by_its_root_folder_day_path_size_and_the_day_it_goes(self):
         self.deleted("IMG_0001.jpg", "IMG_0002.jpg")
         listing = self.listed()
         self.assertEqual((2, [], False), (listing["count"], listing["away"], listing["cut"]))
@@ -102,7 +102,9 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
                          [(f["top"], f["day"], f["path"], f["goes"]) for f in listing["files"]])
         self.assertEqual(sum(f["size"] for f in listing["files"]), listing["bytes"])
         self.assertEqual({"root", "top", "day", "path", "size", "goes"}, set(listing["files"][0]),
-                         "never where it is on the server, never a picture")
+                         "never the file's own place on the server, never a picture")
+        self.assertEqual({self.root}, {f["root"] for f in listing["files"]},
+                         "the root folder as the library's settings give it, which the admin reads there too")
 
     # ---- empty one, empty all ---------------------------------------------------------------------------------------
 

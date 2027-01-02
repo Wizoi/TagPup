@@ -1368,7 +1368,8 @@ _DELETED_NAMED = ("root", "top", "day", "path", "size")
 
 def _deleted_reply(listing):
     """What a page is told of a recycle_bin.DeletedListing: the first DELETED_LISTED files, each by what names it and
-    the day it goes, never where it is; how many in all and their bytes, whether the list is cut, the roots that did not
+    the day it goes: its root folder as the library's settings give it (the library.roots line the admin reads at
+    /api/settings too), never the file's own place on the server; how many in all and their bytes, whether the list is cut, the roots that did not
     answer (`away`) and the digest a whole Empty is held to (`seen`)."""
     shown = listing.files[:DELETED_LISTED]
     return {"files": [{key: getattr(each, key) for key in _DELETED_NAMED + ("goes",)} for each in shown],
