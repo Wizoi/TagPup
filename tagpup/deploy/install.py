@@ -300,7 +300,7 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
             repo, signer = attestation.signer_of(held_to)
         except ValueError as e:
             raise release.ReleaseRefused(str(e)) from None
-        verify = release.attested_by(repo, run, signer, held_to.trust_root)
+        verify = release.attested_by(repo, run, signer, held_to)
     say("install      %s  (release %s)" % (os.path.join(installed, VERSIONS, name), os.path.basename(zip_path)))
     say("home         %s  (data/)" % home)
     say("python       %s  (the %s lock's environment)" % (python, variant))

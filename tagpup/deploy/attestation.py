@@ -28,8 +28,10 @@ version before it starts it, and before a rollback starts the version before:
 
 Each answer is a Reason, a sentence carrying its kind: DIFFERS (a file not the release's, one added or missing, a link
 or junction, no zip or bundle kept, gh refusing it), BELOW (under the floor), LOCK_DIFFERS (its lock not the image's) or
-UNREADABLE (gh missing or past its time, the bundle, the trust files, a zip or a version's file unreadable, a bytecode
-folder that would not go): a check that cannot read refuses, never accepts, and says it could not read. Neither walk
+UNREADABLE (gh missing or past its time, the bundle, the signer file, a zip or a version's file unreadable, a bytecode
+folder that would not go): a check that cannot read refuses, never accepts, and says it could not read. The trust root
+is read by gh alone, whose exit does not say why it refused: a trust root older than the release's signing, or one it
+cannot read, is gh refusing (DIFFERS), said on Windows with the way out (`gh_refusal`). Neither walk
 follows a link or a junction (`is_link`), and nothing beyond one is removed. It stops persistence across a restart through a version's files only: a process running as the
 uid while the server runs is not stopped by it, nor a file changed between the check and the server reading it. The
 model files the servers load are not a version's: in a container they are the models volume (host.MODELS, HF_HOME and
@@ -132,10 +134,13 @@ def command(zip_path, repo, signer=None, trusted_root=None, environ=None):
             + (["--custom-trusted-root", trusted_root] if trusted_root else []))
 
 
-def gh_refusal(zip_path, repo, signer=None, trusted_root=None, run=processes.run, environ=None):
+def gh_refusal(zip_path, repo, signer=None, trust=None, run=processes.run, environ=None):
     """Why gh does not prove the zip (`command`), or None: a zip with no bundle beside it, or one larger than any
     (MOST_BUNDLE), is refused before gh runs (nothing is looked up another way), and gh missing, failing or past
-    GH_SECONDS refuses: never a skip."""
+    GH_SECONDS refuses: never a skip. `trust`: the trust files gh verifies against offline (an Image, a Trust), or None
+    (online); gh refusing against a Trust names the installer's way out, since a trust root older than the release's
+    signing is refused as a zip not the release's is."""
+    trusted_root = trust.trust_root if trust else None
     bundle = bundle_of(zip_path)
     try:
         size = os.path.getsize(bundle)   # unbounded: the download's own folder, the kept one, or a zip given here
@@ -155,7 +160,9 @@ def gh_refusal(zip_path, repo, signer=None, trusted_root=None, run=processes.run
         return Reason("gh could not check the release's attestation (%s)" % type(e).__name__, UNREADABLE)
     if done.returncode:
         said = (done.stderr or done.stdout or "").strip().splitlines()
-        return Reason("gh refused the release's attestation%s" % (": " + said[-1] if said else ""))
+        fix = ("; if it was signed after %s was written, %s" % (trusted_root, FROM_THE_INSTALLER)
+               if isinstance(trust, Trust) else "")
+        return Reason("gh refused the release's attestation%s%s" % (": " + said[-1] if said else "", fix))
     return None
 
 
@@ -332,7 +339,7 @@ def refusal(installed, name, variant, baked, image=IMAGE, environ=None, run=proc
             return Reason(str(e), UNREADABLE)
         if not os.path.isfile(zip_path):   # unbounded: the installed folder's own
             return Reason("no zip of its release is kept for it (%s)" % zip_path)
-        why = gh_refusal(zip_path, repo, signer, image.trust_root, run, environ)
+        why = gh_refusal(zip_path, repo, signer, image, run, environ)
         if why:
             return why
     code = os.path.join(installed, deploy.VERSIONS, name)

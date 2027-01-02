@@ -913,7 +913,8 @@ class InAContainer(unittest.TestCase):
     def test_on_windows_an_install_verifies_offline_against_the_installers_trust_folder(self):
         """#6848 (the owner's answers 1 and 3): under a host whose tools folder holds the trust folder, gh is asked
         offline against its root, for the repository and signer its signer file names, whatever the caller would have
-        verified by; with no trust folder, the caller's verify (online), as before."""
+        verified by, and a release gh refuses there is said with the installer's way out (a trust root older than the
+        release's signing is refused as any); with no trust folder, the caller's verify (online), as before."""
         tools = os.path.join(self.home.root, "host-tools")
         trust = os.path.join(tools, deploy.TRUST)
         os.makedirs(trust)
@@ -927,13 +928,22 @@ class InAContainer(unittest.TestCase):
         def go_on():   # past the unpack and the keep: no environment is built here
             raise Unavailable(stop)
 
-        def windows(tag):
+        def windows(tag, run=self.gh, raised=Unavailable):
             with mock.patch.object(hosts, "IN_A_CONTAINER", False), \
-                    mock.patch.dict(os.environ, {deploy.TOOLS_VARIABLE: tools}), self.assertRaisesRegex(Unavailable, stop):
+                    mock.patch.dict(os.environ, {deploy.TOOLS_VARIABLE: tools}), self.assertRaises(raised) as caught:
                 install.install(self.installed, self.home.root, self.zips[tag], "cpu", say=self.said.append,
-                                run=self.gh, verify=verified.append, go_on=go_on, starts=lambda *_args: None,
+                                run=run, verify=verified.append, go_on=go_on, starts=lambda *_args: None,
                                 facts=not_elevated.FACTS._replace(user=account.VIRTUAL_ACCOUNT + "1-2-3"))
-        windows(CONTAINED[0])
+            return str(caught.exception)
+
+        def rotated(args, **_kwargs):   # gh as it answers a bundle signed after the trust root it is given
+            return subprocess.CompletedProcess(args, 1, "", "Error: verifying with issuer: certificate not trusted\n")
+        said = windows(CONTAINED[1], rotated, release.ReleaseRefused)
+        self.assertIn("gh refused the release's attestation: Error: verifying with issuer: certificate not trusted; if "
+                      "it was signed after %s was written, %s" % (os.path.join(trust, attestation.TRUST_ROOT),
+                                                                  attestation.FROM_THE_INSTALLER), said)
+        self.assertEqual([], verified)
+        self.assertEqual(stop, windows(CONTAINED[0]))
         self.assertEqual([], verified, "the caller's verify never asked")
         self.assertEqual(1, len(self.asked))
         args = self.asked[0]
