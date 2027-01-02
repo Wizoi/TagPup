@@ -62,6 +62,18 @@ every update. The run
      the version the app folder's current.txt names, or mends that version when the drop is of it and its folder or
      environment is missing; a running server's own update check takes a newer release of the channel as it comes.
 
+On a domain controller (its role read from the registry, ProductOptions' ProductType LanmanNT), where a virtual
+account reaches the network as the controller's own computer account and Administrators is the domain's (owner, Q2:
+"A"), the service runs as the group-managed service account -ServiceAccount names, which the owner made once
+(docs/SERVER_SECURITY.md, "On a domain controller", gives the two commands, the KDS root key's among them). The domain
+is asked of it before anything is written (Read-ServiceAccount): one that is not a gMSA, has a service principal name,
+any delegation, is a member of any group, or that this computer may not use is refused, each reason with the command
+that puts it right; -NoService and a run naming no -ServiceAccount are refused there, and -ServiceAccount off one. Its
+name and SID then stand for NT SERVICE\TagPup above: the home's rights, the XML's account (install_app.py --account,
+--account-sid) and the service's (sc create obj=, no password: the domain keeps it). A run naming another account than
+the service was registered with stops before anything is written. Every run there says the one step it cannot take:
+the account's 'Log on as a service' right, in the Default Domain Controllers Policy.
+
 Run again, it repairs: gh, ffmpeg, uv, Python, the newest release's drop (kept when it is the same) and the service's
 files again, the home, the app folder and the service read and left as they are, the service started when it is not
 running, the server left running when it is. Every program it runs is its own download, verified, in <Tools>: none is run from
@@ -99,7 +111,10 @@ param(
     [string]$Ffmpeg,
     # A desktop rehearsal: <Tools> marked -NoService, so the host runs in a window that is not elevated, its command
     # written beside the service's XML. It makes no home, registers nothing and grants no right.
-    [switch]$NoService
+    [switch]$NoService,
+    # On a domain controller alone, and required there: the group-managed service account the service runs as, as
+    # Get-ADServiceAccount -Identity takes it (docs/SERVER_SECURITY.md, "On a domain controller").
+    [string]$ServiceAccount
 )
 # TLS 1.2 alone, before anything is asked of the network: Windows PowerShell 5.1 on Windows Server 2016's .NET Framework
 # 4.6.2 offers SSL 3 and TLS 1.0 alone unless told, which GitHub refuses. Assigned, never OR-ed with what the machine
@@ -177,11 +192,13 @@ $AccountSid = & {
     $digest = [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::Unicode.GetBytes($ServiceName.ToUpperInvariant()))
     'S-1-5-80-' + ((0..4 | ForEach-Object { [BitConverter]::ToUInt32($digest, 4 * $_) }) -join '-')
 }
-# What <Tools> grants, and the home, said as it is: an unelevated run gives the account itself full control.
+# Whether this machine is a domain controller (ProductType LanmanNT: WinNT a workstation, ServerNT a member server),
+# read from the registry, no module loaded. On one the service runs as the gMSA -ServiceAccount names, whose name and
+# SID replace $Account's and $AccountSid's once the domain is asked of it (Read-ServiceAccount).
+$Controller = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType -eq 'LanmanNT'
+# What <Tools> grants, said as it is: an unelevated run gives the account itself full control.
 $Granted = if ($Owner.Value -eq 'S-1-5-32-544') { 'administrators-only' } else {
     "administrators and $(Get-Name $Owner) only: this PowerShell is not run as administrator" }
-$HomeGranted = if ($Owner.Value -eq 'S-1-5-32-544') { "Administrators, SYSTEM and $Account alone" } else {
-    "Administrators, SYSTEM, $(Get-Name $Owner) and $Account alone: this PowerShell is not run as administrator" }
 # What this run put in <Tools> before it stopped: Stop-Install names it.
 $put = @()
 function Stop-Install([string]$why) {
@@ -633,6 +650,52 @@ function Set-Home([string]$folder, [string]$what) {
     Say "$($what.PadRight(13))$folder  (made now, empty: $HomeGranted)"
 }
 
+# The gMSA `name` as the domain has it (the ActiveDirectory module, a domain controller's own): its name as the service
+# manager spells it (DOMAIN\name$), its SID, its object class, its service principal names, each kind of delegation
+# (unconstrained, protocol transition, the services it may delegate to, the accounts that may act for others to it), the
+# groups it is a member of (MemberOf: its primary group, Domain Computers, is not among them), and whether this computer
+# may use it (Test-ADServiceAccount). One the domain does not answer stops the run.
+function Get-ServiceAccountFacts([string]$name) {
+    try {
+        Import-Module ActiveDirectory -ErrorAction Stop
+        $found = Get-ADServiceAccount -Identity $name -ErrorAction Stop -Properties ServicePrincipalNames,
+            TrustedForDelegation, TrustedToAuthForDelegation, 'msDS-AllowedToDelegateTo',
+            'msDS-AllowedToActOnBehalfOfOtherIdentity', MemberOf
+        $usable = [bool](Test-ADServiceAccount -Identity $name -ErrorAction Stop)
+        $said = $found.SID.Translate([Security.Principal.NTAccount]).Value
+    } catch {
+        Stop-Install "the domain did not say what $name (-ServiceAccount) is (Get-ADServiceAccount -Identity $name): $($_.Exception.Message)"
+    }
+    return [pscustomobject]@{ Name = $said; Sid = "$($found.SID)"; Class = "$($found.ObjectClass)"
+        Spns = @($found.ServicePrincipalNames); Unconstrained = [bool]$found.TrustedForDelegation
+        Transition = [bool]$found.TrustedToAuthForDelegation; DelegatesTo = @($found.'msDS-AllowedToDelegateTo')
+        ActedFor = [bool]$found.'msDS-AllowedToActOnBehalfOfOtherIdentity'; Groups = @($found.MemberOf); Usable = $usable }
+}
+# On a domain controller, the gMSA -ServiceAccount names, judged before anything is written: a group-managed service
+# account, no service principal name (anyone in the domain could ask a ticket for it), no delegation of any kind, in no
+# group (what a group grants is the domain's to widen), usable by this computer. Refused, each reason with its command;
+# else $Account and $AccountSid become its name and SID, which the home's rights, the XML and the service take.
+function Read-ServiceAccount([string]$name) {
+    $facts = Get-ServiceAccountFacts $name
+    $why = @()
+    if ($facts.Class -ne 'msDS-GroupManagedServiceAccount') {
+        $why += "it is a $($facts.Class), not a group-managed service account: make one as docs/SERVER_SECURITY.md, 'On a domain controller', says (New-ADServiceAccount)"
+    }
+    if (@($facts.Spns).Count) {
+        $why += "it has service principal names ($(@($facts.Spns) -join ', ')), which let any account of the domain ask a ticket for it: Set-ADServiceAccount -Identity $name -Clear servicePrincipalName"
+    }
+    if ($facts.Unconstrained) { $why += "it is trusted for delegation to any service: Set-ADAccountControl -Identity $name -TrustedForDelegation `$false" }
+    if ($facts.Transition) { $why += "it may act for any user (protocol transition): Set-ADAccountControl -Identity $name -TrustedToAuthForDelegation `$false" }
+    if (@($facts.DelegatesTo).Count) { $why += "it may delegate to $(@($facts.DelegatesTo) -join ', '): Set-ADServiceAccount -Identity $name -Clear msDS-AllowedToDelegateTo" }
+    if ($facts.ActedFor) { $why += "other accounts may act for users to it: Set-ADServiceAccount -Identity $name -PrincipalsAllowedToDelegateToAccount `$null" }
+    foreach ($group in @($facts.Groups)) { $why += "it is a member of $group`: Remove-ADGroupMember -Identity '$group' -Members '$($facts.Sid)'" }
+    if (-not $facts.Usable) {
+        $why += "this computer may not use it (Test-ADServiceAccount): Set-ADServiceAccount -Identity $name -PrincipalsAllowedToRetrieveManagedPassword '$env:COMPUTERNAME$'"
+    }
+    if ($why) { Stop-Install "the service account $name (-ServiceAccount) is refused: $($why -join '; ')" }
+    $script:Account, $script:AccountSid = $facts.Name, $facts.Sid
+}
+
 # sc.exe, given `arguments`: (its exit code, its output's lines). Its command line is spelled as a C program reads it,
 # each argument quoted when it holds a blank or a quote (a quote in one escaped): PowerShell 5.1 passes a quote inside an
 # argument as it is, which would cut the service's quoted program in two.
@@ -749,6 +812,7 @@ function Register-TheService {
 # word for WinSW up: what its host then does, WinSW's log in <app>\service says (install_app.py's logpath).
 function Start-TheService {
     $look = "`"$Sc`" query $ServiceName says its state, and WinSW's log in $(Join-Path $To $ServiceIn) says why"
+    if ($Controller) { $look += "; a service whose account may not log on as a service does not start: $LogOnRight" }
     $done = Invoke-Sc @('start', $ServiceName)
     $already = $done.Code -eq 1056   # ERROR_SERVICE_ALREADY_RUNNING
     $why = $null
@@ -852,6 +916,27 @@ if ($why) { Stop-Install $why }
 # -WhatIf is this script's alone (Step): the modules a cmdlet loads would otherwise each print the aliases they set.
 $dry = [bool]$WhatIfPreference
 $WhatIfPreference = $false
+# A domain controller's service account, judged before anything is written (Read-ServiceAccount).
+if ($Controller) {
+    if ($NoService) {
+        Stop-Install "this machine is a domain controller, where the host never runs in a window (-NoService): run this without -NoService, with -ServiceAccount"
+    }
+    if (-not $ServiceAccount) {
+        Stop-Install ("this machine is a domain controller, where $Account would reach the network as the controller's own " +
+                      "computer account: name the group-managed service account the service runs as, -ServiceAccount " +
+                      "(docs/SERVER_SECURITY.md, 'On a domain controller', makes one)")
+    }
+    Read-ServiceAccount $ServiceAccount
+} elseif ($ServiceAccount) {
+    Stop-Install "-ServiceAccount names a domain controller's group-managed service account, and this machine is not one: its service runs as $Account"
+}
+# The step a domain controller's run cannot take, said on every one: its policy is the domain's.
+$LogOnRight = ("$Account needs 'Log on as a service' in the Default Domain Controllers Policy (Group Policy Management: " +
+               "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > User Rights " +
+               "Assignment > Log on as a service, add $Account), then gpupdate /force")
+# What the home grants, said as it is: an unelevated run gives the account itself full control.
+$HomeGranted = if ($Owner.Value -eq 'S-1-5-32-544') { "Administrators, SYSTEM and $Account alone" } else {
+    "Administrators, SYSTEM, $(Get-Name $Owner) and $Account alone: this PowerShell is not run as administrator" }
 
 if ($Release) {
     $Release = Resolve-Here $Release
@@ -869,6 +954,7 @@ if ($NoService) {
     Say "home         $TagPupHome  (made once, empty, with its rights and $To in it: nothing in either is read or written here)"
 }
 Say "install      $To  (the service's account installs the release there at the host's start)"
+if ($Controller) { Say "account      $Account ($AccountSid)  (the group-managed service account, on this domain controller: $LogOnRight)" }
 Say "releases     $Repo, channel $Channel"
 if ($Ffmpeg) {
     $Ffmpeg = Resolve-Here $Ffmpeg
@@ -1019,6 +1105,7 @@ try {
     $serviceArgs = @('--service', '--to', $To, '--home', $TagPupHome, '--port', "$Port", '--host-python', $python,
                      '--tools', $Tools, '--repo', $Repo, '--channel', $Channel, '--apply')
     if ($NoService) { $serviceArgs += '--no-service' }
+    if ($Controller) { $serviceArgs += @('--account', $Account, '--account-sid', $AccountSid) }
     if ($WinSW) { $serviceArgs += @('--winsw', (Resolve-Here $WinSW)) }
     if ((Step $Tools "$installApp $($serviceArgs -join ' ')")) {
         # -B: no bytecode written beside the code dropped, which stays the release's bytes alone.

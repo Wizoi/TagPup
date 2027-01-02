@@ -11,7 +11,8 @@ script appended, the shape of a program on PATH. uv, gh and ffmpeg are "download
 installer the release carries is the real one with its pinned URLs and SHA-256s pointed at them (`build`), so its
 downloads, hash checks and unpacking all run. The base Python uv "installs" is a stand-in too: the real interpreter,
 which gives install_app.py --service WinSW's pinned bytes, which a test cannot download. The service manager is one
-too (SC): the installer the tests run names it instead of System32's sc.exe, which registers a service on the machine
+too (SC), and so are the domain role and the domain's answer for a gMSA (CONTROLLER_LINE, GMSA_FACTS: GitHub has no
+domain; `controller`): the installer the tests run names it instead of System32's sc.exe, which registers a service on the machine
 (only the test of the real service manager, on GitHub's elevated runner, runs the attached installer: test_the_server_installer_makes_the_home_and_registers_the_service). PATH,
 TEMP and the user's folders point into the test's folder: nothing outside it is read for a program or written.
 """
@@ -179,6 +180,18 @@ with open(os.environ["TEST_SC"], "w", encoding="utf-8") as handle:
 '''
 #: The line naming the service manager in the installer, which the tests' copy points at SC.
 SC_LINE = '$Sc = "$env:SystemRoot\\System32\\sc.exe"'
+#: The line reading the domain role, and the function asking the domain for a gMSA, which the tests' copy answers from
+#: TEST_CONTROLLER ("1": a domain controller) and TEST_GMSA (a JSON of the function's fields: `Installer.controller`).
+CONTROLLER_LINE = ("$Controller = (Get-ItemProperty -LiteralPath "
+                   "'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\ProductOptions').ProductType -eq 'LanmanNT'")
+GMSA_FACTS = re.compile(r"^function Get-ServiceAccountFacts\(.*?^}\n", re.M | re.S)
+GMSA_STANDIN = ("function Get-ServiceAccountFacts([string]$name) {\n"
+                "    return Get-Content -LiteralPath $env:TEST_GMSA -Raw | ConvertFrom-Json\n}\n")
+#: The gMSA the owner made by the guide, as the domain answers for it: its name as the service manager spells it, its
+#: SID, its class, no service principal name, no delegation, in no group, usable by this computer.
+GMSA = {"Name": "EXAMPLE\\tagpup-svc$", "Sid": "S-1-5-21-1444444444-1555555555-1666666666-1105",
+        "Class": "msDS-GroupManagedServiceAccount", "Spns": [], "Unconstrained": False, "Transition": False,
+        "DelegatesTo": [], "ActedFor": False, "Groups": [], "Usable": True}
 #: Each item under a folder: its path there, its owner and its rights (SDDL), as Windows reads them.
 RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -Force) + "
           r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
@@ -504,9 +517,12 @@ class Installer(unittest.TestCase):
         with open(cls.attached, encoding="utf-8") as handle:
             script = handle.read()
         assert script.count(SC_LINE) == 1, "the installer's service manager moved"
+        assert script.count(CONTROLLER_LINE) == 1 and len(GMSA_FACTS.findall(script)) == 1, "the domain's reads moved"
         os.makedirs(os.path.dirname(cls.installer))
+        script = GMSA_FACTS.sub(lambda _: GMSA_STANDIN, script.replace(SC_LINE, '$Sc = "%s"' % os.path.join(
+            root, "sc", "sc.exe")).replace(CONTROLLER_LINE, "$Controller = $env:TEST_CONTROLLER -eq '1'"))
         with open(cls.installer, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(script.replace(SC_LINE, '$Sc = "%s"' % os.path.join(root, "sc", "sc.exe")))
+            handle.write(script)
 
     def setUp(self):
         self.home = own_home.for_test(self, prefix="installer_")
@@ -556,6 +572,14 @@ class Installer(unittest.TestCase):
         with open(self.sc_json, "w", encoding="utf-8") as handle:
             json.dump({"log": self.sc_log, "refuse": refuse, "state": state, "starts_to": starts_to, "pending": pending,
                        "service": dict(self.registered(), **service) if service else None}, handle)
+
+    def controller(self, on=True, **gmsa):
+        """The tests' copy of the installer on a domain controller (`on`) or not, the domain answering for the gMSA
+        GMSA with `gmsa` over it."""
+        self.env["TEST_CONTROLLER"] = "1" if on else "0"
+        self.env["TEST_GMSA"] = os.path.join(self.root, "gmsa.json")
+        with open(self.env["TEST_GMSA"], "w", encoding="utf-8") as handle:
+            json.dump(dict(GMSA, **gmsa), handle)
 
     def refuse(self, verb):
         """The stand-in service manager, the service it holds kept, refusing `verb` from here on (None: nothing)."""
