@@ -1,6 +1,6 @@
 # The model files in a read-only mount, and the Linux lock past torch 2.5.1 (#6858)
 
-Status: planned 2027-01-01, three units (MF, MM, ML), one stage, a feature end (the whole suite, the Linux run).
+Status: built 2027-01-02: MF 50b918476, ML 0e46c1203, MM 4f130fa47; #6858 fixed. Planned 2027-01-01, three units (MF, MM, ML), one stage, a feature end (the whole suite, the Linux run).
 
 Finding #6858 (`wrong`, the security reviewer on linux-install L7b): in a container the model files sit in the app
 volume (host.environment's HF_HOME and TORCH_HOME under `<installed>/cache/...`), written by the uid the server runs
@@ -45,6 +45,10 @@ Settled here by the project's rules (none is one-way; each is the main session's
   writes: the same exposure as #6858's, outside a container. The owner decided it for Windows's same exposure on
   2027-01-01: "Container now, Windows later (Recommended)" (linux-install L7b, #6848). It goes with the Windows unit
   that answer leaves; this plan records no row of its own for it.
+- **A torch past 2.15 on Linux.** ML held the Linux locks at torch 2.15.0+cpu (torchvision 0.29.2+cpu): 2.16.0, the
+  newest uv resolves, has no `torch.jit.load`, which `tagpup/ml/scrfd_adaface.py` loads the face detector's two
+  TorchScript files with (#6946, decided). Moving past 2.15 needs the detector made by `torch.export` instead: the
+  owner's call, with its own plan.
 
 ## What holds already (the sweeps and reviews, 2027-01-01)
 
