@@ -281,6 +281,21 @@ class TheRunbook(unittest.TestCase):
             self.assertEqual(posixpath.join(compose.HOME, posixpath.basename(source)), to, "by name, into the home")
             self.assertEqual("home", posixpath.dirname(source))
 
+    def test_the_network_it_names_is_the_compose_files_and_a_subnet_held_fails_the_first_up(self):
+        """The owner checks the subnet against the NAS's own networks, and the harness shows B-7's request refused, by
+        what the runbook says: serving's subnet, serving's addresses and no other, Docker's own error for a collision."""
+        network = self.section("Its network")
+        self.assertIn(serving.CONTAINER_NETWORK, network)
+        self.assertIn("tagpup_%s" % compose.NETWORK, network)
+        self.assertIn("Pool overlaps with other one on this address space", network)
+        prefix = serving.CONTAINER_NETWORK.rsplit(".", 1)[0] + "."
+        named = set(re.findall(re.escape(prefix) + r"\d+(?:/\d+)?", self.runbook))
+        self.assertLessEqual(named, {serving.CONTAINER_NETWORK, serving.CONTAINER_ADDRESS, serving.TAILNET_SIDECAR,
+                                     serving.FUNNEL_SIDECAR})
+        proof = self.section("Proof (the owner's harness, Docker Engine in WSL2)")
+        self.assertIn('-H "Host: 127.0.0.1:$port"', proof, "B-7's request, at the local door's port among them")
+        self.assertIn(str(tagpup_web.PORT), proof.split("for port in ", 1)[1].split(";", 1)[0])
+
     def test_the_first_start_copies_both_files_before_tagpup_starts(self):
         self.assertIn("\n".join(compose.FIRST_START), self.section("First start"))
         self.assertLess(compose.FIRST_START.index(compose._copy(compose.ROOTS)),

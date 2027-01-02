@@ -1,7 +1,8 @@
 # TagPup in a container
 
-TagPup runs on a Linux server or a NAS appliance as one image and its compose file: TagPup's container in the network
-of a Tailscale sidecar, nothing published on the LAN, TagPup's own user (never root) in a photos group you make once.
+TagPup runs on a Linux server or a NAS appliance as one image and its compose file: TagPup's container on a network of
+its own beside a Tailscale sidecar, nothing published on the LAN, TagPup's own user (never root) in a photos group you
+make once.
 The design and its reasons: [docs/plans/linux-install.md](plans/linux-install.md), "The container". Windows:
 [docs/SERVER_SECURITY.md](SERVER_SECURITY.md).
 
@@ -43,9 +44,10 @@ a process running now, and it does not cover the model files in the app volume's
    sudo sh -c 'umask 077; cat > tailscale.authkey'   # paste the key, then Ctrl+D
    ```
 5. **The tailnet's policy** (admin console > Access controls), before the first start. The sidecars run Tailscale in
-   userspace networking, where a connection from the tailnet to the machine on any port reaches the container's
-   loopback, on which TagPup's doors listen: the local door among them, which asks no sign-in. So TagPup's machine is
-   reached on tcp 443 alone, by the people who use TagPup, and the Funnel's machine by no one on the tailnet. Tag the
+   userspace networking, where a connection from the tailnet to the machine on any port reaches the sidecar's own
+   loopback. TagPup is not there: it has a network of its own (below), its local door, which asks no sign-in, on its
+   own loopback alone, and its remote door takes requests from its sidecar alone. The policy is the second layer: TagPup's
+   machine is reached on tcp 443 alone, by the people who use TagPup, and the Funnel's machine by no one on the tailnet. Tag the
    auth keys `tag:tagpup` and `tag:tagpup-public`, and put these in place of the default rule that lets every device
    reach every port (`group:tagpup-users` is a group of yours, under `groups`):
    ```
@@ -53,8 +55,8 @@ a process running now, and it does not cover the model files in the app volume's
    "grants": [{"src": ["group:tagpup-users"], "dst": ["tag:tagpup"], "ip": ["tcp:443"]}],
    "nodeAttrs": [{"target": ["tag:tagpup-public"], "attr": ["funnel"]}]
    ```
-   No other rule may give either tag another port. The policy is the tailnet's, which TagPup cannot check: it is, for
-   now, the only thing that keeps a tailnet device from the local door of a container. The Funnel also needs HTTPS
+   No other rule may give either tag another port. The policy is the tailnet's, which TagPup cannot check; the network
+   of TagPup's own is what keeps a tailnet device from the local door of a container. The Funnel also needs HTTPS
    certificates on (admin console > DNS).
 
 ## Download and verify the compose file
@@ -89,6 +91,18 @@ are more mounts: a `compose.override.yaml` of your own adding each under `/photo
 `machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
 start, or TagPup refuses them.
 
+## Its network
+
+`compose.yaml` puts TagPup and its sidecars on one bridge network of the compose project (`tagpup_tagpup`), the subnet
+10.213.47.0/24, each at a fixed address (TagPup's is the one its remote and public doors listen on, and each door takes
+its requests from its own sidecar's address alone), the same at every recreate. No service shares another's network, and
+none publishes a port. The sidecars send the tailnet's 443 to `http://tagpup:8091` (the remote door) and the internet's
+to `http://tagpup:8092` (the public door), by TagPup's name on that network. If one of the NAS's own networks already
+holds that subnet, the first `docker compose up` stops with Docker's own error, `failed to create network
+tagpup_tagpup: Error response from daemon: invalid pool request: Pool overlaps with other one on this address space`,
+and starts nothing. The subnet is TagPup's, fixed (no value of yours can move a door's address): open an issue naming
+the network that holds it.
+
 ## First start
 
 ```
@@ -112,7 +126,8 @@ The home's two files are copied into the home volume, never mounted: TagPup writ
 set-up's copy of it is not taken. Each is copied by name: a copy of the folder (`home/.`) gives the volume's own folder
 the set-up folder's owner and mode, and TagPup then refuses its home. The first start's last line
 is the setup code: open `https://<name>.<tailnet>.ts.net` and claim the first admin with it. The container
-publishes no port on the LAN; on the tailnet, the policy of step 5 is what holds the machine to 443.
+publishes no port on the LAN; on the tailnet, serve answers 443 alone, at the remote door, and the policy of step 5 is
+the second layer.
 
 ## The public door (Funnel)
 
@@ -171,15 +186,46 @@ docker compose logs tagpup | grep -c 'setup code'   # 1
 docker exec tagpup stat -c '%u %a %n' /var/lib/tagpup/home /var/lib/tagpup/home/machine.json
 docker exec tagpup /opt/tagpup/env/bin/python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('http://127.0.0.1:8090/api/server'))['version'])"
 curl -s -o /dev/null -w '%{http_code}\n' https://<name>.<tailnet>.ts.net/api/server   # 503 before the first admin; 401 (no session) after the claim
+docker compose logs tagpup | grep 'the admin was made'   # after the claim, from a second device: its own 100.x address
 docker exec tagpup sh -c 'kill -9 $(/opt/tagpup/env/bin/python -c "import json;print(json.load(open(\"/var/lib/tagpup/app/host/server.json\"))[\"pid\"])")'; sleep 20; docker compose ps
 gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
 ```
 
 Each gives: the container `running`; `568:568 true`; `1`; `568 700 /var/lib/tagpup/home` and `0 644
-/var/lib/tagpup/home/machine.json`; the baked release's name; `503`, then `401`; the container
-`running` again with a new server; `✓ Verification succeeded!`. Report each command's last lines.
+/var/lib/tagpup/home/machine.json`; the baked release's name; `503`, then `401`; the claiming device's tailnet address,
+never `an address the proxy did not give`; the container `running` again with a new server; `✓ Verification
+succeeded!`. Report each command's last lines.
+
+**A `502` from the `curl` to `https://<name>...` is this digest's serve refusing a named backend**: every remote request
+would be one. The image is not published then: the serve files are changed to target TagPup's fixed address instead
+of its name (the decision's fallback), and the harness is run again.
+
+Three more steps before the image is published. The tailnet's default policy (every device to every port) is kept for
+them, so what they show is TagPup's own network, not the policy. **The local door out of the tailnet's reach** (B-7),
+on the NAS the first line, which prints the sidecar's tailnet address, then the second from another device of the tailnet:
+
+```
+docker compose exec tailscale tailscale --socket=/tmp/tailscaled.sock ip -4
+for port in 8090 8091 8092; do curl -s -m 10 -o /dev/null -w "$port %{http_code}\n" -H "Host: 127.0.0.1:$port" http://<that 100.x address>:$port/api/server; done
+```
+
+Each port gives `000`: nothing answers on the sidecar's loopback, the local door least of all. **The client's address
+through Funnel**, with the public door open: from a phone off the tailnet (mobile data), sign in at
+`https://<public name>.<tailnet>.ts.net` with a wrong password, wait a minute, then
+
+```
+docker exec tagpup sh -c 'tail -n 1 /var/lib/tagpup/home/data/logs/refusals-*.log'
+```
+
+names the phone's public address, never 10.213.47.30. **A subnet another network holds**:
+
+```
+docker compose down && docker network create --subnet 10.213.47.0/24 tagpup-proof-collide
+docker compose up -d          # Docker's "Pool overlaps with other one on this address space"; nothing started
+docker network rm tagpup-proof-collide && docker compose up -d
+```
 
 On the Linux server itself, only it can show: that its app runtime honours the compose file's user, read-only root,
 dropped capabilities, init and stop grace period; that the sidecar's HTTPS certificate is issued; that the real
-client address reaches TagPup through serve and through Funnel; that the photo roots' mounts keep their modified
-times; and that a photo rewritten on a dataset with NFSv4 ACLs keeps its group and mode.
+client address reaches TagPup through serve and through Funnel on its network too; that the photo roots' mounts keep
+their modified times; and that a photo rewritten on a dataset with NFSv4 ACLs keeps its group and mode.
