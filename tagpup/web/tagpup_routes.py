@@ -1419,10 +1419,12 @@ def empty_deleted_photos():
     if result.refused:
         return responses.refused(result, **_deleted_reply(listing))
     size, left = result.details["bytes"], result.details["left"]
-    message = "Removed %d file%s (%s) for good." % (result.changed, "" if result.changed == 1 else "s",
-                                                     "{:,} MB".format(-(-size // (1 << 20))))
+    message = "Removed %d file%s for good." % (result.changed, "" if result.changed == 1 else "s")
     if left:
         message += " %d could not be removed (open in another program, or its disk stopped answering): still kept." % left
+    if listing.away:
+        message += (" %d root folder%s did not answer: %s kept files were not listed, and none was removed."
+                    % (len(listing.away), "" if len(listing.away) == 1 else "s", "its" if len(listing.away) == 1 else "their"))
     return jsonify({"success": True, "removed": result.changed, "removed_bytes": size, "left": left, "message": message,
                     **_deleted_reply(listing)})
 

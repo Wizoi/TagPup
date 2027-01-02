@@ -51,7 +51,7 @@ OPEN = {
         "/s/<token>/drop /s/drop.js /s/drop.css /s/<token>/drop/data /s/<token>/drop/passcode /s/<token>/drop/guest /s/<token>/drop/upload "
         "/s/<token>/drop/chunk",
     A_LIBRARYS_PAGES: (
-        "/api/databases /api/face-crop /api/face-matches "
+        "/api/databases /api/deleted /api/deleted/empty /api/face-crop /api/face-matches "
         "/api/face-matches-unmatched /api/face/match /api/face/unmatch /api/faces/exclude /api/faces/excluded "
         "/api/faces/match-bulk /api/faces/restore /api/faces/unmatch-bulk /api/folder/add /api/folder/auto-apply "
         "/api/folder/automatch /api/folder/index-cancel /api/folder/index-start "
