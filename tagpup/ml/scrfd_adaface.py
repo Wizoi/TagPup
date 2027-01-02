@@ -18,7 +18,9 @@ Built by tagpup.runtime only, and answering the index and Suggest: `key`, `pictu
 The weights are three files in torch's checkpoints folder, named in tagpup.ml.photo_models: the detector traced
 once for each square (TorchScript: the converted model cannot be traced for every size at once), and AdaFace's
 safetensors. Nothing downloads them: the detector is made by conversion (scripts/make_scrfd_torchscript.py), and a
-missing file is said in a sentence naming each file, the folder and how to make it (missing_weights).
+missing file is said in a sentence naming each file, the folder and how to make it (missing_weights). In a container the
+folder is the models folder the server cannot write, filled from the admin's drop folder (tagpup.ml.models_folder): the
+sentence names the drop folder and the two commands instead, as tagpup.runtime._build_faces asks.
 """
 import logging
 import os
@@ -31,7 +33,7 @@ from torchvision.ops import nms
 
 from tagpup.core import orientation, validation
 from tagpup.files import images, shares
-from tagpup.ml import free_device_memory, gpu, photo_models, refuse_in_tests
+from tagpup.ml import free_device_memory, gpu, models_folder, photo_models, refuse_in_tests
 
 logger = logging.getLogger("tagpup_cli.faces")
 
@@ -58,9 +60,6 @@ CHUNK = 32
 TEMPLATE = ((38.2946, 51.6963), (73.5318, 51.5014), (56.0252, 71.7366), (41.5493, 92.3655), (70.7299, 92.2041))
 ALIGNED = 112
 
-RECOGNISER_SOURCE = "https://huggingface.co/minchul/cvlface_adaface_ir101_webface12m (model.safetensors)"
-CONVERTER = "scripts/make_scrfd_torchscript.py"
-
 #: The shorter side, in pixels of the picture as stored, under which a detection is not made a new face, wherever one is
 #: made -- the index and Suggest, for a detection no old face takes (owner, 2026-10-18): the detector's own
 #: floor is SMALLEST_FACE, and in one real folder 31 of its 40 new faces were under 40 px, smudges no one can recognise (the
@@ -69,22 +68,28 @@ CONVERTER = "scripts/make_scrfd_torchscript.py"
 NEW_FACE_FLOOR = images.NEW_FACE_FLOOR
 
 
-def missing_weights(folder):
-    """A sentence naming the weight files not in `folder` and how to make each, or None when all are there."""
+def missing_weights(folder, container=False):
+    """A sentence naming the weight files not in `folder` and how to make each, or None when all are there. In a
+    `container`, how to drop them and fill the models folder (models_folder.faces_missing), never `folder`, which the
+    server cannot write."""
     detectors = [photo_models.detector_file(side) for side in photo_models.DETECTOR_SQUARES
                  if not os.path.isfile(os.path.join(folder, photo_models.detector_file(side)))]
     recogniser = not os.path.isfile(os.path.join(folder, photo_models.RECOGNISER_FILE))
     if not detectors and not recogniser:
         return None
+    if container:
+        return "The face models' weights are not all in the models folder. " + models_folder.faces_missing(
+            detectors + ([photo_models.RECOGNISER_FILE] if recogniser else []))
     lines = ["The face models' weights are not all in %s." % folder]
     if detectors:
         command = " ".join("%d %s" % (side, os.path.join(folder, photo_models.detector_file(side)))
                            for side in photo_models.DETECTOR_SQUARES)
         lines.append("Missing %s: make them from insightface's buffalo_l det_10g.onnx, in a Python with onnx and "
-                     "onnx2torch, with: python %s <det_10g.onnx> %s" % (", ".join(detectors), CONVERTER, command))
+                     "onnx2torch, with: python %s <det_10g.onnx> %s" % (", ".join(detectors), photo_models.CONVERTER,
+                                                                       command))
     if recogniser:
         lines.append("Missing %s: download it from %s and save it under that name."
-                     % (photo_models.RECOGNISER_FILE, RECOGNISER_SOURCE))
+                     % (photo_models.RECOGNISER_FILE, photo_models.RECOGNISER_SOURCE))
     return " ".join(lines)
 
 
@@ -210,9 +215,11 @@ class ScrfdAdaFace:
     #: The key its vectors are filed under (face_embeddings.model): the faces.model setting that names it.
     key = validation.SCRFD_ADAFACE
 
-    def __init__(self, device=None, folder=None):
+    def __init__(self, device=None, folder=None, container=False):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.folder = folder or photo_models.face_weights_folder()
+        #: Is it a container's server (missing_weights' words)?
+        self.container = container
         #: {side: the traced detector for that square}, and the recogniser.
         self.detectors = None
         self.recogniser = None
@@ -244,7 +251,7 @@ class ScrfdAdaFace:
         anything is loaded."""
         if self.detectors is not None:
             return
-        missing = missing_weights(self.folder)
+        missing = missing_weights(self.folder, self.container)
         if missing:
             raise FileNotFoundError(missing)
         if gpu.on_the_card(self.device):
@@ -307,7 +314,7 @@ class ScrfdAdaFace:
     def missing(self):
         """The sentence naming the weight files not in this model's folder (missing_weights), or None: what a run asks
         before it begins, so that it stops before it has done anything."""
-        return missing_weights(self.folder)
+        return missing_weights(self.folder, self.container)
 
     @staticmethod
     def picture_bytes(width, height):

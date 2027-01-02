@@ -441,6 +441,45 @@ class ACachedModelIsLoadedWithoutAskingTheHub(unittest.TestCase):
             self.load(made)
         self.assertIn("could not be loaded: offline", str(raised.exception))
 
+    def test_told_never_to_ask_the_hub_a_load_is_not_tried_again_online(self):
+        asked = []
+
+        def made(offline, fake):
+            asked.append(offline)
+            raise FileNotFoundError("Failed to download file (open_clip_pytorch_model.bin)")
+        with mock.patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}), self.assertLogs("tagpup_cli.embedder", "ERROR"), \
+                self.assertRaises(RuntimeError):
+            self.load(made)
+        self.assertEqual([True], asked)
+
+    def test_in_a_container_a_pinned_file_missing_is_said_with_the_models_step(self):
+        import tempfile
+        from tagpup.core import serving
+        from tagpup.ml import photo_models
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        environ = {serving.CONTAINER: "1", "HF_HUB_OFFLINE": "1", "HF_HOME": os.path.join(scratch.name, "huggingface")}
+        asked = []
+        with mock.patch.dict(os.environ, environ):
+            for name in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+                os.environ.pop(name, None)
+            with self.assertLogs("tagpup_cli.embedder", "ERROR"), self.assertRaises(RuntimeError) as raised:
+                self.load(lambda offline, fake: asked.append(offline))
+            sentence = str(raised.exception)
+            self.assertEqual([], asked, "nothing is asked of open_clip with a pinned file missing")
+            self.assertIn("missing %s." % ", ".join(photo_models.MODELS[OLD]["files"]), sentence)
+            for words in ("`docker compose up -d`", "`docker compose logs models`"):
+                self.assertIn(words, sentence)
+            self.assertNotIn(".bin", sentence)
+
+            snapshot = photo_models.snapshot_folder(photo_models.MODELS[OLD])
+            os.makedirs(snapshot)
+            for name in photo_models.MODELS[OLD]["files"]:
+                open(os.path.join(snapshot, name), "wb").close()
+            model = self.load(lambda offline, fake: asked.append(offline) or ("words", fake, "prep"))
+        self.assertEqual([True], asked)
+        self.assertTrue(model.loaded())
+
 
 if __name__ == "__main__":
     unittest.main()

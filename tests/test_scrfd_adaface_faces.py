@@ -142,7 +142,7 @@ class TheNewFaceModel(unittest.TestCase):
         for side in DETECTOR_SQUARES:
             self.assertIn(os.path.join(self.weights, "scrfd_10g_%d.pt" % side), sentence)
         self.assertIn(self.weights, sentence)
-        self.assertIn(scrfd_adaface.CONVERTER, sentence)
+        self.assertIn(photo_models.CONVERTER, sentence)
         self.assertIn("adaface_ir101_webface12m.safetensors", sentence)
         self.assertIn("minchul/cvlface_adaface_ir101_webface12m", sentence)
         self.assertFalse(model.loaded())
@@ -157,6 +157,34 @@ class TheNewFaceModel(unittest.TestCase):
         self.assertIsNone(scrfd_adaface.missing_weights(self.weights))
         with self.assertRaisesRegex(RuntimeError, "under test"):   # all there: only a test run stops it now
             model.load()
+
+    def test_in_a_container_weights_not_dropped_are_named_with_the_drop_folder_and_the_models_step(self):
+        from tagpup import runtime
+        from tagpup.core import serving
+        from tagpup.ml import models_folder
+        with mock.patch.dict(os.environ, {serving.CONTAINER: "1"}):
+            self.assertTrue(runtime._build_faces(None).container, "the runtime tells it it is a container's")
+        with mock.patch.dict(os.environ):
+            os.environ.pop(serving.CONTAINER, None)
+            self.assertFalse(runtime._build_faces(None).container)
+
+        model = ScrfdAdaFace(device="cpu", folder=self.weights, container=True)
+        with self.assertRaises(FileNotFoundError) as raised:
+            model.load()
+        sentence = str(raised.exception)
+        for name in photo_models.face_weights():
+            self.assertIn(name, sentence)
+        for words in (models_folder.DROP, "`docker compose up -d`", "`docker compose logs models`",
+                      photo_models.CONVERTER, "minchul/cvlface_adaface_ir101_webface12m"):
+            self.assertIn(words, sentence)
+        self.assertNotIn(self.weights, sentence, "never a folder the server cannot write")
+        self.assertEqual(sentence, model.missing())
+
+        for side in DETECTOR_SQUARES:   # the detectors dropped, AdaFace not yet
+            open(os.path.join(self.weights, "scrfd_10g_%d.pt" % side), "wb").close()
+        sentence = scrfd_adaface.missing_weights(self.weights, container=True)
+        self.assertIn("Missing %s: download" % photo_models.RECOGNISER_FILE, sentence)
+        self.assertNotIn("scrfd_10g", sentence)
 
     def test_faces_in_chunks_get_the_vectors_one_batch_gives(self):
         model = ScrfdAdaFace(device="cpu", folder=self.weights)

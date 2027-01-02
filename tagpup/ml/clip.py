@@ -12,15 +12,17 @@ process, and read and wrote the library's cache itself (docs/ARCHITECTURE.md, "T
 layers, revisited"). A model is now one object, built once by the runtime and shared by
 handing it on.
 """
-from tagpup.ml import free_device_memory, gpu, refuse_in_tests
+from tagpup.ml import free_device_memory, gpu, models_folder, photo_models, refuse_in_tests
 import contextlib
 import json
 import logging
+import os
 import threading
 
 import open_clip
 import torch
 
+from tagpup.core import serving
 from tagpup.files import images
 
 logger = logging.getLogger("tagpup_cli.embedder")
@@ -89,7 +91,8 @@ def cache_only():
     """Hugging Face's Hub is not asked inside: a file in its cache is read as it is, one that is not raises. A model
     whose files are all cached is loaded without a request (a cached load asked the Hub four times, each answered with
     a warning that no token was set, which the indexer's progress line showed as its status; #3708); the caller
-    tries again outside this when it raised, so a first download and a half-filled cache still work."""
+    tries again outside this when it raised, so a first download and a half-filled cache still work -- unless the
+    environment says the Hub is never to be asked (offline_by_environment)."""
     from huggingface_hub import constants
     was = constants.HF_HUB_OFFLINE
     constants.HF_HUB_OFFLINE = True
@@ -97,6 +100,15 @@ def cache_only():
         yield
     finally:
         constants.HF_HUB_OFFLINE = was
+
+
+def offline_by_environment():
+    """Does the process's environment tell huggingface_hub never to ask the Hub (HF_HUB_OFFLINE, as huggingface_hub
+    reads it)? A container's server is told so (its models folder is read-only); read from the environment, not from
+    huggingface_hub.constants, which cache_only sets for a while on another thread's load."""
+    from huggingface_hub import constants
+    return (os.environ.get("HF_HUB_OFFLINE") or os.environ.get("TRANSFORMERS_OFFLINE") or "").upper() in \
+        constants.ENV_VARS_TRUE_VALUES
 
 
 class ClipModel:
@@ -160,10 +172,16 @@ class ClipModel:
 
             logger.info(f"Loading CLIP model {self.model_name} (pretrained on {self.pretrained}) on {self.device.upper()}...")
             try:
+                if serving.in_a_container():   # a pinned file missing is said before open_clip looks for another
+                    missing = photo_models.missing_files(self.model_name, self.pretrained)
+                    if missing:
+                        raise FileNotFoundError(models_folder.photo_model_missing(missing))
                 try:
                     with cache_only():
                         tokenizer, model, preprocess = self._made()
                 except Exception as e:
+                    if offline_by_environment():
+                        raise
                     logger.info("CLIP model %s is not all in the Hugging Face cache (%s: %s): asking the Hub.",
                                 self.model_name, type(e).__name__, e)
                     tokenizer, model, preprocess = self._made()
