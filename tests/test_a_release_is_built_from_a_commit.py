@@ -20,17 +20,22 @@ tests.yml runs nightly and by hand only (no push, no pull_request_target), on it
 Ubuntu job running only tests/test_on_linux_*.py, the files that hold a Linux-only skip, which tools/run_tests.py leaves
 out off Linux, counted.
 """
+import contextlib
 import datetime
 import hashlib
+import http.server
 import importlib.util
+import io
 import json
 import os
 import posixpath
 import re
 import shlex
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 import zipfile
 from unittest import mock
@@ -370,6 +375,30 @@ def _env_file(path):
         return dict(line.rstrip("\n").split("=", 1) for line in handle if line.strip())
 
 
+class _Door(http.server.ThreadingHTTPServer):
+    """A door on this machine's loopback answering GET /<status> with that status and a body naming it; `asked` holds
+    each request's (Host, X-Forwarded-For)."""
+    daemon_threads = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), _Answer)
+        self.asked = []
+        self.base = "http://127.0.0.1:%d" % self.server_address[1]
+
+
+class _Answer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.asked.append((self.headers.get("Host"), self.headers.get("X-Forwarded-For")))
+        body = ("answered " + self.path).encode()
+        self.send_response(int(self.path.strip("/")))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
 class TheReleasesContainerSmoke(unittest.TestCase):
     """The release's container smoke (docs/plans/linux-install.md, "How it is proven"; DECISIONS 2027-01-01, the
     release's container smoke runs in a read-only job of its own): between the attest job and the release, a job that
@@ -377,8 +406,9 @@ class TheReleasesContainerSmoke(unittest.TestCase):
     context `release` (with none, the published image still downloads the release by its tag), runs it in a network of
     its own placed as the compose file places TagPup and its Tailscale sidecar, and asks it what the plan asks, in the
     plan's order, each check a step of its own, so a red run says which one failed and publishes nothing. It first runs
-    on GitHub, at the next release: here its definition is read, and its one Python step run, on the commit's own
-    compose.py and tagpup.core.serving."""
+    on GitHub, at the next release: here its definition is read, its one Python step run, on the commit's own
+    compose.py and tagpup.core.serving, and its checks' request (ask.py) run against a port nothing listens on and a
+    door of this machine's own."""
 
     @classmethod
     def setUpClass(cls):
@@ -417,6 +447,52 @@ class TheReleasesContainerSmoke(unittest.TestCase):
             with open(os.path.join(values["SMOKE"], name + ".args"), encoding="utf-8") as handle:
                 args[name] = handle.read().splitlines()
         return values, args
+
+    def ask(self, *argv, forwarded=None):
+        """The step's own ask.py, run as the runner's python3 runs it: (None, its output) when it passes, else (its exit
+        message, its output). An exception it raises (a traceback, exit 1 on the runner) fails the test."""
+        text = re.search(r"<<'ASK'\n(.*?)\nASK$", self.step("The checks' request")["run"], re.M | re.S).group(1)
+        out = io.StringIO()
+        environ = {"FORWARDED": forwarded} if forwarded else {}
+        with mock.patch.object(sys, "argv", ["ask.py"] + list(argv)), contextlib.redirect_stdout(out), \
+                mock.patch.dict(os.environ, environ):
+            for name in ("FORWARDED", "BODY"):
+                if name not in environ:
+                    os.environ.pop(name, None)
+            try:
+                exec(compile(text, "ask.py", "exec"), {"__name__": "__main__"})
+            except SystemExit as stopped:
+                return str(stopped.code), out.getvalue()
+        return None, out.getvalue()
+
+    def test_a_port_nothing_listens_on_answers_closed_and_only_closed_passes_there(self):
+        """Check 6's second request: the local door listens on TagPup's own loopback alone, so from the runner its
+        port refuses the connection; ask.py says `closed`, and a check expecting an answer there fails by its message."""
+        with socket.socket() as held:
+            held.bind(("127.0.0.1", 0))
+            port = held.getsockname()[1]
+        url = "http://127.0.0.1:%d/api/server" % port
+        host = "127.0.0.1:%d" % port
+        self.assertEqual((None, ""), self.ask("closed", "GET", url, host))
+        failed, _ = self.ask("200", "GET", url, host)
+        self.assertEqual("\nGET %s for %s answered closed, not 200" % (url, host), failed)
+
+    def test_an_answer_passes_only_when_its_status_is_the_one_expected(self):
+        door = _Door()
+        threading.Thread(target=door.serve_forever, daemon=True).start()
+        self.addCleanup(door.server_close)
+        self.addCleanup(door.shutdown)
+        self.assertEqual((None, "answered /403"), self.ask("403", "GET", door.base + "/403", "tagpup.example-tailnet.ts.net",
+                                                           forwarded="100.64.0.7"))
+        self.assertEqual((None, "answered /200"), self.ask("200", "GET", door.base + "/200", "127.0.0.1:8091"))
+        failed, said = self.ask("200", "GET", door.base + "/403", "tagpup.example-tailnet.ts.net")
+        self.assertEqual(("\nGET %s/403 for tagpup.example-tailnet.ts.net answered 403, not 200" % door.base, "answered /403"),
+                         (failed, said))
+        failed, _ = self.ask("closed", "GET", door.base + "/200", "127.0.0.1:8091")
+        self.assertEqual("\nGET %s/200 for 127.0.0.1:8091 answered 200, not closed" % door.base, failed)
+        self.assertEqual([("tagpup.example-tailnet.ts.net", "100.64.0.7"), ("127.0.0.1:8091", None),
+                          ("tagpup.example-tailnet.ts.net", None), ("127.0.0.1:8091", None)], door.asked,
+                         "the Host each check names, and X-Forwarded-For only when FORWARDED is set")
 
     def test_attest_then_the_smoke_then_the_release_which_alone_writes_it(self):
         self.assertEqual("build", self.jobs["attest"]["needs"])

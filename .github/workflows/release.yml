@@ -287,7 +287,8 @@ jobs:
               handle.write("".join("%s=%s\n" % each for each in values.items()))
 
       # Every check's one request (ask.py EXPECTED METHOD URL HOST): run in TagPup, in the probe or on the runner, it
-      # prints the answer's body and fails unless the status is EXPECTED (`closed`: nothing listens on that port).
+      # prints the answer's body and fails unless the status is EXPECTED (`closed`: nothing listens on that port, the
+      # one refusal urllib wraps in a URLError whose reason is a ConnectionRefusedError; any other URLError still fails).
       # BODY is sent as JSON with the header a page's request carries; FORWARDED as X-Forwarded-For, as serve sends it.
       - name: The checks' request
         run: |
@@ -307,7 +308,9 @@ jobs:
                   status, body = str(answer.status), answer.read()
           except urllib.error.HTTPError as e:
               status, body = str(e.code), e.read()
-          except ConnectionRefusedError:
+          except urllib.error.URLError as e:
+              if not isinstance(e.reason, ConnectionRefusedError):
+                  raise
               status, body = "closed", b""
           sys.stdout.write(body.decode("utf-8", "replace"))
           if status != expected:
