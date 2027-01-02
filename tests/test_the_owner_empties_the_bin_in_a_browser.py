@@ -27,7 +27,6 @@ from view_library import ViewLibrary  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.files import field_values, recycle_bin  # noqa: E402
-from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import job_runs  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
@@ -111,7 +110,7 @@ class TheOwnerEmptiesTheBin(StatusInABrowser):
                 self.assertEqual([], self.kept_names())
                 self.fits(page, viewport)
                 self.look(page, "bin-emptied-" + name)
-        runs = [run.changed["changed"] for run in job_runs.runs(self.library, job=recurring.EMPTIED)]
+        runs = [run.changed["changed"] for run in job_runs.runs(self.library, job=job_runs.EMPTIED)]
         self.assertEqual([3, 1, 3, 1], runs, "each Empty that removed is one run, counting what went")
         self.assertEqual([], self.errors)
 

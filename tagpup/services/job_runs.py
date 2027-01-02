@@ -77,6 +77,9 @@ FAILURES = {
 
 #: The job naming faces from their tags records its runs as (tagpup.jobs.naming_faces).
 NAME_FACES = "name faces"
+#: The owner's Empty of the TagPup bin from the Settings page, one file or all (tagpup.services.photos.empty_deleted):
+#: a run of its own beside the daily removal's, recorded when it removes, never a job the recurring runner starts.
+EMPTIED = "bin emptied"
 
 #: How the owner runs a job again where the Activity page has no Run now for it, by job: an index is queued again by a
 #: sync of its library, which finds the files it did not read; a naming from tags is asked again in its dialog.

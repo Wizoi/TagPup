@@ -25,7 +25,6 @@ from tagpup import runtime as runtimes
 from tagpup.core import dates, paths, renaming, vocabulary
 from tagpup.core.library import picker_name
 from tagpup.core.result import Refused, Unavailable
-from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
@@ -1412,7 +1411,7 @@ def empty_deleted_photos():
         return responses.error(400, "Say what to empty: {\"item\": a file /api/deleted lists} or {\"all\": true, "
                                     "\"seen\": its seen}.")
     try:
-        result = photo_actions.empty_deleted(library, recurring.EMPTIED, item, body.get("seen"))
+        result = photo_actions.empty_deleted(library, item, body.get("seen"))
         listing = photo_actions.deleted(library)
     except responses.ANSWERED as why:
         return responses.of(why)

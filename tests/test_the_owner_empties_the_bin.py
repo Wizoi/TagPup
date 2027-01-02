@@ -33,10 +33,10 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.files import field_values, recycle_bin, shares  # noqa: E402
-from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import file_changes, job_runs  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
+from tagpup.store import db  # noqa: E402
 
 DAY = 24 * 3600
 #: A moment well inside a UTC day, so the deletes and the listing agree on the day.
@@ -89,7 +89,7 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
         return sorted(found)
 
     def emptied_runs(self):
-        return [(run.outcome, run.changed["changed"]) for run in job_runs.runs(self.library, job=recurring.EMPTIED)]
+        return [(run.outcome, run.changed["changed"]) for run in job_runs.runs(self.library, job=job_runs.EMPTIED)]
 
     # ---- what it holds ------------------------------------------------------------------------------------------------
 
@@ -117,6 +117,14 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
         self.assertEqual(["%s/2026 Harbour/IMG_0002.jpg" % self.day], self.kept_files())
         self.assertEqual(["2026 Harbour/IMG_0002.jpg"], [f["path"] for f in body["files"]], "listed again")
         self.assertEqual([("done", 1)], self.emptied_runs())
+        [run] = job_runs.runs(self.library, job=job_runs.EMPTIED)
+        self.assertEqual("emptied 1 of 1 file(s) of TagPup's bin, for good", run.note, "its counts, never who")
+        conn = db.connect(db.readonly_uri(self.library.path), uri=True)
+        try:
+            who = conn.execute("SELECT actor FROM job_runs WHERE id = ?", (run.id,)).fetchone()[0]
+        finally:
+            conn.close()
+        self.assertIsNone(who, "who emptied it is the run's actor alone: this PC's door is none")
 
     def test_empty_all_removes_every_file_and_the_folders_they_leave(self):
         self.deleted("IMG_0001.jpg", "IMG_0002.jpg")
@@ -169,7 +177,7 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
             done.append(path)
 
         with mock.patch.object(recycle_bin, "_unlink", stops_after_one), self.assertRaises(Crash):
-            photo_actions.empty_deleted(self.library, recurring.EMPTIED, seen=listing["seen"])
+            photo_actions.empty_deleted(self.library, seen=listing["seen"])
         after = self.listed()
         self.assertEqual(2, after["count"], "one gone, two kept")
         self.assertEqual(sorted(self.kept_files()), sorted("%s/%s" % (f["day"], f["path"]) for f in after["files"]))
@@ -197,7 +205,7 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
 
         with mock.patch.object(shares, "listing", stops_at_the_second), \
                 mock.patch.object(recycle_bin, "remove_deleted", removing):
-            result = photo_actions.empty_deleted(self.library, recurring.EMPTIED, seen=listing["seen"])
+            result = photo_actions.empty_deleted(self.library, seen=listing["seen"])
         self.assertEqual((2, 1, 1), (result.attempted, result.changed, result.details["left"]), result.message())
         self.assertEqual(listing["files"][0]["size"], result.details["bytes"])
         self.assertEqual(1, len(self.kept_files()), "one gone, one kept")
@@ -231,7 +239,7 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
         results = {}
 
         def tab(name):
-            results[name] = photo_actions.empty_deleted(self.library, recurring.EMPTIED, seen=seen)
+            results[name] = photo_actions.empty_deleted(self.library, seen=seen)
 
         with mock.patch.object(recycle_bin, "remove_deleted", side_effect=held):
             first = threading.Thread(target=tab, args=("first",))
