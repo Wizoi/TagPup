@@ -545,11 +545,9 @@ def _build_clip(settings):
 def _build_faces(settings):
     """The face models of a library (LibrarySettings.faces): SCRFD and AdaFace, the one face model. MTCNN and FaceNet were
     deleted (2026-10-28, docs/OLD_MODEL_VESTIGES.md row 5): every library is on scrfd-adaface and holds no FaceNet
-    vector, and the rule allows no other face model (tagpup.core.validation.FACE_MODELS). A container's server says a
-    missing weight file with the drop folder and the models step (scrfd_adaface.missing_weights)."""
-    from tagpup.core import serving
+    vector, and the rule allows no other face model (tagpup.core.validation.FACE_MODELS)."""
     from tagpup.ml.scrfd_adaface import ScrfdAdaFace
-    return ScrfdAdaFace(container=serving.in_a_container())
+    return ScrfdAdaFace()
 
 
 #: The two parts of a library's settings that name a model, in the order of a model set.

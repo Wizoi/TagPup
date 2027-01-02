@@ -159,26 +159,23 @@ class TheNewFaceModel(unittest.TestCase):
             model.load()
 
     def test_in_a_container_weights_not_dropped_are_named_with_the_drop_folder_and_the_models_step(self):
-        from tagpup import runtime
         from tagpup.core import serving
         from tagpup.ml import models_folder
-        with mock.patch.dict(os.environ, {serving.CONTAINER: "1"}):
-            self.assertTrue(runtime._build_faces(None).container, "the runtime tells it it is a container's")
+        model = ScrfdAdaFace(device="cpu", folder=self.weights)   # as tagpup.runtime._build_faces makes it
         with mock.patch.dict(os.environ):
             os.environ.pop(serving.CONTAINER, None)
-            self.assertFalse(runtime._build_faces(None).container)
-
-        model = ScrfdAdaFace(device="cpu", folder=self.weights, container=True)
-        with self.assertRaises(FileNotFoundError) as raised:
-            model.load()
-        sentence = str(raised.exception)
+            self.assertIn(self.weights, model.missing(), "this PC's sentence names the folder")
+        with mock.patch.dict(os.environ, {serving.CONTAINER: "1"}):
+            with self.assertRaises(FileNotFoundError) as raised:
+                model.load()
+            sentence = str(raised.exception)
+            self.assertEqual(sentence, model.missing())
         for name in photo_models.face_weights():
             self.assertIn(name, sentence)
         for words in (models_folder.DROP, "`docker compose up -d`", "`docker compose logs models`",
                       photo_models.CONVERTER, "minchul/cvlface_adaface_ir101_webface12m"):
             self.assertIn(words, sentence)
         self.assertNotIn(self.weights, sentence, "never a folder the server cannot write")
-        self.assertEqual(sentence, model.missing())
 
         for side in DETECTOR_SQUARES:   # the detectors dropped, AdaFace not yet
             open(os.path.join(self.weights, "scrfd_10g_%d.pt" % side), "wb").close()

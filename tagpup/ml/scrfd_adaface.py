@@ -20,7 +20,8 @@ once for each square (TorchScript: the converted model cannot be traced for ever
 safetensors. Nothing downloads them: the detector is made by conversion (scripts/make_scrfd_torchscript.py), and a
 missing file is said in a sentence naming each file, the folder and how to make it (missing_weights). In a container the
 folder is the models folder the server cannot write, filled from the admin's drop folder (tagpup.ml.models_folder): the
-sentence names the drop folder and the two commands instead, as tagpup.runtime._build_faces asks.
+sentence names the drop folder and the two commands instead, read from the environment when it is said
+(serving.in_a_container), as tagpup.ml.clip does.
 """
 import logging
 import os
@@ -31,7 +32,7 @@ import torch
 from PIL import Image
 from torchvision.ops import nms
 
-from tagpup.core import orientation, validation
+from tagpup.core import orientation, serving, validation
 from tagpup.files import images, shares
 from tagpup.ml import free_device_memory, gpu, models_folder, photo_models, refuse_in_tests
 
@@ -215,11 +216,9 @@ class ScrfdAdaFace:
     #: The key its vectors are filed under (face_embeddings.model): the faces.model setting that names it.
     key = validation.SCRFD_ADAFACE
 
-    def __init__(self, device=None, folder=None, container=False):
+    def __init__(self, device=None, folder=None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.folder = folder or photo_models.face_weights_folder()
-        #: Is it a container's server (missing_weights' words)?
-        self.container = container
         #: {side: the traced detector for that square}, and the recogniser.
         self.detectors = None
         self.recogniser = None
@@ -251,7 +250,7 @@ class ScrfdAdaFace:
         anything is loaded."""
         if self.detectors is not None:
             return
-        missing = missing_weights(self.folder, self.container)
+        missing = self.missing()
         if missing:
             raise FileNotFoundError(missing)
         if gpu.on_the_card(self.device):
@@ -313,8 +312,9 @@ class ScrfdAdaFace:
 
     def missing(self):
         """The sentence naming the weight files not in this model's folder (missing_weights), or None: what a run asks
-        before it begins, so that it stops before it has done anything."""
-        return missing_weights(self.folder, self.container)
+        before it begins, so that it stops before it has done anything. A container's server says it with the drop folder
+        and the models step."""
+        return missing_weights(self.folder, serving.in_a_container())
 
     @staticmethod
     def picture_bytes(width, height):
