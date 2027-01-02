@@ -10,9 +10,10 @@ decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_
 logs it. No environment value is read (owner, 2026-12-12: the environment does not reach an installed server reliably).
 
 Each secret is kept sealed by the key file (tagpup.core.sealing), for its service (sealing.PROVIDER_SECRET), so the
-home copied elsewhere opens none and one copied to the other service does not open. A file of plain secrets (version
-1, every file before, as Windows kept them until L8w) is read as it is, never written again on its own: each secret
-in it is sealed at the file's next save or remove. A sealed secret that does not open (the key lost and made again,
+home copied elsewhere opens none sealed and one copied to the other service does not open. A file of plain secrets
+(version 1, every file before, as Windows kept them until L8w) is read as it is, never written again on its own: each
+secret in it is sealed at the file's next save or remove, and stays plain, in the home and its backups, until then
+(the L8w brief, as the owners planned it 2027-01-01: "no automatic rewrite of the owner's file"). A sealed secret that does not open (the key lost and made again,
 or a wrong key mounted) is a client whose secret is not set: `shown` says so and the admin pastes it again. Until then
 every write keeps it as it was read, so a save or remove of the other client loses nothing and the right key put back
 opens it again. With no key, a sealed secret is not read and nothing is written: sealing.NoKey, an Unavailable saying

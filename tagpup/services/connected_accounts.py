@@ -209,8 +209,8 @@ def _sealed(held, account_id):
 
 
 def _opened(sealed, account_id):
-    """What _sealed sealed for `account_id`; None when it cannot be opened here (another key, Windows user or PC, or
-    another connection's) or is not one. sealing.NoKey when there is no key to open with."""
+    """What _sealed sealed for `account_id`; None when it cannot be opened here (another key, an older TagPup's DPAPI,
+    or another connection's) or is not one. sealing.NoKey when there is no key to open with."""
     try:
         held = json.loads(sealing.unseal(sealed, sealing.CONNECTED_ACCOUNT, str(account_id)).decode("utf-8"))
     except (sealing.Unsealable, ValueError, TypeError):
