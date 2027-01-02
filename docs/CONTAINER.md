@@ -46,7 +46,8 @@ a process running now, and it does not cover the model files in the app volume's
 ## Download and verify the compose file
 
 Each image's workflow run publishes a prerelease `image-<release>-r<run>` holding `compose.yaml` (the image by its
-digest), `compose.py` (the set-up), the two samples and their attestation:
+digest), `compose.py` (the set-up), the sidecars' `serve.json` and `funnel.json`, the two samples and their
+attestation:
 
 ```
 gh release download image-<release>-r<run> --repo <owner>/<repo> --dir tagpup && cd tagpup
@@ -55,7 +56,7 @@ gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo
 ```
 
 Each `verify` ends `✓ Verification succeeded!`; the digest is the one after `@` in `compose.yaml`'s TagPup image. Check
-`compose.py`, `machine.json` and `machine_roots.json` the same way (`gh attestation verify <file> --bundle ...`).
+`compose.py`, `serve.json`, `funnel.json`, `machine.json` and `machine_roots.json` the same way (`gh attestation verify <file> --bundle ...`).
 
 ## Set up
 

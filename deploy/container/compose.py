@@ -3,7 +3,7 @@ docs/plans/linux-install.md, "The container").
 
 `python3 compose.py --image ghcr.io/<repo>@sha256:<digest>` prints the compose file, as JSON (which is YAML): the
 image's workflow (.github/workflows/image.yml) runs it once the image is pushed, and publishes what it printed,
-attested, beside this file and the two samples. Nothing in it can give the host a repository, a tools folder or a
+attested, beside this file, the two serve files and the two samples. Nothing in it can give the host a repository, a tools folder or a
 variable: the image's entry takes the channel alone (deploy/container/bake.py). TagPup runs in the Tailscale sidecar's
 network, publishing no port: serve sends the tailnet's 443 to the remote door, and Funnel, a second sidecar under the
 opt-in profile `funnel`, sends the internet's to the public door; neither reaches the local door.
@@ -56,13 +56,15 @@ def _read(name):
 def _sidecar(hostname, state, secret, config):
     """A Tailscale sidecar, `hostname` its machine name (TS_HOSTNAME: the Funnel's shares the first's network, so it
     takes no compose hostname): userspace (no NET_ADMIN, no tun), no --ssh, no routes, DNS left alone, its auth key a path
-    to a secret file (never the key in a variable), logged in once, its serve config a read-only file."""
+    to a secret file (never the key in a variable), logged in once, its serve config a file of the compose file's folder,
+    bind-mounted read-only (an inline `content` config is copied into the container before its start, which a read-only
+    root refuses)."""
     return dict(LOCKED, image=TAILSCALE,
                 environment={"TS_HOSTNAME": hostname, "TS_AUTHKEY": "file:/run/secrets/" + secret,
                              "TS_AUTH_ONCE": "true",
                              "TS_USERSPACE": "true", "TS_ACCEPT_DNS": "false", "TS_STATE_DIR": "/var/lib/tailscale",
                              "TS_SERVE_CONFIG": "/config/serve.json"},
-                secrets=[secret], configs=[{"source": config, "target": "/config/serve.json", "mode": 0o444}],
+                secrets=[secret], configs=[{"source": config, "target": "/config/serve.json"}],
                 volumes=["%s:/var/lib/tailscale" % state])
 
 
@@ -92,9 +94,9 @@ def compose(image):
         "secrets": {"tagpup-key": {"file": "${TAGPUP_KEY_FILE:?the key's file (docs/CONTAINER.md)}"},
                     "tailscale-authkey": {"file": "${TAILSCALE_AUTHKEY_FILE:?the tailnet auth key's file}"},
                     "tailscale-funnel-authkey": {"file": "${TAILSCALE_FUNNEL_AUTHKEY_FILE:-./no-funnel-authkey}"}},
-        # Inlined, so the compose file is the one download; $ doubled, so compose leaves containerboot's variable.
-        "configs": {name: {"content": json.dumps(json.loads(_read(file)), indent=2).replace("$", "$$")}
-                    for name, file in (("serve", SERVE), ("funnel", FUNNEL))},
+        # Files beside the compose file, published and attested with it: compose interpolates neither, so
+        # containerboot's ${TS_CERT_DOMAIN} reaches it as written.
+        "configs": {name: {"file": "./" + file} for name, file in (("serve", SERVE), ("funnel", FUNNEL))},
     }
 
 

@@ -118,7 +118,7 @@ class TheComposeFile(unittest.TestCase):
             self.assertFalse({"TS_ROUTES", "TS_DEST_IP", "TS_EXTRA_ARGS", "TS_TAILSCALED_EXTRA_ARGS"} & set(env), name)
             self.assertNotIn("--ssh", json.dumps(sidecar), name)
             [config_] = sidecar["configs"]
-            self.assertEqual((env["TS_SERVE_CONFIG"], 0o444), (config_["target"], config_["mode"]), name)
+            self.assertEqual(env["TS_SERVE_CONFIG"], config_["target"], name)
         funnel, first = self.services["tailscale-funnel"], self.services["tailscale"]
         self.assertNotIn("profiles", first)
         self.assertEqual(["funnel"], funnel["profiles"])
@@ -126,12 +126,26 @@ class TheComposeFile(unittest.TestCase):
         self.assertNotEqual(first["volumes"], funnel["volumes"], "its own state")
         self.assertNotEqual(first["secrets"], funnel["secrets"], "its own key")
 
+    def test_the_serve_files_are_files_a_read_only_sidecar_is_given_and_the_workflow_publishes(self):
+        """An inline `content` config is copied into the container before its start, which its read-only root refuses:
+        the sidecars' serve files are files beside the compose file, each published with it."""
+        publish = [step["run"] for step in yaml.safe_load(read(".github", "workflows", "image.yml"))["jobs"]["image"]["steps"]
+                   if "compose.py --image" in step.get("run", "")][0]
+        for name in ("tailscale", "tailscale-funnel"):
+            self.assertTrue(self.services[name]["read_only"], name)
+            source = self.services[name]["configs"][0]["source"]
+            self.assertEqual({"file"}, set(self.file["configs"][source]), "%s: a file, never inline content" % name)
+            [folder, file] = self.file["configs"][source]["file"].split("/")
+            self.assertEqual(".", folder, "beside the compose file")
+            self.assertIn("deploy/container/%s " % file, publish.replace("\\\n", " ") + " ")
+
     def test_serve_reaches_the_remote_door_alone_and_funnel_the_public_door_alone(self):
         configs = self.file["configs"]
-        served = {name: json.loads(configs[self.services[name]["configs"][0]["source"]]["content"].replace("$$", "$"))
+        served = {name: json.loads(read("deploy", "container", configs[self.services[name]["configs"][0]["source"]]
+                                        ["file"].split("/")[-1]))
                   for name in ("tailscale", "tailscale-funnel")}
-        self.assertEqual({"tailscale": json.loads(read("deploy", "container", "serve.json")),
-                          "tailscale-funnel": json.loads(read("deploy", "container", "funnel.json"))}, served)
+        self.assertEqual({"serve.json", "funnel.json"}, {configs[self.services[name]["configs"][0]["source"]]["file"][2:]
+                                                         for name in served})
         self.assertEqual([("http", "127.0.0.1", tagpup_web.REMOTE_PORT)], targets(served["tailscale"]))
         self.assertEqual([("http", "127.0.0.1", tagpup_web.PUBLIC_PORT)], targets(served["tailscale-funnel"]))
         self.assertNotIn("AllowFunnel", served["tailscale"])
@@ -140,7 +154,7 @@ class TheComposeFile(unittest.TestCase):
             self.assertEqual({"443": {"HTTPS": True}}, serve["TCP"], "TLS at 443 alone: no raw TCP forward")
             self.assertNotIn(tagpup_web.PORT, [port for _s, _h, port in targets(serve)])
             self.assertNotIn("localhost", json.dumps(serve))
-        self.assertNotIn("$${", json.dumps(served), "compose leaves containerboot's variable")
+        self.assertNotIn("$$", json.dumps(served), "a config's file is never interpolated: containerboot's variable as written")
 
     def test_an_image_not_named_by_its_digest_is_refused(self):
         for image in ("ghcr.io/example-owner/tagpup:latest", "ghcr.io/example-owner/tagpup@sha256:abc"):

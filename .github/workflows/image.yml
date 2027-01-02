@@ -87,7 +87,8 @@ jobs:
         run: |
           mkdir dist
           python3 deploy/container/compose.py --image "$IMAGE@$DIGEST" > dist/compose.yaml
-          cp deploy/container/compose.py deploy/container/machine.json deploy/container/machine_roots.json dist/
+          cp deploy/container/compose.py deploy/container/serve.json deploy/container/funnel.json \
+            deploy/container/machine.json deploy/container/machine_roots.json dist/
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
         id: attest
