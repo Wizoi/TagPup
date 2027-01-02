@@ -102,7 +102,9 @@ folder and a drop folder:
 
 **The sentences (MF).** In a container (serving.CONTAINER set by the host), `scrfd_adaface.missing_weights` names the
 `face-models` folder beside the compose file (or the one `TAGPUP_FACE_MODELS` names), `docker compose up -d` to run the
-models step and `docker compose logs models` to read what it said, given through `tagpup.runtime._build_faces`; never a
+models step and `docker compose logs models` to read what it said, the face model reading the flag itself through
+`serving.in_a_container()` when it says it, as `clip.py` does (MF, as built: a flag passed through
+`tagpup.runtime._build_faces` changed a call three tests of the runtime hold); never a
 folder the server cannot write. Before a load, `clip.py` asks `photo_models` which pinned files of the model are not in
 the folder and says them with the models step, as `missing_weights` does, and makes no second try when HF_HUB_OFFLINE is
 set by the environment (a half-filled model never reads "Failed to download file (open_clip_pytorch_model.bin)").
@@ -151,7 +153,7 @@ change. A release built after ML carries a new lock, so its image is a new image
 
 | unit | what | domain | files | depends on |
 |------|------|--------|-------|------------|
-| MF | The model files' pins, and the fill that holds a folder to them; the sentences of a missing model in a container | Views-AI | tagpup/ml/photo_models.py, tagpup/ml/models_folder.py (new), tagpup/ml/clip.py, tagpup/ml/scrfd_adaface.py, tagpup/runtime.py (`_build_faces`), tests/test_the_models_folder_is_filled_to_its_pins.py (new, V86), tests/test_tagpups_models_are_where_their_libraries_keep_them.py, tests/test_scrfd_adaface_faces.py, tests/test_switching_a_librarys_photo_model.py, tests/test_rules_have_one_owner.py (the loads' guard), tests/owners.py (V86), .claude/agents/tagpup-owner-views-ai.md (Scope, V86), docs/domains/views.md, docs/AI_PIPELINE.md | none |
+| MF | The model files' pins, and the fill that holds a folder to them; the sentences of a missing model in a container | Views-AI | tagpup/ml/photo_models.py, tagpup/ml/models_folder.py (new), tagpup/ml/clip.py, tagpup/ml/scrfd_adaface.py, tests/test_the_models_folder_is_filled_to_its_pins.py (new, V86), tests/test_tagpups_models_are_where_their_libraries_keep_them.py, tests/test_scrfd_adaface_faces.py, tests/test_switching_a_librarys_photo_model.py, tests/test_rules_have_one_owner.py (the loads' guard), tests/owners.py (V86), .claude/agents/tagpup-owner-views-ai.md (Scope, V86), docs/domains/views.md, docs/AI_PIPELINE.md | none |
 | MM | The model files in a read-only mount, filled by a one-shot step at `up` | Integration | tagpup/deploy/host.py, tagpup/deploy/attestation.py (doc), deploy/container/compose.py, deploy/container/bake.py, deploy/container/Dockerfile, .github/workflows/release.yml (the smoke), docs/CONTAINER.md, docs/domains/integration-contracts.md (row 123, new row 125), .claude/agents/tagpup-owner-integration.md (I138), tests/owners.py (I138), tests/test_the_container_is_defined_safely.py, tests/test_a_release_is_built_from_a_commit.py, tests/test_the_host_keeps_the_server_running.py | MF |
 | ML | The Linux locks leave torch 2.5.1 | Integration and Views-AI | tools/lock_packages.py, locks/linux-cpu.txt, locks/linux-test.txt, tests/test_github_tests_what_a_server_installs.py, docs/DEVELOPMENT.md (the locks' lines) | none |
 
