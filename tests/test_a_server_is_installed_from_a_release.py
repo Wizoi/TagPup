@@ -56,7 +56,7 @@ LOCK_B = "flask==3.0.1 --hash=sha256:11\n"
 #: A token's facts (account.WindowsFacts): an account of this machine, not elevated, the account a desktop sandbox
 #: installs as; the service's own virtual account; and on a domain controller, the gMSA the owner made by the guide.
 OWNER = not_elevated.FACTS
-SERVICE = (host.service_sid("TagPup"), False)
+SERVICE = OWNER._replace(user=host.service_sid("TagPup"))
 DOMAIN = "S-1-5-21-1444444444-1555555555-1666666666-"
 GMSA = account.WindowsFacts(DOMAIN + "1105", False, ((DOMAIN + "515", "Domain Computers"), ("S-1-5-6", "SERVICE")),
                             ("SeChangeNotifyPrivilege",), True)
@@ -287,8 +287,10 @@ class AServerInstalledFromARelease(unittest.TestCase):
         def watched(path, *args, **kwargs):
             opened.append(os.path.abspath(str(path)))
             return real_open(path, *args, **kwargs)
-        for who, facts, said in (("an administrator, elevated", (OWNER[0], True), "runs as %s, elevated" % OWNER[0]),
-                                 ("LocalSystem", ("S-1-5-18", False), "runs as the system account (LocalSystem)")):
+        for who, facts, said in (("an administrator, elevated", OWNER._replace(administrator=True),
+                                  "runs as %s, elevated" % OWNER.user),
+                                 ("LocalSystem", OWNER._replace(user="S-1-5-18"),
+                                  "runs as the system account (LocalSystem)")):
             with self.subTest(who), mock.patch.object(account, "token_facts", return_value=facts), \
                     mock.patch("builtins.open", watched):
                 code, printed = self.main("--release", self.releases[0][1], "--to", self.app, "--home", self.home.root,

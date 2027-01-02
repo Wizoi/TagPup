@@ -40,6 +40,7 @@ ROOT = os.path.dirname(TESTS)
 sys.path.insert(0, TESTS)
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
+import not_elevated  # noqa: E402
 import own_home  # noqa: E402
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import lock_packages  # noqa: E402
@@ -728,7 +729,8 @@ class InAContainer(unittest.TestCase):
 
     def install(self, tag):
         return install.install(self.installed, self.home.root, self.zips[tag], "cpu", say=self.said.append, run=self.gh,
-                               starts=lambda *_args: None, facts=(account.VIRTUAL_ACCOUNT + "1-2-3", False))
+                               starts=lambda *_args: None,
+                               facts=not_elevated.FACTS._replace(user=account.VIRTUAL_ACCOUNT + "1-2-3"))
 
     def refusal(self, name, baked=CONTAINED[0], **kwargs):
         kwargs.setdefault("environ", self.environ)

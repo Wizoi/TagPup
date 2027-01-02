@@ -11,7 +11,7 @@ from tagpup.deploy import account
 
 #: An account of a machine (its SID), and its token's facts not elevated.
 OWNER = "S-1-5-21-1111111111-2222222222-3333333333-1001"
-FACTS = account.WindowsFacts(OWNER, False)
+FACTS = account.WindowsFacts(OWNER, False, (), (), False)
 
 
 def for_test(test):

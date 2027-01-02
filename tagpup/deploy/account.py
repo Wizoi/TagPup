@@ -54,8 +54,8 @@ _ADMINISTRATORS, _TOKEN_QUERY, _TOKEN_USER, _TOKEN_GROUPS, _TOKEN_PRIVILEGES = 2
 #: enabled in it; its groups, a (SID, name) pair for each present in it, a deny-only one among them, the name read on a
 #: domain controller alone (None elsewhere: off one a name may be asked of another machine); the names of its
 #: privileges, each present, a disabled one among them; and whether this machine is a domain controller
-#: (deploy.domain_controller). The last three default to none and False, as a caller naming only the first two means.
-WindowsFacts = namedtuple("WindowsFacts", "user administrator groups privileges controller", defaults=((), (), False))
+#: (deploy.domain_controller). No field has a default: a caller naming fewer fails, never taken as no controller.
+WindowsFacts = namedtuple("WindowsFacts", "user administrator groups privileges controller")
 #: On a domain controller, the groups the service's account is never in, by SID, each with the name
 #: Remove-ADGroupMember takes: builtin ones by their SID, the domain's by their RID (the last word of a SID beginning
 #: AN_ACCOUNT); DnsAdmins, which has no fixed RID, by its name (DNS_ADMINS). Administrators in any state: a deny-only
