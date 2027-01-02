@@ -14,7 +14,8 @@ flight and turns it away while the server moves onto a new version.
 
 The app is made once for each door (`door`; docs/plans/logins-roles-and-public-access.md, "Two doors"): the local door
 on this PC's port; the remote door on a port of its own (tagpup_web.REMOTE_PORT), bound on loopback for a proxy on this
-PC, where a person signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to its
+PC (in a container, on TagPup's address there, for its own sidecar: docs/INVARIANTS.md), where a person
+signs in (tagpup.web.auth) and the sign-in pages are served. `by_port` hands each request to its
 port's app, so no route asks which door it is on, and counts what each remote door and each person there has in
 flight, a request past a share waiting its turn. This PC's door is served by a Waitress server of its own and the remote
 doors by another (`server`), so this PC's pages keep their connections and their threads whatever arrives at the private

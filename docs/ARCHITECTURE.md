@@ -281,7 +281,8 @@ programs only. A moved module takes every importer with it and leaves nothing at
   a library's workbench page (its Settings, History and Tags, `tagpup/web/workbench_routes.py`). The library comes from the URL. It listens on this
   PC only (127.0.0.1 and ::1). **Two doors** (docs/plans/logins-roles-and-public-access.md): one app per door,
   `by_port` picking by the port. The local door (8090) trusts this PC as before; the remote door (8091,
-  `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC, only when `TAGPUP_REMOTE_HOSTS` names its hosts)
+  `tagpup_web.REMOTE_PORT`, bound on loopback for a proxy on this PC (in a container,
+  not loopback: the exception in docs/INVARIANTS.md), only when `TAGPUP_REMOTE_HOSTS` names its hosts)
   answers a signed-in person, and the public door beside it (8092, `tagpup_web.PUBLIC_PORT`, `create_app(public=True)`,
   `accounts.PUBLIC_DOOR`; its name, what a public link's address is made of, declared in `TAGPUP_PUBLIC_HOST`,
   `security.public_host`), for a proxy open to the internet, is the remote door with the admin a contributor, signed in there by a passkey alone: `tagpup/web/auth.py` (`Door`, the WSGI step outside the library's, reading the session

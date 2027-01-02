@@ -138,6 +138,14 @@ class TheOwnerClaimsTheFirstAdmin(AContainersFirstStart):
         self.assertEqual(404, self.claim(code, login="rook").status_code, "made once: the claim is a route not there")
         self.assertEqual(["warden"], [person["login"] for person in accounts.people(self.accounts)])
 
+    def test_a_claim_the_sidecar_forwards_with_no_address_is_not_said_to_be_from_the_sidecar(self):
+        code = self.start()
+        replies = []
+        said = self.stdout_of(lambda: replies.append(self.claim(code, headers={"X-Forwarded-For": ""})))
+        self.assertEqual(200, replies[0].status_code, replies[0].get_data(as_text=True))
+        self.assertIn("from an address the proxy did not give.", said[0])
+        self.assertNotIn(serving.TAILNET_SIDECAR, said[0])
+
     def test_the_public_door_and_a_server_outside_a_container_take_no_claim_and_this_pc_makes_it_as_before(self):
         code = self.start()
         self.assertEqual(503, self.claim(code, app=self.public, base=PUBLIC_URL).status_code, "the public door never")

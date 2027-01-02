@@ -13,10 +13,12 @@ one socket each, and nothing off the machine can connect. In a container TagPup 
 the remote and public doors listen on its one fixed address alone (DECISIONS 2027-01-01; I137).
 """
 import errno
+import http.client
 import ipaddress
 import os
 import socket
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -210,6 +212,40 @@ class InAContainer(unittest.TestCase):
         self.assertEqual(errno.EADDRINUSE, taken.exception.errno)
         for *_address, made in self.asked:
             made.close.assert_called_once_with()
+
+
+class ThePeerIsTheSocketsOwn(unittest.TestCase):
+    """A container's remote and public doors know their sidecar by REMOTE_ADDR alone (security.own_proxy), so no header
+    may name the peer: a process reaching a door directly and forwarding a sidecar's address is still itself. Asked
+    through Waitress as the server makes it: a trusted_proxy given there would rewrite REMOTE_ADDR."""
+
+    def test_a_forwarded_for_header_does_not_change_who_is_asking_at_any_door(self):
+        def door(kind):
+            def app(environ, start_response):
+                body = environ["REMOTE_ADDR"].encode("ascii")
+                start_response("200 OK", [("Content-Type", "text/plain"), ("Content-Length", str(len(body)))])
+                return [body]
+            app.config = {"DOOR": kind}
+            return app
+
+        apps, sockets = {}, []
+        for kind in (security.LOCAL_DOOR, security.REMOTE_DOOR):
+            with mock.patch.object(socket, "has_ipv6", False):
+                bound = web.bind(0)
+            sockets += bound
+            apps[bound[0].getsockname()[1]] = door(kind)
+        server = web.server(apps, sockets)
+        running = threading.Thread(target=server.run, daemon=True)
+        running.start()
+        self.addCleanup(running.join, 30)
+        self.addCleanup(server.close)
+        for port, app in apps.items():
+            with self.subTest(door=app.config["DOOR"]):
+                asking = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+                self.addCleanup(asking.close)
+                asking.request("GET", "/", headers={"X-Forwarded-For": serving.TAILNET_SIDECAR,
+                                                    "Forwarded": "for=%s" % serving.TAILNET_SIDECAR})
+                self.assertEqual("127.0.0.1", asking.getresponse().read().decode("ascii"))
 
 
 class TestHostParsing(unittest.TestCase):
