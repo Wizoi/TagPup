@@ -298,7 +298,9 @@ let end = null
 if (mergedShas.length) {
   end = await agent(`Stage ${A.stage} has merged: ${mergedShas.join(', ')}. Another stage may be running beside this one: first wait, up
 to 60 minutes and checking every minute, until no other \`tools/run_tests.py\` or \`node --test\` process is running on
-this PC (a loop with that deadline, never an open one; past it, say so and run anyway). Then in ${A.mergeWorktree}
+this PC (a loop with that deadline, never an open one; past it, say so and run anyway). If ${A.mergeWorktree} has no
+node_modules, copy ${A.repo}/node_modules into it first, a real copy (never a junction or a link: a worktree's removal
+deletes through one), so the frontend files do not fail on a missing jsdom. Then in ${A.mergeWorktree}
 (fetched, on origin/main): ${RUN} A foreground
 command is cut at 10 minutes, less than a whole run takes: start a long one in the background, its output to a log in your scratch
 folder followed by \`echo "exit $?"\` into the same log, and wait for that \`exit\` line with a loop that has a deadline, each
