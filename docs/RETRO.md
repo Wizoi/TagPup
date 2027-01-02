@@ -14,7 +14,7 @@ says at the next retro whether it worked. The research behind it: `research_note
 - **On a trigger**, a retro of the one episode, about 20 minutes:
   - a defect the owner hit (in the installed app, or a number told to them that was wrong);
   - a third review round on one branch;
-  - a branch merged above its size budget (about 1,200 lines);
+  - a branch merged above its size budget (about 2,000 lines);
   - a session that hit the usage limit;
   - a rule broken twice (two findings citing the same rule of CLAUDE.md or INVARIANTS.md).
 
@@ -72,7 +72,7 @@ count (gather that by hand, or say "not counted"):
   reviewers, owners) against workers; TOKENS BY BRANCH (the top 15, and totals by state: merged, fast-forward,
   nothing to merge, open, no merge found, an upper bound of never merged); RUNS STOPPED BY THE OWNER; MAIN SESSIONS
   (count, average and largest context per call, compactions and the tokens before each).
-- **WORKERS**: lines ADDED per merge against the 1,200 budget (added plus removed beside it, the old measure), each
+- **WORKERS**: lines ADDED per merge against the 2,000 budget (1,200 before 2027-01-01) (added plus removed beside it, the old measure), each
   trunk merge's lines; `--branch <ref>` is the guard before a merge (exit 1 when it adds over the budget, unless
   `--allow-over`). Review rounds per branch are counted only for a review run whose transcript `cwd` is the branch's
   worktree (the tool falls back to it when the meta file names no branch); 144 of 146 reviewer runs counted on

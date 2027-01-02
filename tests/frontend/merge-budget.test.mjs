@@ -1,6 +1,6 @@
 /**
  * The merge budget as git's `commit-msg` hook (`.githooks/commit-msg`; #1806, #4206): the commit that makes a merge is
- * refused when its branch adds more than 1,200 lines and its message has no `Over budget: <reason>` line, when its
+ * refused when its branch adds more than LIMIT lines (2,000; 1,200 until 2027-01-01) and its message has no `Over budget: <reason>` line, when its
  * subject is only a `Worktree:` line, or when it brings or deletes a one-off (#2923, #2871). The `Over budget:` line is
  * accepted only for a branch removing at least what it adds, or a unit its plan marks uncuttable (#5060: 20 of 98
  * merges in the week of the 2026-12-18 retro were over the budget with a reason line).
@@ -15,15 +15,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { LIMIT } from "../../.claude/hooks/merge-budget.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const HOOKS = path.join(ROOT, ".githooks");
 const JUDGE = path.join(ROOT, ".claude", "hooks", "merge-budget.mjs");
 const FILLER = (lines) => "y\n".repeat(lines);
+/** A branch this many lines long is over the budget, and removes less than it adds from a main of 3,000. */
+const OVER = LIMIT + 300;
 /** A plan marking one unit uncuttable, and the lines of a merge message citing it. */
 const PLAN = { "docs/plans/table.md": "# A table\nUncuttable for U1: one generated table; half of it is no table\n" };
 const CITED = ["Plan: docs/plans/table.md", "Unit: U1"];
@@ -108,6 +111,25 @@ test("this repository's merges are judged: its core.hooksPath is .githooks", () 
  * (no branch of the public one holds them), so there the replays cannot run. On any other machine a commit that is gone
  * fails the test: it means the history was lost.
  */
+/**
+ * A copy of this tree's hooks judging at the budget of 1,200 the replayed merges were refused at (it was raised
+ * to 2,000 on 2027-01-01): the replays prove how a merge is caught, whatever the number.
+ */
+function hooksAtTheReplaysBudget(t) {
+  const root = scratch(t);
+  mkdirSync(path.join(root, ".githooks"));
+  mkdirSync(path.join(root, ".claude", "hooks"), { recursive: true });
+  copyFileSync(path.join(HOOKS, "commit-msg"), path.join(root, ".githooks", "commit-msg"));
+  for (const name of readdirSync(path.dirname(JUDGE)).filter((name) => name.endsWith(".mjs"))) {   // what the judge imports
+    copyFileSync(path.join(path.dirname(JUDGE), name), path.join(root, ".claude", "hooks", name));
+  }
+  const judge = readFileSync(JUDGE, "utf8");
+  const atTheirs = judge.replace(/^export const LIMIT = \d+;/m, "export const LIMIT = 1200;");
+  assert.notEqual(atTheirs, judge, "the judge's LIMIT line is where the copy sets the replays' budget");
+  writeFileSync(path.join(root, ".claude", "hooks", "merge-budget.mjs"), atTheirs);
+  return path.join(root, ".githooks");
+}
+
 function cloneAt(t, commit) {
   if (process.env.GITHUB_ACTIONS && gitIn(ROOT, ["cat-file", "-e", `${commit}^{commit}`]).status !== 0) {
     t.skip(`${commit} is not in the public repository's history`);
@@ -116,7 +138,7 @@ function cloneAt(t, commit) {
   const dir = scratch(t);
   const cloned = spawnSync("git", ["clone", "-q", "--shared", "--no-checkout", ROOT, dir], { encoding: "utf8" });
   assert.equal(cloned.status, 0, cloned.stderr);
-  for (const args of [["config", "core.hooksPath", HOOKS], ["config", "user.name", "t"],
+  for (const args of [["config", "core.hooksPath", hooksAtTheReplaysBudget(t)], ["config", "user.name", "t"],
                       ["config", "user.email", "t@example.com"], ["checkout", "-q", "--detach", commit]]) {
     const done = gitIn(dir, args);
     assert.equal(done.status, 0, `the replay needs this repository's history (git ${args.join(" ")}): ${done.stderr}`);
@@ -202,15 +224,15 @@ for (const { merge, first, branch, subject, added, removesMore } of [
 test("a merge over the budget waits, in progress, for a commit with an Over budget line; at the budget it merges",
      (t) => {
   const { dir, branch, merge } = repository(t, { "old.txt": FILLER(3000), ...PLAN });
-  branch("big", { "new.txt": FILLER(1201) });
-  branch("at-budget", { "new.txt": FILLER(1200) });
+  branch("big", { "new.txt": FILLER(LIMIT + 1) });
+  branch("at-budget", { "new.txt": FILLER(LIMIT) });
   branch("shrink", { "old.txt": "x\n" });
   assert.equal(merge("at-budget", "Merge: at the budget").refused, false);
   assert.equal(merge("shrink", "Merge: a deletion is never over budget").refused, false);
   assert.equal(merge("big", "Merge: big", "Over budget: a generated table", ...CITED).refused, false);
 
   const refused = gitIn(dir, ["merge", "--no-ff", "big", "-m", "Merge: big"]);
-  assert.match(refused.stderr, /adds 1201 lines.*Over budget: <reason>.*still in progress/s);
+  assert.match(refused.stderr, new RegExp(`adds ${LIMIT + 1} lines.*Over budget: <reason>.*still in progress`, "s"));
   assert.deepEqual(state(dir), { inProgress: true, parents: 1 });
   assert.notEqual(gitIn(dir, ["commit", "--no-edit"]).status, 0, "the merge's own message has no reason either");
   assert.notEqual(gitIn(dir, ["merge", "--continue"]).status, 0);
@@ -229,25 +251,25 @@ test("a file a tool makes counts nothing, by the trunk's .gitattributes; a branc
   const { branch, merge } = repository(t, { "old.txt": "x\n", ...MARK });
   branch("locks", { "locks/linux.txt": FILLER(3000), "tool.txt": FILLER(70) });
   assert.equal(merge("locks", "Merge: a generated lock and 70 lines by hand").refused, false);
-  branch("self-marked", { ".gitattributes": "*.txt linguist-generated\n", "code.txt": FILLER(1500) });
+  branch("self-marked", { ".gitattributes": "*.txt linguist-generated\n", "code.txt": FILLER(OVER) });
   const marked = merge("self-marked", "Merge: marks its own file generated");
   assert.equal(marked.refused, true, "the mark is read from HEAD, not from the branch");
-  assert.match(marked.stderr, /adds 1501 lines/);
+  assert.match(marked.stderr, new RegExp(`adds ${OVER + 1} lines`));
 });
 
 test("Over budget merges a branch that removes at least what it adds, or a unit its plan marks uncuttable; " +
      "a reason line alone does not", (t) => {
   const { branch, merge, write, git } = repository(t, { "old.txt": FILLER(3000), ...PLAN });
-  branch("swap", { "new.txt": FILLER(1500) }, ["old.txt"]);
-  assert.match(merge("swap", "Merge: the table swapped").stderr, /adds 1500 lines.*Over budget: <reason>/s,
+  branch("swap", { "new.txt": FILLER(OVER) }, ["old.txt"]);
+  assert.match(merge("swap", "Merge: the table swapped").stderr, new RegExp(`adds ${OVER} lines.*Over budget: <reason>`, "s"),
                "the reason line is still asked for");
   assert.equal(merge("swap", "Merge: the table swapped", "Over budget: the old table goes as the new comes").refused,
-               false, "removes 3000, adds 1500");
+               false, `removes 3000, adds ${OVER}`);
 
-  branch("grow", { "new.txt": FILLER(1500), "old.txt": FILLER(2000) });
+  branch("grow", { "new.txt": FILLER(OVER), "old.txt": FILLER(2000) });
   const reasonOnly = merge("grow", "Merge: grow", "Over budget: it is one table");
   assert.equal(reasonOnly.refused, true);
-  assert.match(reasonOnly.stderr, /adds 1500 lines and removes 1000.*Uncuttable for <unit>: <reason>.*#5060/s);
+  assert.match(reasonOnly.stderr, new RegExp(`adds ${OVER} lines and removes 1000.*Uncuttable for <unit>: <reason>.*#5060`, "s"));
   assert.equal(merge("grow", "Merge: grow", "Over budget: it is one table", ...CITED).refused, false);
   assert.equal(merge("grow", "Merge: grow", "Over budget: one table", "Plan: docs/plans/table.md", "Unit: U2").refused,
                true, "a unit the plan does not mark");
@@ -258,17 +280,17 @@ test("Over budget merges a branch that removes at least what it adds, or a unit 
 
   write({ "docs/plans/table.md": "# A table\nUncuttable for U1:\nUncuttable for U3: a reason\n" });
   git("commit", "-q", "-am", "the reason is gone from the trunk's plan");
-  branch("grow-again", { "new.txt": FILLER(1500), "old.txt": FILLER(2000) });
+  branch("grow-again", { "new.txt": FILLER(OVER), "old.txt": FILLER(2000) });
   assert.equal(merge("grow-again", "Merge: grow", "Over budget: one table", ...CITED).refused, true,
                "an uncuttable line with no reason");
-  branch("planned-on-the-branch", { "new.txt": FILLER(1500), "docs/plans/branch.md": "Uncuttable for B1: one move\n" });
+  branch("planned-on-the-branch", { "new.txt": FILLER(OVER), "docs/plans/branch.md": "Uncuttable for B1: one move\n" });
   assert.equal(merge("planned-on-the-branch", "Merge: b", "Over budget: one move", "Plan: docs/plans/branch.md",
                      "Unit: B1").refused, false, "a plan the branch brings is read at its tip");
-  branch("marked-on-the-branch", { "new.txt": FILLER(1500),
+  branch("marked-on-the-branch", { "new.txt": FILLER(OVER),
                                    "docs/plans/table.md": "# A table\nUncuttable for U1: one table after all\n" });
   assert.equal(merge("marked-on-the-branch", "Merge: grow", "Over budget: one table", ...CITED).refused, false,
                "the trunk's plan holds the unit's line without its reason; the branch's copy gives the reason");
-  branch("unmarked-on-the-branch", { "new.txt": FILLER(1500) });   // its plan says U1 with no reason
+  branch("unmarked-on-the-branch", { "new.txt": FILLER(OVER) });   // its plan says U1 with no reason
   git("checkout", "-q", "main");
   write({ "docs/plans/table.md": "# A table\nUncuttable for U1: marked on the trunk since\n" });
   git("commit", "-q", "-am", "the trunk marks the unit");
@@ -285,17 +307,17 @@ test("a subject that is only a Worktree line is refused, however small the branc
 
 test("a --no-commit merge is judged at its git commit, and a merge in a worktree as in the main checkout", (t) => {
   const { dir, git, branch } = repository(t, { "README": "x\n", ...PLAN });
-  branch("cut-a", { "docs/table.txt": FILLER(1500) });
+  branch("cut-a", { "docs/table.txt": FILLER(OVER) });
   assert.equal(gitIn(dir, ["merge", "--no-ff", "--no-commit", "cut-a"]).status, 0, "nothing is committed yet");
   const refused = gitIn(dir, ["commit", "-m", "Merge: x"]);
-  assert.match(refused.stderr, /adds 1500 lines/);
+  assert.match(refused.stderr, new RegExp(`adds ${OVER} lines`));
   assert.deepEqual(state(dir), { inProgress: true, parents: 1 });
   git("merge", "--abort");
 
   const tree = path.join(scratch(t), "wt");
   git("worktree", "add", "-q", "-b", "trunk-copy", tree, "main");
   assert.equal(path.basename(gitIn(tree, ["rev-parse", "--git-dir"]).stdout.trim()), "wt", "its .git is a file");
-  assert.match(gitIn(tree, ["merge", "--no-ff", "cut-a", "-m", "Merge: x"]).stderr, /adds 1500 lines/);
+  assert.match(gitIn(tree, ["merge", "--no-ff", "cut-a", "-m", "Merge: x"]).stderr, new RegExp(`adds ${OVER} lines`));
   assert.deepEqual(state(tree), { inProgress: true, parents: 1 });
   assert.deepEqual(state(dir), { inProgress: false, parents: 1 }, "the main checkout's own state is untouched");
   assert.equal(gitIn(tree, ["commit", "-q", "-m", "Merge: x", "-m", "Over budget: a table",
@@ -312,7 +334,7 @@ test("a one-time program and the service only it calls, over the budget: refused
     "scripts/convert_once.py": PROGRAM("from tagpup.services import convert_old\nfrom tagpup.services import clips"),
     "tagpup/services/convert_old.py": "from tagpup.services import clips\n",
     "tests/test_converted_once.py": "from tagpup.services import convert_old\n",
-    "docs/table.txt": FILLER(1500),
+    "docs/table.txt": FILLER(OVER),
   });
   const refused = merge("convert", "Merge: convert once", "Over budget: a one-time script", ...CITED);
   assert.match(refused.stderr, /scripts\/convert_once\.py, tagpup\/services\/convert_old\.py/);
@@ -322,7 +344,7 @@ test("a one-time program and the service only it calls, over the budget: refused
     "tagpup/services/row_fill.py": "def fill():\n    pass\n",
     "tagpup/web/routes.py": "from tagpup.services import row_fill\n",
     "scripts/_shared.py": "ROOT = '.'\n",
-    "docs/table.txt": FILLER(1500),
+    "docs/table.txt": FILLER(OVER),
   });
   assert.equal(merge("feature", "Merge: fill", "Over budget: a generated table", ...CITED).refused, false,
                "a service a page calls is the budget's alone");
@@ -483,7 +505,7 @@ test("with no node on git's PATH a merge is refused, loudly, and a commit that m
 
 test("a judge that throws lets the commit through and says why; called without --commit-msg it allows", (t) => {
   const { dir, git, branch } = repository(t, { "README": "x\n" });
-  branch("big", { "docs/table.txt": FILLER(1500) });
+  branch("big", { "docs/table.txt": FILLER(OVER) });
   gitIn(dir, ["merge", "--no-ff", "big", "-m", "Merge: big"]);
   assert.equal(state(dir).inProgress, true);
   const broken = spawnSync(process.execPath, [JUDGE, "--commit-msg", "no-such-message-file"],

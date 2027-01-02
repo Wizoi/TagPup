@@ -309,7 +309,7 @@ the one maker.
 
 ## The units
 
-Each one concern, about 1,200 added lines or fewer; `dependsOn` names the units whose code it builds on and every
+Each one concern, about 2,000 added lines or fewer (1,200 until 2027-01-01); `dependsOn` names the units whose code it builds on and every
 unit whose files overlap its own. `tests/owners.py`, `tests/shipped_sources.py` and the charter Scope are appended by
 many: the ids are pre-assigned here, and the merge keeps both sides.
 

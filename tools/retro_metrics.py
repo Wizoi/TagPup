@@ -5,7 +5,7 @@ token use and the workers' branches. Read-only: it runs git's read commands and 
     .venv/Scripts/python.exe tools/retro_metrics.py --branch worktree-agent-<id>     (before a merge: the budget guard)
 
 `--branch REF` prints the lines REF adds and removes against its merge base with --rev, and exits 1 when it adds over
-the budget (1,200 lines, `--budget N`) unless `--allow-over` is given: a deletion is never over budget.
+the budget (2,000 lines, `--budget N`) unless `--allow-over` is given: a deletion is never over budget.
 
 The default window is the last 14 days, the default revision HEAD. Every number is counted by this run and printed with
 how it was counted; nothing is recalled (docs/RETRO.md, phase 2: the data file). Days are the machine's local
@@ -85,7 +85,7 @@ LARGE_CONTEXT = 150000
 COMMIT_POINTS = (("2026-10-18", 150000), ("2026-11-26", 175000))
 #: A branch adds about this many lines or fewer (CLAUDE.md, "Keeping the project small"; DECISIONS 2026-10-16: added
 #: lines, a deletion is never over budget).
-BRANCH_BUDGET = 1200
+BRANCH_BUDGET = 2000
 #: A main session's agent type; a subagent's is the `agentType` of its meta file (with no meta file, the
 #: `attributionAgent` of its transcript's records), by its own name.
 MAIN = "main session"

@@ -87,5 +87,5 @@ one that fails is `Refused` with its sentence: no record, no byte, no rewrite. A
 - SQL on this library is not SQL on a fixture (225,000 faces, most carrying a 6 KB crop): no `LIKE` for
   equality, no function on an indexed column, never a BLOB you do not use, no per-item query for a per-run
   answer; check `EXPLAIN QUERY PLAN` against the real library, read-only.
-- A fix has a test that fails on the old code first. A branch is about 1,200 lines or fewer, one concern, at
+- A fix has a test that fails on the old code first. A branch is about 2,000 lines or fewer, one concern, at
   most two review rounds (CLAUDE.md, "Keeping the project small").

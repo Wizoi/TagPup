@@ -57,7 +57,7 @@ recheck before relying); those closed since 2026-10-09 are in that page's Histor
 11. **Interrupted** (killed process, closed tab, drive asleep) and **two at once** (two pages, CLI beside the server, two libraries holding one folder)?
 12. The real shape of the data: how many live rows or cases does it touch, counted this session? Under about 20 is a one-off script.
 13. Does the CLI or MCP reach it only through a service, and does a look stay a look?
-14. Does it remove at least as many concepts, shims or tests as it adds? One concern, about 1,200 lines added or fewer (`tools/retro_metrics.py --branch <ref>` before the merge), two rounds at most?
+14. Does it remove at least as many concepts, shims or tests as it adds? One concern, about 2,000 lines added or fewer (`tools/retro_metrics.py --branch <ref>` before the merge), two rounds at most?
 
 ## Decision rights
 Who decides one domain, two domains, a one-way choice and a finding between two domains, and your veto's four
