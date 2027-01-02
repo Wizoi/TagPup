@@ -9,9 +9,11 @@ through SSL_CERT_FILE), serving releases made as scripts/build_release.py makes 
 answer as they do (the attestation's command, an environment's folder), and the new version's --check is a stand-in
 too. Nothing switches: a staged version waits for the switch (U5b). Every test runs in a home of its own, as an
 account not elevated (tests/not_elevated.py: GitHub's runner is an elevated administrator, whom an install
-refuses).
+refuses). In a container (host.IN_A_CONTAINER, patched) a release whose release.json beside its zip names a lock not
+the image's is not downloaded, and the state says it needs a newer image; the image's files are made in the home.
 """
 import datetime
+import hashlib
 import http.server
 import ipaddress
 import json
@@ -42,7 +44,7 @@ from tagpup import deploy, runtime  # noqa: E402
 from tagpup.core import byte_lock, serving  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.deploy import environments, release, updater  # noqa: E402
+from tagpup.deploy import attestation, environments, host, release, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import job_runs  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
@@ -50,6 +52,8 @@ from tagpup.store import db, schema  # noqa: E402
 import not_elevated  # noqa: E402
 
 RUNNING = "20261201-090000-aaaaaaaaaaaa"
+#: The cpu lock a release make_release makes holds, and the one a newer release's would (another image's).
+LOCK, NEWER_LOCK = "flask==3.0.0\n", "flask==3.1.0\n"
 V2, V3, V4 = "20261210-090000-bbbbbbbbbbbb", "20261220-090000-cccccccccccc", "20261227-090000-dddddddddddd"
 
 
@@ -505,6 +509,83 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         with mock.patch.object(schema, "judged_to_open", return_value=(schema.TOO_OLD, None)):
             self.assertEqual(0, self.check().changed)
         self.assertEqual((None, 1), self.state("staged", "failures"))
+
+    def contained(self, lock):
+        """This server in a container whose image's Python environment was built from the lock text `lock` (None: the
+        image's lock cannot be read), its trust root and signer file made in the home: the image's (attestation.IMAGE)."""
+        folder = os.path.join(self.home.root, "image")
+        os.makedirs(folder, exist_ok=True)
+        image = attestation.Image(os.path.join(folder, "trusted_root.jsonl"), os.path.join(folder, "signer.json"),
+                                  sys.executable, os.path.join(folder, "lock.txt"))
+        for path, text in ((image.trust_root, "{}\n"), (image.lock, lock),
+                           (image.signer, json.dumps({"repo": REPO, "signer": REPO + "/" + attestation.SIGNER_WORKFLOW}))):
+            if text is None:
+                if os.path.exists(path):
+                    os.remove(path)
+                continue
+            with open(path, "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+        for patched in (mock.patch.object(host, "IN_A_CONTAINER", True), mock.patch.object(attestation, "IMAGE", image)):
+            patched.start()
+            self.addCleanup(patched.stop)
+        return image
+
+    def locks_beside(self, tag, locks):
+        """The release.json beside release `tag`'s zip names `locks` ({file: SHA-256}) in its own's place; its zip, and the
+        release.json inside it, unchanged."""
+        path = "/assets/%s/%s" % (tag, release.MANIFEST)
+        manifest = json.loads(self.github.files[path])
+        manifest["locks"] = locks
+        self.github.files[path] = json.dumps(manifest).encode()
+
+    def test_in_a_container_a_release_needing_a_newer_image_is_not_downloaded_and_the_state_says_so(self):
+        """The Update page of a container, the newest release's lock not the image's: nothing of it is fetched, the
+        failure says the fix; an image's lock that cannot be read takes nothing; a release.json that lies is still
+        refused by the install's own check of the lock in the zip; the new image pulled, the release is staged."""
+        self.contained(NEWER_LOCK)
+        self.publish(V2)
+        result = self.check()
+        self.assertEqual((0, [], [], []), (result.changed, self.zips_asked(), self.versions(), self.stand_ins.ran))
+        failure, staged = self.state("failure", "staged")
+        self.assertIsNone(staged)
+        for said in ("TagPup %s is not taken" % V2, "needs a newer image", attestation.NEWER_IMAGE):
+            self.assertIn(said, failure)
+        self.contained(None)
+        self.check()
+        self.assertEqual(([], []), (self.zips_asked(), self.versions()), "an image's lock not read takes nothing")
+        self.assertIn("could not be read", self.state("failure")[0])
+        self.contained(NEWER_LOCK)
+        self.locks_beside(V2, {"cpu.txt": hashlib.sha256(NEWER_LOCK.encode()).hexdigest()})   # a lying release.json
+        self.check()
+        self.assertEqual(([V2], []), (self.zips_asked(), self.versions()), "downloaded, and refused by the install")
+        self.assertIn("TagPup %s was not installed: it needs a newer image" % V2, self.state("failure")[0])
+        self.locks_beside(V2, {"cpu.txt": hashlib.sha256(LOCK.encode()).hexdigest()})
+        image = self.contained(LOCK)   # the new image pulled
+        self.assertEqual(1, self.check().changed)
+        self.assertEqual(([V2, V2], [V2], V2, None), (self.zips_asked(), self.versions()) + self.state("staged", "failure"))
+        (python, _code, _home), = self.stand_ins.checked
+        self.assertEqual(image.python, python, "on the image's own Python environment")
+        gh, = [args for args in self.stand_ins.ran if os.path.basename(args[0]) == "gh.exe"]
+        self.assertEqual(["--custom-trusted-root", image.trust_root], gh[-2:])
+
+    def test_in_a_container_an_older_release_whose_lock_is_the_images_is_taken_and_one_naming_none_is_not(self):
+        self.contained(LOCK)
+        library_actions.create(self.home.library("photo_index.db"))
+        self.publish(V2)
+        self.publish(V3)
+        self.locks_beside(V3, {"cpu.txt": hashlib.sha256(NEWER_LOCK.encode()).hexdigest()})
+        self.publish(V4)
+        self.locks_beside(V4, {})   # names no lock of the variant
+        self.assertEqual(1, self.check().changed)
+        self.assertEqual((V4, V2, V2, None), self.state("found", "taking", "staged", "failure"))
+        self.assertEqual([V2], self.zips_asked())
+
+    def test_outside_a_container_the_lock_release_json_names_chooses_nothing(self):
+        with mock.patch.object(host, "IN_A_CONTAINER", False):
+            self.publish(V2)
+            self.locks_beside(V2, {})
+            self.assertEqual(1, self.check().changed)
+        self.assertEqual(([V2], V2), (self.zips_asked(), self.state("staged")[0]))
 
     def test_only_a_release_updates_itself(self):
         """A version an install made from a checkout (a commit's 7 characters), or one with no name, started under the

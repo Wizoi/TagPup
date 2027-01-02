@@ -12,7 +12,10 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    newest release between the running one and it that every library opens is taken first, a required stop (D1), looked
    for among every release of the channel back to the running one (release.listed). Which opens is
    release.libraries_judged's (schema.opens) and which verdicts take a release release.refusing's, take's too: nothing
-   here compares a schema number or a verdict;
+   here compares a schema number or a verdict. In a container (host.IN_A_CONTAINER) a release whose release.json names
+   for the machine's variant a lock not the image's, or none, is not taken, nothing of it downloaded, and when it is the
+   newest and none is taken the check's failure says it needs a newer image (attestation.needs_a_newer_image, the
+   install's own words: the install still asks it of the lock inside the zip, which release.json only chooses);
 3. it is downloaded into `updates\\<version>.partial\\` (each file `.part` until whole: release.fetch) and installed
    as every release is (tagpup.deploy.install: room asked; checked and unpacked into `versions\\` under the install
    lock, its attestation by gh never skipped; its environment built when its lock is new; the new version's own
@@ -75,7 +78,7 @@ import time
 from tagpup import config, deploy, launcher
 from tagpup.core import byte_lock, processes, serving
 from tagpup.core.result import Refused, Result, Unavailable
-from tagpup.deploy import VERSIONS, host, install, release
+from tagpup.deploy import VERSIONS, attestation, host, install, release
 from tagpup.services import https_json, job_runs
 
 logger = logging.getLogger(__name__)
@@ -273,10 +276,10 @@ def _look(installed, home, running, go_on, get, run, starts, now):
         if not listed:
             listed.append(release.listed(machine, running, get))
         return listed[0]
-    taking = _first_that_opens(newest, machine, home, channel, get, failed)
+    taking, why = _first_that_opens(newest, machine, home, channel, get, failed)
     if taking is None:
         now["staged"] = None   # every release of the channel was judged, the staged one among them
-        raise release.ReleaseRefused("no release newer than %s opens every library of this home" % running)
+        raise release.ReleaseRefused(why or "no release newer than %s opens every library of this home" % running)
     now["taking"] = taking.tag
     if taking.tag != now["staged"]:
         if now["staged"] and (now["staged"] > taking.tag or now["staged"] not in {each.tag for each in channel()}):
@@ -288,19 +291,31 @@ def _look(installed, home, running, go_on, get, run, starts, now):
 
 
 def _first_that_opens(newest, machine, home, channel, get, failed=None):
-    """The newest release newer than the running version, up to `newest`, that every library of the home opens or is
-    brought forward by (a required stop when it is not `newest`), among `channel()`, but `failed` (rolled back from);
-    None when none does."""
-    if _opens_every_library(newest, machine, home, get):
-        return newest
+    """The newest release newer than the running version, up to `newest`, that can be taken here (`_takes`: a required
+    stop when it is not `newest`), among `channel()`, but `failed` (rolled back from): (it, None); (None, why `newest`
+    is not taken when it is the image's, else None) when none can."""
+    taken, why = _takes(newest, machine, home, get)
+    if taken:
+        return newest, None
     for each in channel():
-        if each.tag < newest.tag and each.tag != failed and _opens_every_library(each, machine, home, get):
-            return each
-    return None
+        if each.tag < newest.tag and each.tag != failed and _takes(each, machine, home, get)[0]:
+            return each, None
+    return None, why
 
 
-def _opens_every_library(each, machine, home, get):
-    return not release.refusing(release.libraries_judged(release.beside(each, machine, get), home))
+def _takes(each, machine, home, get):
+    """(whether the release `each` can be taken here, why not when it needs a newer image: a sentence, else None), from
+    its release.json beside its zip (release.beside), before anything of it is downloaded: in a container its lock of
+    the machine's variant is the image's (attestation.needs_a_newer_image, by the hash release.json names; none named
+    is not the image's, and an image's lock that cannot be read takes nothing), and every library of the home opens it
+    or is brought forward by it."""
+    manifest = release.beside(each, machine, get)
+    if host.IN_A_CONTAINER:
+        why = attestation.needs_a_newer_image((manifest.get("locks") or {}).get(deploy.lock_name(machine.variant)),
+                                              attestation.IMAGE, hashed=True)
+        if why:
+            return False, "TagPup %s is not taken: %s" % (each.tag, why)
+    return not release.refusing(release.libraries_judged(manifest, home)), None
 
 
 def _stage(taking, machine, installed, home, go_on, get, run, starts):
