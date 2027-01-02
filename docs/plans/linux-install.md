@@ -340,7 +340,7 @@ Uncuttable for B1: owner, 2027-01-01, "Merge whole": the kept arm, the walk's sk
 | B3 | The bin on the Settings page: its settings, what it holds, emptying it | the Settings page's module (`web/workbench/settings.js` and a module of its own beside it), the service beside the delete in `services/photos.py` ("this library's kept folders", list and empty), the two routes (`GET /api/deleted`, `POST /api/deleted/empty`, ADMIN; the SPEC), its scenario test, its `_in_a_browser` test | B2 | Files, Data, Integration, security | F28 |
 | L9d | The doors in a container's own network | `core/serving.py` (the fixed addresses beside `in_a_container()`), `web/app.py` (`bind_all`: in a container the remote and public doors on their addresses, the local door on loopback), `web/security.py` (one predicate: a door's own proxy), `web/auth.py` (`client_address`, `Door`, `_count`), `web/share_routes.py` (its socket-address fallback through the one rule), `tests/test_local_server_socket.py`, `tests/test_the_remote_door.py` | L7 | Integration, security | I137 |
 | L9 | The image and its compose file | `deploy/container/` (the image's definition, the compose file and its generator, the sidecar's serve files, sample `machine.json` and `machine_roots.json`), the image's workflow, `docs/CONTAINER.md`, `tests/test_the_container_is_defined_safely.py` | L7, L7b, L8, P1, M1, L9d | Integration, Media, security | I93 |
-| L11 | GitHub's proof | `.github/workflows/tests.yml`, `release.yml`, `tools/run_tests.py`, `tests/test_a_release_is_built_from_a_commit.py` (its tier tests and the smoke's place) | L9, P1 | Integration | - |
+| L11 | GitHub's proof | `.github/workflows/tests.yml`, `release.yml`, `tools/run_tests.py`, `tests/test_a_release_is_built_from_a_commit.py` (its tier tests and the smoke's place), `deploy/container/Dockerfile` (the fetch stage's named context `release`), `tests/test_the_test_map.py` (the Linux skip held to the file name) | L9, P1 | Integration | - |
 
 The chains: Windows W1 -> P1 -> W2 (after L7 and L7b, whose host files it shares) -> L8w; Linux {J1 after W1, L4, L5, L6, S1, M1} -> L7 -> L7b -> L9d -> L9 -> L11; the bin
 L1 -> L2 -> B1 -> M1 -> M2 -> B2 -> B3, L10 and M3 after M1. L1, L4, L5, L6, L8, M1 and S1 start at once; the Linux chain waits on
@@ -392,15 +392,24 @@ EPERM and EXDEV (L2), process groups (L4), the POSIX judge (J1), the host's envi
 key file's refusals (L8), mounts (M1), inotify (L10), the kept folder's mode (B1). A test proving `ffmpeg -encoders`
 lists `h264_nvenc` and `libx264`, `-hwaccels` lists `cuda`, and ffprobe is in the archive runs on both platforms (P1).
 
-A container smoke in `release.yml` (L11), in the publish job after the attest step and before the release is created,
-so a failed smoke publishes nothing (owner, 2027-01-01, Q-B: "Accept both recommendations") and
-`test_only_a_run_of_main_started_by_hand_releases` still holds: `docker run` of the image built on the runner, on the
-default bridge, no `-p`, no sidecar, with empty volumes; it installs the built zip with its bundle; by `docker exec`
-with the tools' Python, in this order: the local door's `/api/server` on the container's loopback gives the version;
-before the first admin the remote door answers 503; a request with the tailnet name as Host is refused at the local
-door; the container's bridge address is refused from the runner; the log holds one setup-code line and `first-admin`
-with it succeeds once; then the remote door with a remote Host gives 401 without a session, and `first-admin` again
-gives 404; the pid in `host/server.json` is killed and the host restarts it.
+A container smoke in `release.yml` (L11), in a read-only job of its own between the attest step and the release's
+creation, so a failed smoke publishes nothing (owner, 2027-01-01, Q-B: "Accept both recommendations") and the rule
+that the one job that may write runs no code of the commit still holds: release.yml's publish job is split into attest,
+then `smoke` (no write permission, no token passed into docker), then the release, which `needs: smoke` (owner,
+2027-01-01, L11's Q3: "Split: own read-only job"). The image is built on the runner from the run's own zip by a named
+build context (`docker build --build-context release=dist`), which the Dockerfile's fetch stage takes in place of its
+download; with no such context the published image still downloads by tag and checksum (owner, 2027-01-01, L11's Q1:
+"Named build context"). It runs in a network of its own shaped as compose's (`docker network create` with serving's
+subnet; TagPup at `serving.CONTAINER_ADDRESS`, compose's locked flags, user 568:568, empty named volumes, no `-p`, the
+key file bind-mounted from `/dev/shm`) with a probe container at `serving.TAILNET_SIDECAR` running the image's own
+Python, no Tailscale (owner, 2027-01-01, L11's Q2: "Own network + probe", replacing Q-B's "default bridge, no
+sidecar", which L9d's doors make unreachable: the remote door binds only TagPup's fixed address and answers only the
+sidecar's). In order: by `docker exec` in TagPup, the local door's `/api/server` on its loopback gives the version and a
+request with the tailnet name as Host is refused there; from the probe, before the first admin the remote door answers
+503; the log holds one setup-code line and `first-admin` with it succeeds once; then the remote door with a remote Host
+gives 401 without a session, and `first-admin` again gives 404; from the runner, the remote door answers 403 and the
+local door's port is closed; the pid in `host/server.json` is killed and the host restarts it; one installed file
+changed is refused (L7b).
 
 **The owner's harness, in WSL2** (Ubuntu 24.04, `[boot] systemd=true` in `/etc/wsl.conf`; a home on ext4, never
 `/mnt/c`; never a live library): after L1, L6 and each Linux unit, at the stage's trunk sha:
