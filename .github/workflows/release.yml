@@ -19,8 +19,11 @@
 # published. Prereleases older than 30 days are deleted (never a release the owner promoted); their tags stay, so a
 # version's name is never reused.
 #
-# The build job reads only (it runs the commit's own code); the publish job alone may write, and runs no code of the
-# commit. Actions by their commit, ffmpeg by its SHA-256; nothing is taken from the tests run (no cache, no artifact).
+# The build job reads only (it runs the commit's own code); the attest job writes attestations alone and the release
+# job the release alone, and neither runs code of the commit. Between them the smoke job, read-only and given no token,
+# runs the image built from this run's release as a container is run (docs/plans/linux-install.md, "How it is
+# proven"): the release needs it, so a failed smoke publishes nothing. Actions by their commit, ffmpeg by its
+# SHA-256; nothing is taken from the tests run (no cache, no artifact).
 #
 # The attestation says this file, on main, made the assets: a reader (U3) checks the signer workflow and each asset's
 # digest, and takes the commit from the attested release.json, never from the provenance's source commit. Its bundle is
@@ -96,19 +99,18 @@ jobs:
           uv pip sync --python .venv/Scripts/python.exe --require-hashes --index-strategy unsafe-best-match locks/cpu.txt
 
       # The one ffmpeg build locks/ffmpeg.json pins (BtbN's win64-gpl), from the release of this repository that mirrors
-      # it, refused unless its SHA-256 is this one: this job writes the zip, so nothing runs in it that is not pinned in
-      # the step's own text (tests/test_a_release_is_built_from_a_commit.py), and the pin is the file's
-      # (tests/test_github_tests_what_a_server_installs.py holds the two equal). No installer runs; the build's bin/
-      # goes on the PATH, for the zip's --check.
+      # it, refused unless its SHA-256 is the file's: this job writes the zip, so nothing runs in it that is not pinned by
+      # the commit it checked out, in a step's own text or in that file (tests/test_a_release_is_built_from_a_commit.py;
+      # tests/test_github_tests_what_a_server_installs.py holds every reader of ffmpeg to the file). No installer runs;
+      # the build's bin/ goes on the PATH, for the zip's --check.
       - name: ffmpeg, the build locks/ffmpeg.json pins, which the zip's --check asks for
         env:
           REPO: ${{ github.repository }}
-          FFMPEG_SHA256: ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c
         run: |
           read -r mirror asset sha256 entry <<< "$(python -c "import json; p = json.load(open('locks/ffmpeg.json')); b = p['win64-gpl']; print(p['mirror'], b['asset'], b['sha256'], b['ffmpeg'])")"
           zip="$RUNNER_TEMP/$asset"
           curl -sSfL -o "$zip" "https://github.com/$REPO/releases/download/$mirror/$asset"
-          echo "$FFMPEG_SHA256  $zip" | sha256sum -c -
+          echo "$sha256  $zip" | sha256sum -c -
           python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
           bin="$RUNNER_TEMP/$(dirname "$entry")"
           echo "$bin" >> "$GITHUB_PATH"
@@ -129,7 +131,7 @@ jobs:
           version=$(.venv/Scripts/python.exe -c "import json; print(json.load(open('dist/release.json'))['version'])")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      # actions/upload-artifact v7.0.2: the assets, to this run's publish job only
+      # actions/upload-artifact v7.0.2: the assets, to this run's attest job only
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: release-assets
@@ -137,12 +139,13 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  publish:
+  # Attests what the build made; writes attestations alone, and runs no code of the commit.
+  attest:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     steps:
@@ -181,6 +184,289 @@ jobs:
           GH_CONFIG_DIR="$(mktemp -d)" gh attestation verify "dist/TagPup-$VERSION.zip" --repo "$REPO" \
             --signer-workflow "$REPO/.github/workflows/release.yml" --source-ref refs/heads/main \
             --deny-self-hosted-runners --bundle dist/attestation.jsonl
+
+      # actions/upload-artifact v7.0.2: the assets and their bundle, to this run's smoke and release jobs only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release-attested
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  # The container smoke (docs/plans/linux-install.md, "How it is proven"; DECISIONS 2027-01-01, the release's container
+  # smoke runs in a read-only job of its own): the image built on this runner from this run's own release, by the
+  # Dockerfile's named context `release`, run in a network of its own shaped as the compose file's, with a probe at the
+  # Tailscale sidecar's address running the image's own Python and no Tailscale. It reads only, and no token reaches
+  # docker: it runs the commit's code, so it may write nothing. A step that fails says which check it was, and the
+  # release, which needs this job, is not made: nothing is published, no image. The last step removes both containers,
+  # the network, the volumes and the key, whatever came before; every name carries the run's id.
+  smoke:
+    needs: [build, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      # actions/download-artifact v8.0.2: the assets the attest job attested, with their bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-attested
+          path: dist
+
+      # compose.py's and tagpup.core.serving's own values, read from the checkout, never spelled here: the network's
+      # subnet, TagPup's and the sidecar's addresses, the flags every container of the compose file has (compose.LOCKED:
+      # a key this step does not know fails it), the user, the mounts; the home's two files by set-up itself.
+      - name: The smoke's names, its home by set-up, and TagPup's network and flags as compose.py gives them
+        shell: python3 {0}
+        env:
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          PYTHONPATH: ${{ github.workspace }}/deploy/container
+        run: |
+          import json, os, posixpath, sys, urllib.parse
+          sys.path.insert(0, os.environ["GITHUB_WORKSPACE"])
+          import bake, compose
+          from tagpup import deploy
+          from tagpup.core import serving
+          from tagpup.deploy import attestation, host
+
+          run, workspace = os.environ["RUN_ID"], os.environ["GITHUB_WORKSPACE"]
+          smoke = os.path.join(os.environ["RUNNER_TEMP"], "smoke-" + run)
+          photos = os.path.join(smoke, "photos")
+          os.makedirs(photos)
+          os.chmod(photos, 0o750)
+          net, tagpup, probe = "tagpup-smoke-net-" + run, "tagpup-smoke-" + run, "tagpup-probe-" + run
+          app, home = "tagpup-smoke-%s-app" % run, "tagpup-smoke-%s-home" % run
+          image, key = "tagpup-smoke:" + run, "/dev/shm/tagpup-smoke-%s.key" % run
+          compose.set_up(smoke, os.environ["REPO"], "tagpup-smoke", "smoke-tailnet.ts.net", photos,
+                         os.stat(photos).st_gid, key, os.devnull)
+          with open(os.path.join(smoke, "home", compose.MACHINE), encoding="utf-8") as handle:
+              private = json.load(handle)["doors"]["TAGPUP_REMOTE_HOSTS"]
+          with open(os.path.join(workspace, "deploy", "container", compose.SERVE), encoding="utf-8") as handle:
+              backend = [h["Proxy"] for web in json.load(handle)["Web"].values() for h in web["Handlers"].values()]
+          flag = {"read_only": lambda on: ["--read-only"] if on else [],
+                  "cap_drop": lambda caps: [f for cap in caps for f in ("--cap-drop", cap)],
+                  "security_opt": lambda opts: [f for opt in opts for f in ("--security-opt", opt)],
+                  "tmpfs": lambda mounts: [f for mount in mounts for f in ("--tmpfs", mount)],
+                  "restart": lambda policy: ["--restart", policy]}
+          locked = [each for name, value in compose.LOCKED.items() for each in flag[name](value)]
+          user = "%d:%d" % (compose.UID, compose.GID)
+          args = {
+              "network": ["--driver", "bridge", "--subnet", serving.CONTAINER_NETWORK, net],
+              # compose's TagPup: its address, its flags, its user and the photos group, its stop_grace_period, its two
+              # named volumes, the photos folder bound, the key a mount of its own (a secret's), no port published.
+              "tagpup": ["--name", tagpup, "--network", net, "--ip", serving.CONTAINER_ADDRESS, *locked,
+                         "--user", user, "--group-add", str(os.stat(photos).st_gid), "--stop-timeout", "120",
+                         "--mount", "type=volume,source=%s,target=%s" % (app, compose.APP),
+                         "--mount", "type=volume,source=%s,target=%s" % (home, compose.HOME),
+                         "--mount", "type=bind,source=%s,target=%s" % (photos, compose.PHOTOS),
+                         "--mount", "type=bind,source=%s,target=%s,readonly" % (key, compose.KEY_FILE),
+                         image, "latest"],
+              # the Tailscale sidecar's place, held by the image's own Python and no Tailscale
+              "probe": ["--name", probe, "--network", net, "--ip", serving.TAILNET_SIDECAR, *locked, "--user", user,
+                        "--entrypoint", "sleep", image, "infinity"],
+          }
+          for name, each in args.items():
+              assert not [a for a in each if not a or any(c.isspace() for c in a)], each
+              with open(os.path.join(smoke, name + ".args"), "w", encoding="utf-8", newline="\n") as handle:
+                  handle.write("".join(a + "\n" for a in each))
+          values = {"SMOKE": smoke, "IMAGE": image, "NET": net, "TAGPUP": tagpup, "PROBE": probe,
+                    "VOLUMES": "%s %s" % (app, home), "KEY": key, "OWNER": user, "ADDRESS": serving.CONTAINER_ADDRESS,
+                    "PRIVATE": private, "PYTHON": attestation.IMAGE.python, "LOCAL_PORT": bake.local_port(workspace),
+                    "REMOTE_PORT": urllib.parse.urlparse(backend[0]).port, "HOME_AT": compose.HOME,
+                    "HOME_FILES": "%s %s" % (compose.MACHINE, compose.ROOTS),
+                    "SERVER_FILE": posixpath.join(compose.APP, host.HOST, host.SERVER),
+                    "VERSIONS": posixpath.join(compose.APP, deploy.VERSIONS)}
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8", newline="\n") as handle:
+              handle.write("".join("%s=%s\n" % each for each in values.items()))
+
+      # Every check's one request (ask.py EXPECTED METHOD URL HOST): run in TagPup, in the probe or on the runner, it
+      # prints the answer's body and fails unless the status is EXPECTED (`closed`: nothing listens on that port, the
+      # one refusal urllib wraps in a URLError whose reason is a ConnectionRefusedError; any other URLError still fails).
+      # BODY is sent as JSON with the header a page's request carries; FORWARDED as X-Forwarded-For, as serve sends it.
+      - name: The checks' request
+        run: |
+          cat > "$SMOKE/ask.py" <<'ASK'
+          import os, sys, urllib.error, urllib.request
+          expected, method, url, host = sys.argv[1:5]
+          headers = {"Host": host}
+          if os.environ.get("FORWARDED"):
+              headers["X-Forwarded-For"] = os.environ["FORWARDED"]
+          data = os.environ.get("BODY")
+          if data is not None:
+              headers.update({"Content-Type": "application/json", "X-TagPup": "1"})
+              data = data.encode()
+          request = urllib.request.Request(url, data=data, headers=headers, method=method)
+          try:
+              with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=30) as answer:
+                  status, body = str(answer.status), answer.read()
+          except urllib.error.HTTPError as e:
+              status, body = str(e.code), e.read()
+          except urllib.error.URLError as e:
+              if not isinstance(e.reason, ConnectionRefusedError):
+                  raise
+              status, body = "closed", b""
+          sys.stdout.write(body.decode("utf-8", "replace"))
+          if status != expected:
+              sys.exit("\n%s %s for %s answered %s, not %s" % (method, url, host, status, expected))
+          ASK
+
+      - name: The image, built from this run's release by the named context release
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          DOCKER_BUILDKIT=1 docker build -f deploy/container/Dockerfile --build-context release=dist \
+            --build-arg REPO="$REPO" --build-arg TAG="$VERSION" -t "$IMAGE" .
+
+      # sealing refuses a key on a volume's device: the key is a file of its own in memory, owned by TagPup's user, 0400
+      - name: The key, in /dev/shm
+        run: sudo sh -c 'umask 077; head -c 32 /dev/urandom > "$1"; chown "$2" "$1"; chmod 0400 "$1"' sh "$KEY" "$OWNER"
+
+      # The first start as docs/CONTAINER.md's: created, the home's two files copied into its volume by name, started.
+      - name: TagPup and the probe, in a network of their own shaped as compose's
+        run: |
+          mapfile -t network < "$SMOKE/network.args"
+          docker network create "${network[@]}"
+          for volume in $VOLUMES; do docker volume create "$volume"; done
+          mapfile -t tagpup < "$SMOKE/tagpup.args"
+          docker create "${tagpup[@]}"
+          for file in $HOME_FILES; do docker cp "$SMOKE/home/$file" "$TAGPUP:$HOME_AT/$file"; done
+          docker start "$TAGPUP"
+          mapfile -t probe < "$SMOKE/probe.args"
+          docker run -d "${probe[@]}"
+
+      - name: TagPup's first start answers at its local door
+        run: |
+          deadline=$((SECONDS + 600))
+          until docker exec -i "$TAGPUP" "$PYTHON" - 200 GET "http://127.0.0.1:$LOCAL_PORT/api/server" \
+              "127.0.0.1:$LOCAL_PORT" < "$SMOKE/ask.py" > /dev/null 2>&1; do
+            [ "$(docker inspect -f '{{.State.Running}}' "$TAGPUP")" = true ] || {
+              echo "::error::TagPup's container stopped before its local door answered"; exit 1; }
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::TagPup's local door did not answer in 600 s"; exit 1; }
+            sleep 2
+          done
+
+      - name: "1. The local door, on TagPup's own loopback, gives the version"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          answer=$(docker exec -i "$TAGPUP" "$PYTHON" - 200 GET "http://127.0.0.1:$LOCAL_PORT/api/server" \
+            "127.0.0.1:$LOCAL_PORT" < "$SMOKE/ask.py")
+          python3 -c 'import json, sys; v = json.loads(sys.argv[1])["version"]; sys.exit(None if v == sys.argv[2] else "the local door gives %s, not %s" % (v, sys.argv[2]))' "$answer" "$VERSION"
+
+      - name: "2. The local door refuses the tailnet's name as Host"
+        run: |
+          docker exec -i "$TAGPUP" "$PYTHON" - 403 GET "http://127.0.0.1:$LOCAL_PORT/api/server" "$PRIVATE" \
+            < "$SMOKE/ask.py"
+
+      - name: "3. From the sidecar's address, before the first admin, the remote door answers 503"
+        env:
+          FORWARDED: 100.64.0.7
+        run: |
+          docker exec -i -e FORWARDED "$PROBE" "$PYTHON" - 503 GET "http://$ADDRESS:$REMOTE_PORT/api/server" "$PRIVATE" \
+            < "$SMOKE/ask.py"
+
+      - name: "4. The log holds one setup code, and the first admin is claimed with it once"
+        env:
+          FORWARDED: 100.64.0.7
+          SAID: the setup code for the first admin is
+        run: |
+          lines=$(docker logs "$TAGPUP" 2>&1 | grep -cF "$SAID" || true)
+          [ "$lines" = 1 ] || { echo "::error::TagPup's log holds $lines setup-code lines, not 1"; exit 1; }
+          code=$(docker logs "$TAGPUP" 2>&1 | sed -n "s/.*$SAID \([^ ]*\) \..*/\1/p")
+          echo "::add-mask::$code"
+          password=$(head -c 24 /dev/urandom | base64 | tr -d '\n')
+          echo "::add-mask::$password"
+          BODY=$(CODE="$code" PASSWORD="$password" python3 -c 'import json, os; print(json.dumps({"login": "smoke-admin", "display_name": "Smoke Admin", "password": os.environ["PASSWORD"], "code": os.environ["CODE"]}))')
+          export BODY
+          answer=$(docker exec -i -e BODY -e FORWARDED "$PROBE" "$PYTHON" - 200 POST \
+            "http://$ADDRESS:$REMOTE_PORT/api/accounts/first-admin" "$PRIVATE" < "$SMOKE/ask.py")
+          python3 -c 'import json, sys; sys.exit(None if json.loads(sys.argv[1]).get("success") is True else sys.argv[1])' "$answer"
+          made=$(docker logs "$TAGPUP" 2>&1 | grep -F "the admin was made at" || true)
+          grep -qF "from $FORWARDED" <<< "$made" || {
+            echo "::error::the claim was not logged from the address the sidecar forwarded"; exit 1; }
+
+      - name: "5. After the claim, the remote door asks for a session (401), and the claim is gone (404)"
+        env:
+          FORWARDED: 100.64.0.7
+          BODY: "{}"
+        run: |
+          docker exec -i -e FORWARDED "$PROBE" "$PYTHON" - 401 GET "http://$ADDRESS:$REMOTE_PORT/api/server" "$PRIVATE" \
+            < "$SMOKE/ask.py"
+          docker exec -i -e FORWARDED -e BODY "$PROBE" "$PYTHON" - 404 POST \
+            "http://$ADDRESS:$REMOTE_PORT/api/accounts/first-admin" "$PRIVATE" < "$SMOKE/ask.py"
+
+      - name: "6. From the runner, the remote door refuses (403) and the local door's port is closed"
+        run: |
+          python3 "$SMOKE/ask.py" 403 GET "http://$ADDRESS:$REMOTE_PORT/api/server" "$PRIVATE"
+          python3 "$SMOKE/ask.py" closed GET "http://$ADDRESS:$LOCAL_PORT/api/server" "127.0.0.1:$LOCAL_PORT"
+
+      - name: "7. The server killed, the host starts it again"
+        run: |
+          pid() { docker exec "$TAGPUP" "$PYTHON" -c 'import json, sys; print(json.load(open(sys.argv[1]))["pid"])' "$SERVER_FILE"; }
+          killed=$(pid)
+          docker exec "$TAGPUP" sh -c 'kill -9 "$1"' sh "$killed"
+          deadline=$((SECONDS + 300))
+          until now=$(pid 2> /dev/null) && [ -n "$now" ] && [ "$now" != "$killed" ] \
+              && docker exec -i "$TAGPUP" "$PYTHON" - 200 GET "http://127.0.0.1:$LOCAL_PORT/api/server" \
+                "127.0.0.1:$LOCAL_PORT" < "$SMOKE/ask.py" > /dev/null 2>&1; do
+            [ "$(docker inspect -f '{{.State.Running}}' "$TAGPUP")" = true ] || {
+              echo "::error::TagPup's container stopped after its server was killed"; exit 1; }
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::the host did not start the server again in 300 s"; exit 1; }
+            sleep 2
+          done
+          echo "The server $killed was killed; the host started $now, which answers."
+
+      - name: "8. One installed file changed, the version is refused at its start"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          docker exec "$TAGPUP" sh -c 'chmod u+w "$1" && echo "# changed after its install" >> "$1"' sh \
+            "$VERSIONS/$VERSION/tagpup_web.py"
+          docker restart -t 120 "$TAGPUP"
+          deadline=$((SECONDS + 300))
+          # grep -c reads the whole log: under pipefail a grep -q that stops early fails the pipe
+          until [ "$(docker logs "$TAGPUP" 2>&1 | grep -cF "TagPup $VERSION is refused at its start" || true)" -gt 0 ]; do
+            [ "$SECONDS" -lt "$deadline" ] || { echo "::error::TagPup $VERSION was not refused in 300 s"; exit 1; }
+            sleep 2
+          done
+          if docker exec -i "$TAGPUP" "$PYTHON" - 200 GET "http://127.0.0.1:$LOCAL_PORT/api/server" \
+              "127.0.0.1:$LOCAL_PORT" < "$SMOKE/ask.py" > /dev/null 2>&1; then
+            echo "::error::the refused version answers at the local door"; exit 1
+          fi
+
+      - name: TagPup's log, when a check failed
+        if: failure()
+        run: docker logs "$TAGPUP" 2>&1 | tail -n 200 || true
+
+      - name: The containers, the network, the volumes and the key removed
+        if: always()
+        run: |
+          docker rm -f "$PROBE" "$TAGPUP" > /dev/null 2>&1 || true
+          docker network rm "$NET" > /dev/null 2>&1 || true
+          for volume in $VOLUMES; do docker volume rm "$volume" > /dev/null 2>&1 || true; done
+          [ -z "$KEY" ] || sudo rm -f "$KEY"
+
+  # The one job that writes the release, and runs no code of the commit: only once the smoke passed.
+  release:
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      # actions/download-artifact v8.0.2: the assets the attest job attested, with their bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-attested
+          path: dist
 
       - name: Publish as a prerelease, drafted first
         env:

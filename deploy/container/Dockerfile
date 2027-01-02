@@ -1,11 +1,23 @@
 # TagPup's image: the tools folder of a container (docs/plans/linux-install.md, "The container"; docs/CONTAINER.md).
 # Built from the repository's root by .github/workflows/image.yml, the context narrowed by Dockerfile.dockerignore:
 #   docker build -f deploy/container/Dockerfile --build-arg REPO=<owner>/<name> --build-arg TAG=<release> .
+# or, by .github/workflows/release.yml's smoke, from the release that run built and attested but has not published:
+#   docker build -f deploy/container/Dockerfile --build-context release=dist --build-arg REPO=... --build-arg TAG=... .
 # Every download is held to its SHA-256 before it is used, and a step that fails ends the build: nothing is pushed.
 # The base by digest; Python 3.11.9 by uv (which holds each Python's SHA-256); uv, gh and tini by the SHA-256 their
 # publishers' sums files give; ffmpeg by locks/ffmpeg.json's linux64-gpl pin, from the repository's mirror release.
 # /opt/tagpup is root's and read-only: the tools folder, the release baked into <Tools>/drop/<tag>, its Python
 # environment, the trust root and the file naming the repository and signer workflow (deploy/container/bake.py).
+
+# The release's three assets, downloaded from the release $TAG of $REPO. A build given the named context `release`
+# (`--build-context release=<a folder>`) takes that folder in place of this stage and downloads nothing: release.yml's
+# smoke, its own run's assets. Either way bake.py's release.take holds them to SHA256SUMS and the attestation.
+FROM scratch AS release
+ARG REPO
+ARG TAG
+ADD https://github.com/${REPO}/releases/download/${TAG}/TagPup-${TAG}.zip \
+    https://github.com/${REPO}/releases/download/${TAG}/SHA256SUMS \
+    https://github.com/${REPO}/releases/download/${TAG}/attestation.jsonl /
 
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS fetch
 ARG REPO
@@ -35,9 +47,9 @@ RUN eval "$("$(uv python find 3.11.9)" -I -c "import json, shlex; p = json.load(
     && echo "$sha256  ffmpeg.tar.xz" | sha256sum -c - \
     && tar -xJf ffmpeg.tar.xz "$ffmpeg" "$ffprobe" \
     && install -m 0755 "$ffmpeg" "$ffprobe" "$TOOLS/ffmpeg/"
-# The release's three assets, held by bake.py to SHA256SUMS and the attestation (release.take), before anything of it runs.
-RUN mkdir release && for asset in "TagPup-$TAG.zip" SHA256SUMS attestation.jsonl; do \
-      curl -fsSLo "release/$asset" "https://github.com/$REPO/releases/download/$TAG/$asset" || exit 1; done
+# The release's three assets (the stage `release`, or the folder named so), held by bake.py to SHA256SUMS and the
+# attestation (release.take), before anything of it runs.
+COPY --from=release TagPup-${TAG}.zip SHA256SUMS attestation.jsonl /fetch/release/
 COPY tagpup /fetch/src/tagpup
 COPY deploy/container/bake.py deploy/container/compose.py deploy/container/serve.json deploy/container/funnel.json \
      deploy/container/machine.json deploy/container/machine_roots.json /fetch/src/deploy/container/
