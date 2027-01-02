@@ -1029,6 +1029,15 @@ SCENARIOS = {
             "read once and written sealed; a key not there or not to be trusted (a link or folder, not 32 bytes, "
             "readable by others, writable by TagPup or TagPup as root, lying on its folder's device) refuses the "
             "connection before it begins with the sentence naming the fix, marks no token and stores nothing plain."),
+    "I93": ("apps", "The owner installs TagPup on a NAS from the compose file and updates it later from TagPup's Update "
+            "page: the image and the sidecars are pinned by digest and every tool by its SHA-256, the image bakes the "
+            "trust root, the repository's file and the environment the host reads, its entry takes the channel alone; "
+            "TagPup runs as 568:568 with the photos group, read-only, no capabilities, no new privileges, publishing no "
+            "port, in a network of its own at a fixed address beside each sidecar's, the key a secret of its own at "
+            "sealing's path; serve sends the tailnet to the remote door alone and Funnel, under its profile, the "
+            "internet to the public door alone, neither to the local door; set-up writes the Funnel profile and the "
+            "public name together or neither, refuses root, and a set-up on a running TagPup is taken by recreating "
+            "it; the image's workflow writes only in its one job on main."),
     "I94": ("apps", "A Convert is running on a Linux server when the owner updates TagPup: the hand-over ends the old "
             "server with its group, its indexer and ffmpeg included, one deaf to SIGTERM killed after TERM_WAIT, "
             "within the deadline; an ffmpeg stopped ends with what it started, never with its group, the server's; a "
@@ -1387,6 +1396,7 @@ _SCENARIO_FILES = {
     "I89": "test_on_linux_the_service_account",
     "I91": "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser",
     "I92": "test_on_linux_a_sealed_value",
+    "I93": "test_the_container_is_defined_safely",
     "I94": "test_on_linux_a_process_tree_ends",
     "I90": "test_on_linux_the_host_in_a_container test_the_host_keeps_the_server_running "
            "test_a_release_is_installed_whole",
@@ -1778,7 +1788,7 @@ SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
 #: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
 _SIZES = {
     "pure": (
-        "test_on_linux_a_mount_not_there "
+        "test_on_linux_a_mount_not_there test_the_container_is_defined_safely "
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back test_a_route_tells_a_failure_through_responses "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "

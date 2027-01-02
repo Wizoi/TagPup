@@ -31,7 +31,9 @@ finding.
 - The pages' side: `web/common/api.js` (the only door a page's request goes through), `web/common/dom.js` (the only way
   text reaches the DOM; `tests/frontend/dom-output.test.mjs`), cookies and `localStorage`.
 - The journal as evidence: `tagpup/services/journal.py` (who made a change, who may undo it).
-- What leaves the PC: a proxy or tunnel's configuration (`tailscale serve`, `cloudflared`, Cloudflare Access), metadata
+- What leaves the PC: a proxy or tunnel's configuration (`tailscale serve`, `cloudflared`, Cloudflare Access; in a
+  container the sidecars, their serve files and the tailnet policy: `deploy/container/compose.py`, `serve.json`,
+  `funnel.json`, `docs/CONTAINER.md`), metadata
   in a served file (GPS), names and paths in replies and logs (`tagpup/logs.py`, `data/logs/`).
 - Not yours: whether a tag or a face is right (People), whether a sync is right (Files), a query's speed (Views). A
   defect there is yours only when it lets someone see or change what their role does not allow.
