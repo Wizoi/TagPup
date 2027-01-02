@@ -26,6 +26,8 @@ import sys
 import unittest
 from unittest import mock
 
+from flask.testing import FlaskClient
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import own_home  # noqa: E402
@@ -47,6 +49,15 @@ ADDRESS = "100.64.0.7"
 SAID = re.compile(r"setup code for the first admin is (\S+) \.")
 
 
+def through(sidecar):
+    """A test client whose requests come from `sidecar`, as a container's remote doors take them (security.own_proxy)."""
+    class Through(FlaskClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.environ_base["REMOTE_ADDR"] = sidecar
+    return Through
+
+
 class AContainersFirstStart(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)
@@ -63,6 +74,8 @@ class AContainersFirstStart(unittest.TestCase):
             web.create_app(runtime=runtime, door=door, public=public)
             for door, public in ((security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True), (security.LOCAL_DOOR, False)))
         self.private.testing = self.public.testing = self.local.testing = True
+        self.private.test_client_class = through(serving.TAILNET_SIDECAR)
+        self.public.test_client_class = through(serving.FUNNEL_SIDECAR)
         self.printed = []
 
     def start(self):
