@@ -716,6 +716,26 @@ class TheHost(unittest.TestCase):
             self.assertIsNone(hosts.bootstrap(here, arguments, facts=GMSA), "never a rehearsal's on a controller")
         self.assertIn("a -NoService install's, which a domain controller never runs", out.getvalue())
 
+    def test_on_a_domain_controller_only_the_tailnet_door_opens(self):
+        """I84 on a domain controller (owner, Q14: "A"): machine.json giving the public door stops the host before
+        anything is started, in a sentence naming what to remove; the tailnet door alone starts as anywhere."""
+        self.version(V1)
+        serving.write_current(self.installed, V1)   # machine.json (setUp) gives TAGPUP_PUBLIC_HOST
+        with mock.patch.object(deploy, "domain_controller", return_value=True), \
+                mock.patch.object(processes, "start") as started, mock.patch.object(processes, "run") as ran:
+            self.assertEqual(0, self.host(until=lambda: False).run())
+        self.assertEqual([], started.mock_calls + ran.mock_calls, "nothing fetched, installed or started")
+        self.assertIn("%s gives TAGPUP_PUBLIC_HOST, and this machine is a domain controller, which opens only the "
+                      "tailnet door (TAGPUP_REMOTE_HOSTS), never the public door: remove TAGPUP_PUBLIC_HOST from its "
+                      "doors" % os.path.join(self.home.root, deploy.MACHINE_FILE), self.state()["stopped"])
+        self.assertEqual({"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"},
+                         self.doors(TAGPUP_PUBLIC_HOST="tagpup.example.invalid").doors, "off a domain controller")
+        with mock.patch.object(deploy, "domain_controller", return_value=True):
+            self.assertEqual({"TAGPUP_REMOTE_HOSTS": "tagpup.tailnet.invalid"},
+                             self.doors(TAGPUP_REMOTE_HOSTS="tagpup.tailnet.invalid").doors)
+            with self.assertRaises(Enough):
+                self.host(until=lambda: self.answers(V1)).run()
+
     def run_start(self, patched):
         """start.py as the installer put it in the tools folder, run in this process with its own copy of the host
         imported, `patched(that copy's host)` in force: (the exit code, what it printed)."""
