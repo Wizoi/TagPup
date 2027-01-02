@@ -123,6 +123,8 @@ class TheComposeFile(unittest.TestCase):
             self.assertEqual(env["TS_SERVE_CONFIG"], config_["target"], name)
         funnel, first = self.services["tailscale-funnel"], self.services["tailscale"]
         self.assertNotIn("profiles", first)
+        self.assertTrue(first["environment"]["TS_HOSTNAME"].startswith("${TAGPUP_NAME:?"),
+                        "no default name: a name the tailnet holds is given a suffix the door refuses")
         self.assertEqual(["funnel"], funnel["profiles"])
         self.assertEqual("service:tailscale", funnel["network_mode"])
         self.assertNotEqual(first["volumes"], funnel["volumes"], "its own state")

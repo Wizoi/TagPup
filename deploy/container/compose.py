@@ -108,7 +108,8 @@ def compose(image):
     return {
         "name": "tagpup",
         "services": {
-            "tailscale": _sidecar("${TAGPUP_NAME:-tagpup}", "tailscale-state", "tailscale-authkey", "serve"),
+            "tailscale": _sidecar("${TAGPUP_NAME:?TagPup's machine name, set-up's --name (docs/CONTAINER.md)}",
+                                  "tailscale-state", "tailscale-authkey", "serve"),
             "tailscale-funnel": funnel,
             "tagpup": tagpup,
         },
@@ -181,7 +182,8 @@ def main(argv=None):
     setup.add_argument("--to", default=".", help="the folder holding the compose file (default: this one)")
     setup.add_argument("--repo", required=True, help="the GitHub repository releases come from, <owner>/<name>")
     setup.add_argument("--channel", default="latest", choices=("latest", "prerelease"))
-    setup.add_argument("--name", required=True, help="TagPup's machine name on the tailnet")
+    setup.add_argument("--name", required=True,
+                       help="TagPup's machine name on the tailnet, one no machine of it holds (docs/CONTAINER.md)")
     setup.add_argument("--tailnet", required=True, help="the tailnet's DNS name, <name>.ts.net")
     setup.add_argument("--public-name", help="the Funnel's machine name: opens the public door (docs/CONTAINER.md)")
     setup.add_argument("--photos", required=True, help="the photos folder on this machine, mounted at " + PHOTOS)

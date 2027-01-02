@@ -42,6 +42,20 @@ a process running now, and it does not cover the model files in the app volume's
    ```
    sudo sh -c 'umask 077; cat > tailscale.authkey'   # paste the key, then Ctrl+D
    ```
+5. **The tailnet's policy** (admin console > Access controls), before the first start. The sidecars run Tailscale in
+   userspace networking, where a connection from the tailnet to the machine on any port reaches the container's
+   loopback, on which TagPup's doors listen: the local door among them, which asks no sign-in. So TagPup's machine is
+   reached on tcp 443 alone, by the people who use TagPup, and the Funnel's machine by no one on the tailnet. Tag the
+   auth keys `tag:tagpup` and `tag:tagpup-public`, and put these in place of the default rule that lets every device
+   reach every port (`group:tagpup-users` is a group of yours, under `groups`):
+   ```
+   "tagOwners": {"tag:tagpup": ["autogroup:admin"], "tag:tagpup-public": ["autogroup:admin"]},
+   "grants": [{"src": ["group:tagpup-users"], "dst": ["tag:tagpup"], "ip": ["tcp:443"]}],
+   "nodeAttrs": [{"target": ["tag:tagpup-public"], "attr": ["funnel"]}]
+   ```
+   No other rule may give either tag another port. The policy is the tailnet's, which TagPup cannot check: it is, for
+   now, the only thing that keeps a tailnet device from the local door of a container. The Funnel also needs HTTPS
+   certificates on (admin console > DNS).
 
 ## Download and verify the compose file
 
@@ -63,11 +77,13 @@ Each `verify` ends `✓ Verification succeeded!`; the digest is the one after `@
 In that folder, with the NAS's own python3 (the standard library alone):
 
 ```
-python3 compose.py set-up --repo <owner>/<repo> --name tagpup --tailnet <tailnet>.ts.net --photos /mnt/<pool>/Pictures --photos-gid <the group's id> --key-file $PWD/tagpup.key --authkey-file $PWD/tailscale.authkey
+python3 compose.py set-up --repo <owner>/<repo> --name <name> --tailnet <tailnet>.ts.net --photos /mnt/<pool>/Pictures --photos-gid <the group's id> --key-file $PWD/tagpup.key --authkey-file $PWD/tailscale.authkey
 ```
 
 It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json.` and the steps that take
-them into the container (below), or `Nothing was written:` and why (uid or gid 0, a name that is no tailnet machine's). `home/machine.json` names the repository, the channel, the
+them into the container (below), or `Nothing was written:` and why (uid or gid 0, a name that is no tailnet machine's). `<name>` is TagPup's machine on the tailnet: a name no
+machine of your tailnet holds (admin console > Machines). Tailscale gives a name already held a suffix (`<name>-1`),
+and TagPup's door refuses every request by that other name. `home/machine.json` names the repository, the channel, the
 `cpu` variant and the private address; `home/machine_roots.json` maps the photos at `/photos/Pictures`. More photo roots
 are more mounts: a `compose.override.yaml` of your own adding each under `/photos/`, and its root in
 `machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
@@ -83,11 +99,20 @@ docker compose up -d
 docker compose logs tagpup | grep 'setup code'
 ```
 
+Before you claim anything, read the name the tailnet gave the sidecar:
+
+```
+docker compose exec tailscale tailscale --socket=/tmp/tailscaled.sock status --self=true --peers=false
+```
+
+Its second column is `<name>`. If it is not, the name was held: `docker compose down`, remove that machine in the admin
+console, `docker volume rm tagpup_tailscale-state`, make a new auth key, set up with a free name and start again.
+
 The home's two files are copied into the home volume, never mounted: TagPup writes `machine_roots.json`, so a later
 set-up's copy of it is not taken. Each is copied by name: a copy of the folder (`home/.`) gives the volume's own folder
-the set-up folder's owner and mode, and TagPup then refuses its home. The last line
-is the setup code: open `https://tagpup.<tailnet>.ts.net` and claim the first admin with it. The container keeps
-nothing else on the LAN: no port is published, and the local door answers only the container's own loopback.
+the set-up folder's owner and mode, and TagPup then refuses its home. The first start's last line
+is the setup code: open `https://<name>.<tailnet>.ts.net` and claim the first admin with it. The container
+publishes no port on the LAN; on the tailnet, the policy of step 5 is what holds the machine to 443.
 
 ## The public door (Funnel)
 
@@ -145,7 +170,7 @@ docker compose ps; docker inspect --format '{{.Config.User}} {{.HostConfig.Reado
 docker compose logs tagpup | grep -c 'setup code'   # 1
 docker exec tagpup stat -c '%u %a %n' /var/lib/tagpup/home /var/lib/tagpup/home/machine.json
 docker exec tagpup /opt/tagpup/env/bin/python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('http://127.0.0.1:8090/api/server'))['version'])"
-curl -s -o /dev/null -w '%{http_code}\n' https://tagpup.<tailnet>.ts.net/api/server   # 503 before the first admin; 401 (no session) after the claim
+curl -s -o /dev/null -w '%{http_code}\n' https://<name>.<tailnet>.ts.net/api/server   # 503 before the first admin; 401 (no session) after the claim
 docker exec tagpup sh -c 'kill -9 $(/opt/tagpup/env/bin/python -c "import json;print(json.load(open(\"/var/lib/tagpup/app/host/server.json\"))[\"pid\"])")'; sleep 20; docker compose ps
 gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
 ```
