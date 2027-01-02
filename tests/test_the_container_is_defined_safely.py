@@ -7,6 +7,7 @@ workflow may write only on main. Set-up writes the Funnel profile and the public
 
 The image itself is built and run only on GitHub and in the owner's harness (docs/CONTAINER.md, "Proof"): nothing here
 starts a container."""
+import importlib.util
 import json
 import os
 import posixpath
@@ -21,12 +22,22 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTAINER = os.path.join(ROOT, "deploy", "container")
 sys.path[:0] = [ROOT, CONTAINER]
 
-import compose  # noqa: E402
 import tagpup_web  # noqa: E402
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import sealing, serving  # noqa: E402
 from tagpup.deploy import attestation, host  # noqa: E402
 
+
+
+def container_module(name):
+    """deploy/container/<name>.py, which is no package's (it runs on its own: on a NAS, in the image's build)."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(CONTAINER, name + ".py"))
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+compose = container_module("compose")
 DIGEST = "ghcr.io/example-owner/tagpup@sha256:" + "0" * 64
 PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
 
@@ -235,7 +246,7 @@ class TheImage(unittest.TestCase):
         self.assertIn("chmod 0700 %s %s" % (compose.APP, compose.HOME), final)
 
     def test_the_bake_writes_what_the_host_of_a_container_reads(self):
-        import bake
+        bake = container_module("bake")
         for path in attestation.IMAGE:
             self.assertTrue(path.startswith(bake.ROOT + "/"), path)
         self.assertEqual(posixpath.join(bake.TOOLS, host.UV_PYTHON), "/opt/tagpup/tools/python")
