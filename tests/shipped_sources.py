@@ -15,10 +15,10 @@ from code_snapshot import LAUNCHERS  # noqa: E402  -- the list the installer cop
 
 
 def python_sources():
-    """Repo-relative paths: the launchers, scripts/*.py, tools/*.py, and every module in
-    tagpup/. tools/ is not installed, but it opens the owner's libraries all the same."""
+    """Repo-relative paths: the launchers, scripts/*.py, tools/*.py, deploy/container/*.py and every module in
+    tagpup/. tools/ is not installed, but it opens the owner's libraries all the same; deploy/container/ builds the image."""
     found = [name for name in LAUNCHERS if os.path.exists(os.path.join(ROOT, name))]
-    for folder in ("scripts", "tools"):
+    for folder in ("scripts", "tools", os.path.join("deploy", "container")):
         if os.path.isdir(os.path.join(ROOT, folder)):
             found += [os.path.join(folder, name) for name in sorted(os.listdir(os.path.join(ROOT, folder)))
                       if name.endswith(".py")]
