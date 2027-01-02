@@ -17,13 +17,17 @@
  *     program and its service merged at 1,523 lines beside the clip panel's own service), or
  *   - merges a branch that deletes a one-off (a `scripts/` program that writes behind `--apply`) without a line, for
  *     each, naming it and saying its dry run's `0 left` (#2871: a script deleted while 7 rows still needed it), or
- *   - merges a branch (not one already in `main` or `origin/main`: a trunk merged into a working branch) that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
+ *   - merges a branch that adds or changes (a rename counts; a deletion alone does not) a file under `web/`
  *     and adds or changes no `tests/*_in_a_browser.py` (#5383; DECISIONS 2026-12-19: a page change merges only with a
  *     browser scenario test of it). No line lets it through, or
- *   - merges a branch (not one already in `main` or `origin/main`, as above) that adds more test files
+ *   - merges a branch that adds more test files
  *     (`tests/**\/test_*.py`, `tests/frontend/*.test.mjs`) than it deletes, a rename counting as neither (`-M`), with no
  *     `Tests added: <reason>` line and no `Lifted: <file>` line naming a test file it had before and changed (#6307;
  *     DECISIONS 2026-12-30, the retro: 652 -> 745 test files in the window).
+ * A merged ref already in `main` or `origin/main` is a trunk merged into a working branch: it brings others' work, and
+ * none of the rules above is judged. The branch's own lines are judged when it merges into the trunk (MERGE_HEAD then
+ * not in `main`).
+ *
  * A deletion is never over budget: only added lines count. A file `.gitattributes` marks `linguist-generated` (made
  * whole by a tool: the locks) counts none, the mark read from HEAD's `.gitattributes`, never the branch's (owner,
  * 2027-01-01, DECISIONS "A FILE A TOOL MAKES IS NOT COUNTED IN THE MERGE BUDGET").
@@ -234,11 +238,8 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
   if (!mergeInProgress(cwd)) return null;
   const message = readFileSync(path.resolve(cwd, messageFile), "utf8").split(/\r?\n/)
     .filter((line) => !line.startsWith("#")).join("\n");
-  const { added, removed } = changedLines("MERGE_HEAD", cwd);
-  const found = oneOffs("MERGE_HEAD", cwd);
-  // a trunk merged into a working branch brings others' pages and tests, not its own: the page and test-file rules skip a
-  // merged ref already in main
-  // (the stage workflow merges on a branch of its own, so the branch's name says nothing; a ref missing counts as not in)
+  // a trunk merged into a working branch is not judged (the top of the file). The stage workflow merges on a branch of
+  // its own, so the branch's name says nothing; a ref missing counts as not in
   const inTrunk = ["main", "origin/main"].some((trunk) => {
     try {
       execFileSync("git", ["merge-base", "--is-ancestor", "MERGE_HEAD", trunk], { cwd, stdio: "ignore" });
@@ -247,9 +248,10 @@ export function judgeCommit(messageFile, cwd, grammar = null) {
       return false;
     }
   });
-  return reasonToBlock(message, added, inTrunk ? { ...found, pages: [] } : found,
-                       { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar,
-                         tests: inTrunk ? NO_TESTS : testFiles("MERGE_HEAD", cwd) });
+  if (inTrunk) return null;
+  const { added, removed } = changedLines("MERGE_HEAD", cwd);
+  return reasonToBlock(message, added, oneOffs("MERGE_HEAD", cwd),
+                       { removed, readPlan: planAt("MERGE_HEAD", cwd), grammar, tests: testFiles("MERGE_HEAD", cwd) });
 }
 
 const STILL_IN_PROGRESS = "The merge is not committed and is still in progress: fix the message and `git commit` " +
