@@ -25,9 +25,13 @@ interpreter by path:
 either is locked before it is used: `.venv/Scripts/python.exe tools/lock_packages.py` (uv on PATH, or named by `UV`)
 writes, with hashes, for Python 3.11.9: `locks/cpu.txt` (GitHub's runs), `locks/cu121.txt` (a server's) and
 `locks/test.txt` for Windows, then `locks/linux-cpu.txt` and `locks/linux-test.txt` for Linux x86_64 at the Windows
-locks' versions. It keeps every version the locks already pin; `--upgrade-package NAME` takes a newer one. It stops at
-the first lock uv refuses, the locks before it already rewritten: a refusal at `locks/linux-cpu.txt` or
-`locks/linux-test.txt` can be a package with no Linux wheel (every lock is of wheels alone).
+locks' versions but those of torch, torchvision and the sympy torch drags (`APART_ON_LINUX` in the tool, each at the
+version it names): Linux takes a torch past 2.5.1, the last release with CVE-2025-32434 (a `weights_only=True` load
+runs code), which Windows cannot leave (PyTorch's CUDA 12.1 index ends at 2.5.1). A torch is named there only once its
+photo, text and face vectors are proven against 2.5.1's (the tool's comment says how); 2.16.0 has no `torch.jit.load`,
+which loads the face detector. It keeps every version the locks already pin; `--upgrade-package NAME` takes a
+newer one. It stops at the first lock uv refuses, the locks before it already rewritten: a refusal at
+`locks/linux-cpu.txt` or `locks/linux-test.txt` can be a package with no Linux wheel (every lock is of wheels alone).
 `tests/test_github_tests_what_a_server_installs.py` fails a list and a lock that disagree. GitHub installs the locks
 with uv (`tests.yml`); this PC's `.venv` is installed by hand as before, and nothing syncs it.
 
