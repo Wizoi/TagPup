@@ -1033,10 +1033,11 @@ SCENARIOS = {
             "page: the image and the sidecars are pinned by digest and every tool by its SHA-256, the image bakes the "
             "trust root, the repository's file and the environment the host reads, its entry takes the channel alone; "
             "TagPup runs as 568:568 with the photos group, read-only, no capabilities, no new privileges, publishing no "
-            "port, in the Tailscale sidecar's network, the key a secret of its own at sealing's path; serve sends the "
-            "tailnet to the remote door alone and Funnel, under its profile, the internet to the public door alone, "
-            "neither to the local door; set-up writes the Funnel profile and the public name together or neither, and "
-            "refuses root; the image's workflow writes only in its one job on main."),
+            "port, in a network of its own at a fixed address beside each sidecar's, the key a secret of its own at "
+            "sealing's path; serve sends the tailnet to the remote door alone and Funnel, under its profile, the "
+            "internet to the public door alone, neither to the local door; set-up writes the Funnel profile and the "
+            "public name together or neither, refuses root, and a set-up on a running TagPup is taken by recreating "
+            "it; the image's workflow writes only in its one job on main."),
     "I94": ("apps", "A Convert is running on a Linux server when the owner updates TagPup: the hand-over ends the old "
             "server with its group, its indexer and ffmpeg included, one deaf to SIGTERM killed after TERM_WAIT, "
             "within the deadline; an ffmpeg stopped ends with what it started, never with its group, the server's; a "

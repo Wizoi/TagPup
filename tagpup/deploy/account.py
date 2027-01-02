@@ -440,8 +440,8 @@ def posix_refusal(facts):
         theirs = sorted(set(facts.cards) | {name for name in facts.interfaces if name.startswith(HOST_INTERFACES)})
         if theirs:
             reasons.append("it shares the server's own network (%s), where every program of the server reaches its "
-                           "local door, which asks no sign-in: the compose file gives it the sidecar's network "
-                           "(`network_mode: service:<the sidecar>`), never `network_mode: host`" % ", ".join(theirs[:3]))
+                           "local door, which asks no sign-in: the compose file gives it a network of its own "
+                           "(docs/CONTAINER.md), never `network_mode: host`" % ", ".join(theirs[:3]))
     if not reasons:
         return None
     return ("TagPup was started as uid %d, gid %d (groups %s), and runs only as its own user with no privilege to "
