@@ -14,9 +14,10 @@ In order, each step refusing with none of the later ones done:
    release.json names (environments.environment), outside the lock: a build may take an hour, and the lock held over it
    would keep a by-hand install (600 s) and the switch waiting for it. In a container (host.IN_A_CONTAINER) none: the
    image owns the Python environment, so a release whose lock is not the image's is refused, "needs a newer image",
-   before anything is checked or written, and its attestation is verified as the host's start verifies it, offline
-   against the image's trust root and by the repository and signer the image names (tagpup.deploy.attestation), a zip
-   given by hand (a local build) among them;
+   before anything is checked or written. There, and on Windows under a host whose tools folder holds the installer's
+   trust folder (`trust`), its attestation is verified as the host's start verifies it, offline against that trust
+   root and by the repository and signer its signer file names (tagpup.deploy.attestation), a zip given by hand (a
+   local build) among them; with no trust folder there yet, as the caller's `verify` says (online);
 4. the version's own `--check`, on that environment (launcher.starts);
 5. under INSTALL_LOCK again, the version's folder still there (another install may have pruned it during the build):
    the prune: the versions but the newest KEEP, never the new one, the one current.txt names,
@@ -43,15 +44,14 @@ the host's (tagpup.deploy.account, which start.py asks too).
 import contextlib
 import os
 import shutil
-import stat
 import zipfile
 from collections import namedtuple
 
 from tagpup import config, launcher
 from tagpup.core import byte_lock, paths, processes, serving
 from tagpup.core.result import Unavailable
-from tagpup.deploy import (ENVS, INSTALL_LOCK, LOCKS, PARTIAL, VERSIONS, MachineError, account, attestation,
-                           environments, host, lock_name, lock_names, release)
+from tagpup.deploy import (ENVS, INSTALL_LOCK, LOCKS, PARTIAL, TOOLS_VARIABLE, VERSIONS, MachineError, account,
+                           attestation, environments, host, lock_name, lock_names, release)
 
 #: Versions kept by a prune: the newest three (and those `to_remove` never removes).
 KEEP = 3
@@ -129,16 +129,6 @@ def leave_what_is_open(installed, removing, say):
     return [name for name in removing if name not in found]
 
 
-def is_link(path):
-    """A symlink or an NTFS junction. A recursive delete must never go through either."""
-    try:
-        info = os.lstat(path)   # unbounded: a version's folder in the installed copy
-    except OSError:
-        return False
-    return stat.S_ISLNK(info.st_mode) or bool(
-        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
-
-
 def remove_versions(installed, names, say):
     """Remove the versions `names` of `installed`, and every `.partial` an earlier removal or unpack left: the names of
     `names` that are gone. Each is renamed `<name>.partial` first, so one a stop cuts short is no version; one that will
@@ -148,7 +138,7 @@ def remove_versions(installed, names, say):
     renamed = []
     for name in names:
         path = os.path.join(folder, name)
-        if is_link(path):
+        if attestation.is_link(path):
             say("left alone   %s (a link, not a version this made)" % path)
             continue
         try:
@@ -180,7 +170,7 @@ def prune(installed, new, say=print):
         say("removed      %s" % os.path.join(installed, VERSIONS, name))
     kept, there = os.path.join(installed, attestation.KEPT), set(versions(installed))
     for name in sorted(os.listdir(kept)) if os.path.isdir(kept) else ():   # unbounded: the installed copy's own
-        if name not in there and not is_link(os.path.join(kept, name)):   # a version gone, or one an unpack cut short
+        if name not in there and not attestation.is_link(os.path.join(kept, name)):   # a version gone, or one an unpack cut short
             shutil.rmtree(os.path.join(kept, name), ignore_errors=True)
     kept = [os.path.join(installed, VERSIONS, name, LOCKS, each) for name in versions(installed)
             for each in lock_names()]
@@ -244,6 +234,23 @@ def refusal(facts=None, folders=()):
                                                  ", elevated" if administrator else ""))
 
 
+def trust(environ=None):
+    """The trust files a release is verified against offline (the module's 3): the image's in a container; on Windows
+    those of the tools folder the host names to its servers (TOOLS_VARIABLE, attestation.trust_in), or None: not under
+    a host (a desktop install), or its tools folder holds no trust folder yet (the installer wrote none: online, the
+    owner's answer of 2027-01-02). ReleaseRefused when the folder cannot be looked at."""
+    if host.IN_A_CONTAINER:
+        return attestation.IMAGE
+    tools = (os.environ if environ is None else environ).get(TOOLS_VARIABLE)
+    if not tools:
+        return None
+    try:
+        return attestation.trust_in(tools)
+    except OSError as e:
+        raise release.ReleaseRefused("the trust folder of %s could not be looked at (%s): %s" % (
+            tools, type(e).__name__, attestation.FROM_THE_INSTALLER)) from None
+
+
 def keep(installed, name, zip_path):
     """Keep the zip version `name` was unpacked from, and its bundle when it has one, beside it (attestation.kept_zip),
     each written whole. The caller holds INSTALL_LOCK."""
@@ -282,19 +289,23 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     name = tag or named
     envs = os.path.join(installed, ENVS)
     python = environments.python_of(environments.folder_of(envs, lock))
-    if host.IN_A_CONTAINER:   # the image's environment and trust (the module's 3)
-        image = attestation.IMAGE
-        why = attestation.needs_a_newer_image(lock, image)
+    held_to = trust()
+    if host.IN_A_CONTAINER:   # the image's environment (the module's 3)
+        why = attestation.needs_a_newer_image(lock, held_to)
         if why:
             raise release.ReleaseRefused("TagPup %s was not installed: %s" % (name, why))
+        python = held_to.python
+    if held_to is not None:   # its attestation offline, as the host's start verifies it (the module's 3)
         try:
-            repo, signer = attestation.signer_of(image)
+            repo, signer = attestation.signer_of(held_to)
         except ValueError as e:
             raise release.ReleaseRefused(str(e)) from None
-        python, verify = image.python, release.attested_by(repo, run, signer, image.trust_root)
+        verify = release.attested_by(repo, run, signer, held_to)
     say("install      %s  (release %s)" % (os.path.join(installed, VERSIONS, name), os.path.basename(zip_path)))
     say("home         %s  (data/)" % home)
     say("python       %s  (the %s lock's environment)" % (python, variant))
+    if held_to is not None:
+        say("attestation  offline, against %s  (releases of %s)" % (held_to.trust_root, repo))
     current = serving.read_current(installed)
     if current:
         say("replacing    %s" % current)

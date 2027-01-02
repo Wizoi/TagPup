@@ -82,9 +82,10 @@ RULES = (
      r"\bHARDENING\b|[\"'](Content-Security-Policy|X-Frame-Options|Referrer-Policy|X-Content-Type-Options)[\"']", ()),
     # A move to a name no file may hold is names.move: POSIX's rename lands on a file at the name, where Windows'
     # refuses, and nine moves relied on the refusal (linux-install L2). The install's prune renames a version folder of
-    # its own to `<name>.partial` under INSTALL_LOCK: a folder, which a link cannot move.
+    # its own to `<name>.partial` under INSTALL_LOCK, and the Windows installer's hand-over its first trust folder, staged
+    # whole, to `<Tools>\trust`: folders, which a link cannot move.
     ("a file is moved to a free name by names.move", os.path.join("tagpup", "files", "names.py"),
-     r"\bos\.(rename|link)\(", (os.path.join("tagpup", "deploy", "install.py"),)),
+     r"\bos\.(rename|link)\(", (os.path.join("tagpup", "deploy", "install.py"), os.path.join("scripts", "install_app.py"))),
     # Which mounts are under a root, and how each is spelled, had two answers: the bin's by where a linked root leads,
     # a sync's by its spelling, which found no mount under a root reached through a link and removed its rows (M1).
     # Which are under a folder is core/mounts' `under`; the host's judge, which cannot import shares, asks

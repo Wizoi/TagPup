@@ -47,8 +47,11 @@ every update. The run
      what a run ended part way left there, is removed. The service only reads it;
   6. hands over to the dropped release's own scripts/install_app.py --service, which writes in <Tools> alone: the
      host's start.py and files, WinSW's exe and XML naming -Repo, -Channel, -Port, the home and the app folder (named
-     only), and the key in <Tools>\key when none is there (32 random bytes; one there is kept, since every secret
-     sealed by it would no longer open). With -NoService (a desktop rehearsal) it also marks <Tools> so and writes the host's command for a window
+     only), the key in <Tools>\key when none is there (32 random bytes; one there is kept, since every secret
+     sealed by it would no longer open), and at every run <Tools>\trust (tagpup.deploy.TRUST): the Sigstore trust root
+     <Tools>\gh gives, so the hand-over needs Sigstore reached, and signer.json naming -Repo's release workflow, what
+     the service verifies a release against offline. A run whose gh gives no trust root stops there, said, the trust
+     folder as it was (none made where there was none: updates verified online, as before). With -NoService (a desktop rehearsal) it also marks <Tools> so and writes the host's command for a window
      that is not elevated beside the XML; a service install removes both. It registers no service and grants no right.
      Then, but with -NoService, the service is registered through the service manager (Register-TheService, sc.exe;
      WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's

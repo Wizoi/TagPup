@@ -12,7 +12,8 @@ running, once its home holds machine.json (the run that made the home, and any r
 started, said); one whose start is refused or that does not reach RUNNING is said as an install in place whose service
 is not running, naming `sc.exe query TagPup` and WinSW's log, never a success line nor "Nothing was installed". On
 GitHub's elevated runner alone, the real service manager holds the account, the quoted program and the one privilege,
-and the service is removed.
+and the service is removed. Every run writes the tools folder's trust folder whole, its rights the tools folder's (#6848);
+one whose gh gives no trust root stops, said, the files before kept.
 
 On a domain controller (owner, Q2: "A"; the domain role and the domain's answer for the gMSA are stand-ins too) the
 owner installs with the gMSA they made by the guide: the home grants it, the XML names its SID, the service is
@@ -27,7 +28,9 @@ service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's e
 import ctypes
 import functools
 import hashlib
+import json
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -40,14 +43,14 @@ from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS)
-from server_installer import (COMPUTER, GMSA, Installer, junction, kernel32,  # noqa: E402
+from server_installer import (COMPUTER, GMSA, REPO, TRUST_ROOT, Installer, junction, kernel32,  # noqa: E402
                               owned_by_administrators, powershell, stamps, write_bytes)
 import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
 
 from tagpup import deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
+from tagpup.deploy import attestation, release  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
-from tagpup.deploy import release  # noqa: E402
 
 #: NT SERVICE\TagPup's SID, and the rights the home and its app folder are made with, as SDDL: the service's account
 #: Modify on the folder itself without Delete, and inherit-only on what is beneath; Administrators' and SYSTEM's whole.
@@ -468,6 +471,69 @@ class TheServiceAndItsHome(Installer):
                       % GMSA["Name"], said)
         self.assertEqual({"qc", "qfailure", "qprivs"}, {args[0] for args in self.logged(self.sc_log)}, "read alone")
         self.assertEqual(dict(self.registered(), account=GMSA["Name"]), self.service())
+
+    def test_each_run_writes_the_trust_folder_whole_and_a_trust_root_not_given_keeps_the_old(self):
+        """#6848 (the owner's answers 1 and 3): every run writes <Tools>\\trust, the trust root the tools folder's gh gives (by
+        its full path, with an empty config folder of its own, outside the trust folder) and the signer file naming the
+        repository and its release workflow, their rights the tools folder's, never protected. A first run whose gh
+        gives no trust root (Sigstore not reached) makes no trust folder, so the server still verifies online (no trust
+        folder yet); a first run cut short leaves its staged folder, which the next removes; a later run renames each
+        file into place over a part a run cut short left, and one whose gh gives nothing stops, said, the files there
+        before kept whole."""
+        self.machine()
+        trust = os.path.join(self.tools, deploy.TRUST)
+        self.gh(trust_root=None)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        self.assertFalse(os.path.lexists(trust), "a first run that got no trust root makes no trust folder")
+        self.assertIsNone(attestation.trust_in(self.tools), "no trust folder yet: updates verified online, as before")
+        self.assertIn("The trust root was not written, the trust folder left as it was", said)
+        self.assertIn("did not answer", said, "gh's own reason")
+        self.assertEqual([], [name for name in os.listdir(self.tools) if name.startswith(deploy.TRUST)])
+
+        staged = trust + install_app.PART   # a first run cut short between its two files
+        os.makedirs(staged)
+        open(os.path.join(staged, attestation.TRUST_ROOT), "w").close()
+        self.gh()
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual(sorted([attestation.TRUST_ROOT, attestation.SIGNER]), sorted(os.listdir(trust)),
+                         "each file whole, no part left")
+        self.assertFalse(os.path.lexists(staged), "the staged folder a run cut short left, removed")
+        with open(os.path.join(trust, attestation.TRUST_ROOT), encoding="utf-8") as handle:
+            self.assertEqual(TRUST_ROOT, handle.read().strip())
+        with open(os.path.join(trust, attestation.SIGNER), encoding="utf-8") as handle:
+            self.assertEqual({"repo": REPO, "signer": REPO + "/" + attestation.SIGNER_WORKFLOW}, json.load(handle))
+        (_first, _config, _held), (ran, config, held) = self.logged(self.trusts)
+        self.assertEqual((os.path.normcase(os.path.join(self.tools, "gh", "gh.exe")), []),
+                         (os.path.normcase(ran), held), "the tools folder's gh, no account's config")
+        self.assertFalse(os.path.normcase(config).startswith(os.path.normcase(self.tools)), config)
+        self.assertFalse(os.path.lexists(config), "its config folder removed")
+        for path, rights in self.rights(trust).items():
+            sddl = rights.split("|")[1]
+            self.assertFalse(sddl.startswith("D:P"), "%s inherits the tools folder's rights: %s" % (path or trust, sddl))
+            self.assertIn("ID;", sddl, path or trust)
+
+        left = os.path.join(trust, attestation.TRUST_ROOT + install_app.PART)   # a later run cut short
+        with open(left, "w", encoding="utf-8") as handle:
+            handle.write("{")
+        newer = TRUST_ROOT.replace("stand-in", "rotated")
+        self.gh(trust_root=newer)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(0, code, said)
+        self.assertEqual(sorted([attestation.TRUST_ROOT, attestation.SIGNER]), sorted(os.listdir(trust)),
+                         "the part a run cut short, written over and renamed: none gathers")
+        def held_now():
+            return {name: pathlib.Path(trust, name).read_bytes() for name in (attestation.TRUST_ROOT, attestation.SIGNER)}
+        before = held_now()
+        self.assertEqual(newer, before[attestation.TRUST_ROOT].decode("utf-8").strip())
+
+        self.gh(trust_root=None)
+        code, said = self.run_installer(*self.given())
+        self.assertEqual(1, code, said)
+        self.assertIn("The trust root was not written, the trust folder left as it was", said)
+        self.assertEqual(sorted([attestation.TRUST_ROOT, attestation.SIGNER]), sorted(os.listdir(trust)))
+        self.assertEqual(before, held_now(), "the files there before, kept")
 
     def older_release(self):
         """This release's zip as a release made before a domain controller's install was: its install_app.py takes no

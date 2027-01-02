@@ -1,5 +1,5 @@
-"""A release's attestation, and in a container the release checked at every start (docs/plans/linux-install.md, "The
-container", L7b).
+"""A release's attestation, and the release a version is checked against at a start (docs/plans/linux-install.md, "The
+container", L7b; docs/plans/windows-start-check.md, WA).
 
 gh's flags are spelled here once (`command`): what an install asks of a download (tagpup.deploy.release's
 `attested_by`, online: gh fetches Sigstore's trusted root), and what the host of a container asks at every start,
@@ -15,17 +15,24 @@ version before it starts it, and before a rollback starts the version before:
 2. the zip it is held to: for the image's own tag the root-owned `<Tools>/drop/<tag>` zip, with no gh; else the one
    kept beside the version (`kept_zip`: tagpup.deploy.install keeps it, and its bundle, after `take`, and prunes them
    with the version), verified by gh offline against the image's trust root, the repository and signer workflow from
-   the image's root-owned file (Image.signer), never machine.json, the home, an argument or a variable;
+   the image's root-owned file (Image.signer), never machine.json, the home, an argument or a variable; on Windows the
+   trust files alone (a Trust, `trust_in`: `<Tools>\\trust`, which the installer run as administrator writes);
 3. that zip names the version (its VERSION.txt), and the version's folder is its unpack exactly: every member there,
    byte for byte, and no other file but the unpack's MARK and no link. Bytecode is removed before (`without_bytecode`,
    the host's): the servers the host starts write none (PYTHONDONTWRITEBYTECODE, host.environment), a Python it did
    not start on the version's code writes it (the CLI by `docker exec`, with the image's environment), and Python runs
    a .pyc in its source's place, so none is kept whoever wrote it;
-4. its lock is the one the image's Python environment was built from (the image owns the Python packages, owner
-   2027-01-01): a release with another lock needs a newer image (`needs_a_newer_image`, asked at install too).
+4. in a container, its lock is the one the image's Python environment was built from (the image owns the Python
+   packages, owner 2027-01-01): a release with another lock needs a newer image (`needs_a_newer_image`, asked at install
+   too).
 
-A check that cannot read (gh missing or past its time, the bundle, the image's files or a version's file unreadable)
-refuses, never accepts. It stops persistence across a restart through a version's files only: a process running as the
+Each answer is a Reason, a sentence carrying its kind: DIFFERS (a file not the release's, one added or missing, a link
+or junction, no zip or bundle kept, gh refusing it), BELOW (under the floor), LOCK_DIFFERS (its lock not the image's) or
+UNREADABLE (gh missing or past its time, the bundle, the signer file, a zip or a version's file unreadable, a bytecode
+folder that would not go): a check that cannot read refuses, never accepts, and says it could not read. The trust root
+is read by gh alone, whose exit does not say why it refused: a trust root older than the release's signing, or one it
+cannot read, is gh refusing (DIFFERS), said on Windows with the way out (`gh_refusal`). Neither walk
+follows a link or a junction (`is_link`), and nothing beyond one is removed. It stops persistence across a restart through a version's files only: a process running as the
 uid while the server runs is not stopped by it, nor a file changed between the check and the server reading it. The
 model files the servers load are not a version's: in a container they are the models volume (host.MODELS, HF_HOME and
 TORCH_HOME), read-only to the servers, held to their pins by the compose file's models step at each `docker compose up`
@@ -58,16 +65,52 @@ MARK = "release.sha256"
 KEPT = "releases"
 #: The zip's member naming its version (tagpup.config.VERSION_FILE; a test holds them equal).
 VERSION_FILE = "VERSION.txt"
+#: The trust files, by their names: the Sigstore trust root gh verifies against offline (`gh attestation
+#: trusted-root`'s output), and the file naming the repository and signer workflow releases come from ({"repo": ...,
+#: "signer": ...}).
+TRUST_ROOT, SIGNER = "trusted_root.jsonl", "signer.json"
+#: The trust files alone (Windows': `trust_in`).
+Trust = namedtuple("Trust", "trust_root signer")
 #: What the image holds, root-owned and read-only (docs/plans/linux-install.md, "The container"; L9 bakes them): the
-#: Sigstore trust root gh verifies against offline, the file naming the repository and signer workflow releases come
-#: from ({"repo": ..., "signer": ...}), the Python of the image's environment the servers run on, and the lock it was
-#: built from.
+#: trust files, the Python of the image's environment the servers run on, and the lock it was built from.
 Image = namedtuple("Image", "trust_root signer python lock")
-IMAGE = Image("/opt/tagpup/trust/trusted_root.jsonl", "/opt/tagpup/trust/signer.json", "/opt/tagpup/env/bin/python",
+IMAGE = Image("/opt/tagpup/trust/" + TRUST_ROOT, "/opt/tagpup/trust/" + SIGNER, "/opt/tagpup/env/bin/python",
               "/opt/tagpup/env/lock.txt")
 NEWER_IMAGE = "pull the new image"
 #: The folder Python writes a module's bytecode in, beside its source.
 BYTECODE = "__pycache__"
+#: The kinds of a Reason (the module's doc): a version that is not its release's; one under the floor; one whose lock
+#: is not the image's; a check that could not read (or remove bytecode), which is a failed try, never an acceptance.
+DIFFERS, BELOW, LOCK_DIFFERS, UNREADABLE = ("differs", "below the floor", "needs a newer image",
+                                            "could not read or remove")
+#: How Windows' words name the way out of a trust folder missing or unreadable.
+FROM_THE_INSTALLER = "run Install-TagPup.ps1 again as administrator"
+
+
+class Reason(str):
+    """Why a version is refused, in a sentence (a str: a caller that reads one reads it unchanged), and its `kind`."""
+
+    def __new__(cls, text, kind=DIFFERS):
+        reason = super().__new__(cls, text)
+        reason.kind = kind
+        return reason
+
+
+def trust_in(tools):
+    """The trust files the installer writes in the tools folder `tools` (deploy.TRUST), a Trust; None when that folder is
+    absent (FileNotFoundError on it alone: a server set up before the installer wrote it). Any other OSError is
+    raised: a folder that cannot be looked at is never taken as absent."""
+    folder = os.path.join(tools, deploy.TRUST)
+    try:
+        os.stat(folder)   # unbounded: the tools folder, local and administrators-only
+    except FileNotFoundError:
+        return None
+    return Trust(os.path.join(folder, TRUST_ROOT), os.path.join(folder, SIGNER))
+
+
+def _whose(trust):
+    """The trust files' owner, in words: the image's, or the installer's folder."""
+    return "the image's" if isinstance(trust, Image) else "the installer's"
 
 
 def bundle_of(zip_path):
@@ -91,40 +134,50 @@ def command(zip_path, repo, signer=None, trusted_root=None, environ=None):
             + (["--custom-trusted-root", trusted_root] if trusted_root else []))
 
 
-def gh_refusal(zip_path, repo, signer=None, trusted_root=None, run=processes.run, environ=None):
+def gh_refusal(zip_path, repo, signer=None, trust=None, run=processes.run, environ=None):
     """Why gh does not prove the zip (`command`), or None: a zip with no bundle beside it, or one larger than any
     (MOST_BUNDLE), is refused before gh runs (nothing is looked up another way), and gh missing, failing or past
-    GH_SECONDS refuses: never a skip."""
+    GH_SECONDS refuses: never a skip. `trust`: the trust files gh verifies against offline (an Image, a Trust), or None
+    (online); gh refusing against a Trust names the installer's way out, since a trust root older than the release's
+    signing is refused as a zip not the release's is."""
+    trusted_root = trust.trust_root if trust else None
     bundle = bundle_of(zip_path)
-    if not os.path.isfile(bundle):   # unbounded: the download's own folder, the kept one, or a zip given here
-        return "%s has no %s beside it, the attestation's bundle its release publishes: it is not verified any other " \
-               "way" % (os.path.basename(zip_path), BUNDLE)
-    if os.path.getsize(bundle) > MOST_BUNDLE:   # unbounded: as above
-        return "%s is larger than any attestation's bundle (%d bytes): gh is not given it" % (BUNDLE, MOST_BUNDLE)
+    try:
+        size = os.path.getsize(bundle)   # unbounded: the download's own folder, the kept one, or a zip given here
+    except FileNotFoundError:
+        return Reason("%s has no %s beside it, the attestation's bundle its release publishes: it is not verified any "
+                      "other way" % (os.path.basename(zip_path), BUNDLE))
+    except OSError as e:
+        return Reason("its %s could not be read (%s)" % (BUNDLE, type(e).__name__), UNREADABLE)
+    if size > MOST_BUNDLE:
+        return Reason("%s is larger than any attestation's bundle (%d bytes): gh is not given it" % (BUNDLE, MOST_BUNDLE))
     try:
         done = run(command(zip_path, repo, signer, trusted_root, environ), capture_output=True, text=True,
                    timeout=GH_SECONDS)
     except FileNotFoundError:
-        return "gh is not installed, so the release's attestation cannot be checked"
+        return Reason("gh is not installed, so the release's attestation cannot be checked", UNREADABLE)
     except (OSError, subprocess.SubprocessError) as e:
-        return "gh could not check the release's attestation (%s)" % type(e).__name__
+        return Reason("gh could not check the release's attestation (%s)" % type(e).__name__, UNREADABLE)
     if done.returncode:
         said = (done.stderr or done.stdout or "").strip().splitlines()
-        return "gh refused the release's attestation%s" % (": " + said[-1] if said else "")
+        fix = ("; if it was signed after %s was written, %s" % (trusted_root, FROM_THE_INSTALLER)
+               if isinstance(trust, Trust) else "")
+        return Reason("gh refused the release's attestation%s%s" % (": " + said[-1] if said else "", fix))
     return None
 
 
-def signer_of(image):
-    """(the repository, the signer workflow) the image's root-owned file names. ValueError when it cannot be read or
-    names neither."""
+def signer_of(trust):
+    """(the repository, the signer workflow) the trust files' signer file names (an Image's, root-owned; a Trust's, the
+    installer's). ValueError when it cannot be read or names neither; on Windows the sentence names the way out."""
+    fix = "" if isinstance(trust, Image) else ": %s" % FROM_THE_INSTALLER
     try:
-        with open(image.signer, encoding="utf-8") as handle:
+        with open(trust.signer, encoding="utf-8") as handle:
             named = json.load(handle)
     except (OSError, ValueError) as e:
-        raise ValueError("the image's %s, naming the repository releases come from, could not be read (%s)"
-                         % (image.signer, type(e).__name__)) from None
+        raise ValueError("%s %s, naming the repository releases come from, could not be read (%s)%s"
+                         % (_whose(trust), trust.signer, type(e).__name__, fix)) from None
     if not (isinstance(named, dict) and all(isinstance(named.get(key), str) and named[key] for key in ("repo", "signer"))):
-        raise ValueError("the image's %s names no repository and signer" % image.signer)
+        raise ValueError("%s %s names no repository and signer%s" % (_whose(trust), trust.signer, fix))
     return named["repo"], named["signer"]
 
 
@@ -136,11 +189,12 @@ def needs_a_newer_image(lock, image, hashed=False):
         with open(image.lock, "rb") as handle:
             held = handle.read()
     except OSError as e:
-        return "the lock of the image's Python environment (%s) could not be read (%s)" % (image.lock, type(e).__name__)
+        return Reason("the lock of the image's Python environment (%s) could not be read (%s)"
+                      % (image.lock, type(e).__name__), UNREADABLE)
     if (hashlib.sha256(held).hexdigest() if hashed else held) == lock:
         return None
-    return "it needs a newer image: its lock is not the one the image's Python environment was built from (%s)" % (
-        NEWER_IMAGE)
+    return Reason("it needs a newer image: its lock is not the one the image's Python environment was built from (%s)"
+                  % NEWER_IMAGE, LOCK_DIFFERS)
 
 
 def _digest(stream):
@@ -150,108 +204,151 @@ def _digest(stream):
     return digest.digest()
 
 
-def _linked(info):
-    """A link, as the container's Linux has them (the check runs in a container alone)."""
-    return stat.S_ISLNK(info.st_mode)
+def linked(info):
+    """Whether the `os.lstat` answer `info` is a link: a symlink, or on Windows any reparse point (an NTFS junction,
+    which `os.walk` and S_ISLNK do not take for one on Python 3.11). Nothing goes through one: not a read, a removal
+    or a walk."""
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
 
 
-def without_bytecode(folder):
+def is_link(path):
+    """Whether `path` is a link (`linked`); one that cannot be looked at is not."""
+    try:
+        info = os.lstat(path)   # unbounded: a folder of the installed copy
+    except OSError:
+        return False
+    return linked(info)
+
+
+def _raise(error):
+    raise error
+
+
+def _inside(path, folder):
+    """`path` as a member of the version at `folder` names it (forward slashes): not a path."""
+    return os.path.relpath(path, folder).replace(os.sep, "/")
+
+
+def without_bytecode(folder, image=IMAGE):
     """Remove every BYTECODE folder under the version folder `folder`, before it is checked (the module's 3): (how
-    many were removed, why one could not be, or None). A link is never followed: rmtree refuses one, and so the check.
-    One that may not be removed was written by another user (`docker exec -u root`): the sentence names the command that
-    removes them, as nothing else in a container does once the host has stopped."""
-    removed = 0
-    for top, dirs, _files in os.walk(folder):   # unbounded: the installed folder's own version, no link followed
-        if BYTECODE in dirs:
-            dirs.remove(BYTECODE)
-            try:
-                shutil.rmtree(os.path.join(top, BYTECODE))
-            except OSError as e:
-                why = "its %s could not be removed (%s)" % (os.path.relpath(
-                    os.path.join(top, BYTECODE), folder).replace(os.sep, "/"), type(e).__name__)
-                if isinstance(e, PermissionError):
-                    why += (": a Python run as another user wrote it (docker exec -u root); remove it (docker exec -u "
-                            "root <TagPup's container> find %s -name %s -exec rm -rf {} +), then restart the "
-                            "container" % (folder, BYTECODE))
-                return removed, why
-            removed += 1
-    return removed, None
+    many were removed, a Reason why one could not be, or None). The whole folder is walked first, following no link:
+    one anywhere (DIFFERS) removes nothing. One that may not be removed (UNREADABLE) was written by another user or is
+    held open: the sentence names how it is removed, as nothing else does once the host has stopped, in a container's
+    words for an Image, in Windows' for a Trust (`refusal`'s `image`)."""
+    if is_link(folder):
+        return 0, Reason("its folder is a link")
+    found = []
+    try:
+        for top, dirs, files in os.walk(folder, onerror=_raise):   # unbounded: the installed folder's own version
+            for each in dirs + files:
+                if is_link(os.path.join(top, each)):
+                    return 0, Reason("%s is a link" % _inside(os.path.join(top, each), folder))
+            if BYTECODE in dirs and BYTECODE not in _inside(top, folder).split("/"):
+                found.append(os.path.join(top, BYTECODE))
+    except OSError as e:
+        return 0, Reason("it could not be read (%s)" % type(e).__name__, UNREADABLE)
+    for removed, path in enumerate(found):
+        try:
+            shutil.rmtree(path)
+        except OSError as e:
+            why = "its %s could not be removed (%s)" % (_inside(path, folder), type(e).__name__)
+            if isinstance(e, PermissionError) and not isinstance(image, Image):
+                why += (": a program holds a file of it open, or an account other than the service's wrote it; end "
+                        "that program, or remove it as administrator (Remove-Item -LiteralPath '%s' -Recurse -Force), "
+                        "then start TagPup's service again" % path)
+            elif isinstance(e, PermissionError):
+                why += (": a Python run as another user wrote it (docker exec -u root); remove it (docker exec -u "
+                        "root <TagPup's container> find %s -name %s -exec rm -rf {} +), then restart the "
+                        "container" % (folder, BYTECODE))
+            return removed, Reason(why, UNREADABLE)
+    return len(found), None
 
 
 def unlike(folder, zip_path, name):
     """Why the version folder `folder` is not exactly the unpack of the zip at `zip_path` of version `name` (the
-    module's 3), or None; one that cannot be read is not."""
+    module's 3), a Reason, or None; one that cannot be read is not (UNREADABLE). A link or junction is never followed:
+    it is refused where it is found."""
     try:
         with zipfile.ZipFile(zip_path) as archive:
             named = archive.read(VERSION_FILE).decode("utf-8").splitlines()[0].strip()
             if named != name:
-                return "the zip it is held to is of TagPup %s" % named
+                return Reason("the zip it is held to is of TagPup %s" % named)
             members = {info.filename: info for info in archive.infolist() if not info.is_dir()}
-            if _linked(os.lstat(folder)):   # unbounded: the installed folder's own version
-                return "its folder is a link"
+            if linked(os.lstat(folder)):   # unbounded: the installed folder's own version
+                return Reason("its folder is a link")
             seen = set()
-            for top, dirs, files in os.walk(folder):   # unbounded: the installed folder's own version, no link followed
+            for top, dirs, files in os.walk(folder, onerror=_raise):   # unbounded: as above, no link followed
                 dirs.sort()
                 for each in sorted(dirs) + sorted(files):
                     path = os.path.join(top, each)
-                    inside = os.path.relpath(path, folder).replace(os.sep, "/")   # not a path: a zip member's name
+                    inside = _inside(path, folder)
                     info = os.lstat(path)   # unbounded: as above
-                    if _linked(info):
-                        return "%s is a link" % inside
+                    if linked(info):
+                        return Reason("%s is a link" % inside)
                     if each in dirs:
                         continue
                     if not stat.S_ISREG(info.st_mode) or (inside != MARK and inside not in members):
-                        return "%s is not a file of its release" % inside
+                        return Reason("%s is not a file of its release" % inside)
                     if inside == MARK:
                         continue
                     with open(path, "rb") as handle, archive.open(members[inside]) as member:
                         if info.st_size != members[inside].file_size or _digest(handle) != _digest(member):
-                            return "%s is not its release's" % inside
+                            return Reason("%s is not its release's" % inside)
                     seen.add(inside)
             gone = sorted(set(members) - seen)
-            return "%s of its release is missing" % gone[0] if gone else None
+            return Reason("%s of its release is missing" % gone[0]) if gone else None
     except (OSError, KeyError, IndexError, ValueError, zipfile.BadZipFile) as e:
-        return "it could not be checked against the zip it is held to, %s (%s)" % (zip_path, type(e).__name__)
+        return Reason("it could not be checked against the zip it is held to, %s (%s)" % (zip_path, type(e).__name__),
+                      UNREADABLE)
 
 
-def below_the_image(name, baked):
-    """Why version `name` is below the release the image holds (the module's 1, the floor), or None. `baked`: (the tag,
-    the folder) of the image's drop, or None."""
-    if baked is None:
-        return "the image holds no release (%s), the one a container is never taken below" % deploy.DROP
+def below_the_image(name, baked, image=IMAGE):
+    """Why version `name` is below the floor (the module's 1), a Reason (BELOW), or None. `baked`: (the tag, the folder)
+    of the release the image holds, or on Windows the installer dropped (`image` a Trust), or None."""
+    if isinstance(image, Image):
+        if baked is None:
+            return Reason("the image holds no release (%s), the one a container is never taken below" % deploy.DROP,
+                          BELOW)
+        holder, never = "this image holds", "a container never starts one older"
+    else:
+        if baked is None:
+            return Reason("Install-TagPup.ps1 dropped no release (%s), the one the service is never taken below"
+                          % deploy.DROP, BELOW)
+        holder, never = "Install-TagPup.ps1 dropped", "the service never starts one older"
     if deploy.newer(baked[0], name):
-        return "it is older than TagPup %s, the release this image holds, and a container never starts one older" % (
-            baked[0])
+        return Reason("it is older than TagPup %s, the release %s, and %s" % (baked[0], holder, never), BELOW)
     return None
 
 
 def refusal(installed, name, variant, baked, image=IMAGE, environ=None, run=processes.run):
-    """Why the host of a container does not start version `name` of `installed` (the module's checks), or None.
-    `baked`: (the tag, the folder) of the release the image holds in `<Tools>/drop`, or None; `variant` machine.json's;
-    `environ` the servers' variables (gh on their PATH, the tools folder's)."""
-    why = below_the_image(name, baked)
+    """Why the host does not start version `name` of `installed` (the module's checks), a Reason, or None. `baked`: (the
+    tag, the folder) of the release in `<Tools>/drop` (the floor), or None; `variant` machine.json's; `image` an Image
+    in a container (its trust files and its lock), a Trust on Windows (the trust files alone); `environ` the servers'
+    variables (gh on their PATH, the tools folder's)."""
+    why = below_the_image(name, baked, image)
     if why:
         return why
     if name == baked[0]:
-        zip_path = os.path.join(baked[1], deploy.ZIP % name)   # the image's own: root-owned, read-only
+        zip_path = os.path.join(baked[1], deploy.ZIP % name)   # the drop's own: root's or the administrators', read-only
     else:
         zip_path = kept_zip(installed, name)
         try:
             repo, signer = signer_of(image)
         except ValueError as e:
-            return str(e)
+            return Reason(str(e), UNREADABLE)
         if not os.path.isfile(zip_path):   # unbounded: the installed folder's own
-            return "no zip of its release is kept for it (%s)" % zip_path
-        why = gh_refusal(zip_path, repo, signer, image.trust_root, run, environ)
+            return Reason("no zip of its release is kept for it (%s)" % zip_path)
+        why = gh_refusal(zip_path, repo, signer, image, run, environ)
         if why:
             return why
     code = os.path.join(installed, deploy.VERSIONS, name)
     why = unlike(code, zip_path, name)
-    if why:
+    if why or not isinstance(image, Image):
         return why
     try:
         with open(os.path.join(code, deploy.LOCKS, deploy.lock_name(variant)), "rb") as handle:
             lock = handle.read()
     except (OSError, deploy.MachineError) as e:
-        return "its lock could not be read (%s)" % e
+        return Reason("its lock could not be read (%s)" % e, UNREADABLE)
     return needs_a_newer_image(lock, image)

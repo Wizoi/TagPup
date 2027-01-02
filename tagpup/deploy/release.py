@@ -268,12 +268,13 @@ def attestation_command(zip_path, repo):
     return attestation.command(zip_path, repo)
 
 
-def attested_by(repo, run=processes.run, signer=None, trusted_root=None):
+def attested_by(repo, run=processes.run, signer=None, trust=None):
     """A `verify` for `take`: ReleaseRefused for what attestation.gh_refusal refuses (no bundle beside the zip, or one
     larger than any, before gh runs; a zip gh does not prove `repo`'s release workflow built, `signer` when given;
-    gh missing, offline or past its time: never a skip); `trusted_root` a container's, its image's."""
+    gh missing, offline or past its time: never a skip); `trust` the trust files it is verified against offline (a
+    container's image, Windows' trust folder), else online."""
     def verify(zip_path):
-        why = attestation.gh_refusal(zip_path, repo, signer, trusted_root, run)
+        why = attestation.gh_refusal(zip_path, repo, signer, trust, run)
         if why:
             raise ReleaseRefused(why)
     return verify

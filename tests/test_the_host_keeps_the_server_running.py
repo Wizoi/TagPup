@@ -914,6 +914,9 @@ class TheHost(unittest.TestCase):
         windows = hosts.environment(self.installed, self.home.root, machine, self.tools, {"SYSTEMROOT": "/windows"},
                                     container=False)
         self.assertNotIn(serving.CONTAINER, windows, "set by the host of a container alone")
+        self.assertEqual(self.tools, windows[deploy.TOOLS_VARIABLE], "on Windows an install finds the installer's trust "
+                                                                     "folder by it (#6848)")
+        self.assertNotIn(deploy.TOOLS_VARIABLE, given, "a container's trust is the image's")
 
     def test_at_a_containers_local_door_the_sidecars_name_is_refused(self):
         """The line that refuses it is security.refusal's, the Host; the sidecar's serve file is L9's test."""

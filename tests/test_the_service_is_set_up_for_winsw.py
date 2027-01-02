@@ -38,6 +38,7 @@ import own_home  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup.core import processes, serving  # noqa: E402
+from tagpup import deploy  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 
 VERSION = "20261227-101100-aaaaaaaaaaaa"
@@ -69,6 +70,15 @@ class TheService(unittest.TestCase):
             os.makedirs(os.path.join(self.tools, folder), exist_ok=True)
             with open(os.path.join(self.tools, folder, name + ".exe"), "wb") as handle:
                 handle.write(b"MZ a stand-in for " + name.encode())
+        run, gh = processes.run, os.path.join(self.tools, "gh", "gh.exe")
+
+        def trusted_root(args, **kwargs):   # the stand-in gh gives a trust root; any other program runs
+            if args[0] == gh:
+                return subprocess.CompletedProcess(args, 0, "{}\n", "")
+            return run(args, **kwargs)
+        patched = mock.patch.object(processes, "run", trusted_root)
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def service(self, apply=True, sha256=FAKE_SHA256, destination=None, winsw=True, tools=None):
         return install_app.install_service(destination or self.installed, self.home.root, sys.executable, 8095,
@@ -136,7 +146,8 @@ class TheService(unittest.TestCase):
         for private in (socket.gethostname(), os.environ.get("USERDOMAIN"), "tailnet", ".ts.net"):
             if private:
                 self.assertNotIn(private.lower(), text.replace(self.home.root, "<home>").lower())
-        self.assertEqual(["host", "service"], sorted(set(os.listdir(self.tools)) - {"uv.exe", "gh", "ffmpeg"}))
+        self.assertEqual(["host", "service", deploy.TRUST],
+                         sorted(set(os.listdir(self.tools)) - {"uv.exe", "gh", "ffmpeg"}))
         self.assertIn("says why in WinSW's log there (%s)" % os.path.join(self.installed, install_app.SERVICE),
                       self.said[-1], "where a service that stops at once is read")
         self.assertIn("this command does not check it", self.said[-1], "the tools folder's rights are the ps1's to set")
