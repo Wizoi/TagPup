@@ -302,31 +302,54 @@ class TheRunbook(unittest.TestCase):
                         compose.FIRST_START.index("docker compose up -d"))
 
     def test_the_public_door_opened_and_shut_reaches_the_running_tagpup(self):
-        """The host reads machine.json once, at its start: each switch copies it, then restarts TagPup. Opening starts
+        """The host reads machine.json once, at its start: each switch copies it, then recreates TagPup. Opening starts
         the Funnel after TagPup listens; shutting removes the Funnel first, which `up` would leave running."""
         door = self.section("The public door (Funnel)")
-        copy, restart = compose._copy(compose.MACHINE), "docker compose restart tagpup"
+        copy = compose._copy(compose.MACHINE)
         self.assertIn("\n".join(compose.OPEN), door)
         self.assertIn("\n".join(compose.CLOSE), door)
-        self.assertEqual([copy, restart, "docker compose up -d"], list(compose.OPEN))
-        self.assertEqual(["rm --stop --force tailscale-funnel", copy, restart],
+        self.assertEqual([copy] + list(compose.TAKE), list(compose.OPEN))
+        self.assertEqual(["rm --stop --force tailscale-funnel", copy] + list(compose.TAKE),
                          [compose.CLOSE[0].split("%s " % compose.FUNNEL_PROFILE, 1)[1]] + list(compose.CLOSE[1:]))
         self.assertNotIn("--remove-orphans", self.runbook, "a service under an inactive profile is no orphan")
+
+    PUBLIC = ["--public-name", "tagpup-door", "--funnel-authkey-file", "/srv/funnel.authkey"]
+
+    def printed(self, folder, *extra):
+        """What set-up printed, into `folder`, given the runbook's values and `extra`."""
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.assertEqual(0, compose.main(
+                ["set-up", "--to", folder, "--repo", "example-owner/TagPup", "--name", "tagpup-nas", "--tailnet",
+                 "example-tailnet.ts.net", "--photos", "/mnt/tank/Pictures", "--photos-gid", "3000", "--key-file",
+                 "/srv/tagpup.key", "--authkey-file", "/srv/tailscale.authkey"] + list(extra)))
+        return printed.getvalue()
 
     def test_set_up_prints_the_steps_of_the_switch_it_wrote(self):
         folder = tempfile.mkdtemp(prefix="tagpup_set_up_")
         self.addCleanup(__import__("shutil").rmtree, folder, True)
-        common = ["set-up", "--to", folder, "--repo", "example-owner/TagPup", "--name", "tagpup-nas", "--tailnet",
-                  "example-tailnet.ts.net", "--photos", "/mnt/tank/Pictures", "--photos-gid", "3000", "--key-file",
-                  "/srv/tagpup.key", "--authkey-file", "/srv/tailscale.authkey"]
-        for extra, steps in (([], compose.CLOSE),
-                             (["--public-name", "tagpup-door", "--funnel-authkey-file", "/srv/funnel.authkey"],
-                              compose.OPEN)):
-            printed = io.StringIO()
-            with contextlib.redirect_stdout(printed):
-                self.assertEqual(0, compose.main(common + extra))
-            self.assertIn(" && ".join(compose.FIRST_START), printed.getvalue())
-            self.assertIn(" && ".join(steps), printed.getvalue())
+        for extra, steps in (([], compose.CLOSE), (self.PUBLIC, compose.OPEN)):
+            printed = self.printed(folder, *extra)
+            self.assertIn(" && ".join(compose.FIRST_START), printed)
+            self.assertIn(" && ".join(steps), printed)
+
+    def test_a_channel_changed_on_a_running_tagpup_is_taken_by_the_steps_printed(self):
+        """The owner re-runs set-up with `--channel prerelease` on a TagPup running `latest` and follows the steps it
+        prints. The channel is the service's command (.env), as the photos folder is its mount and the group its
+        group_add: a restart keeps the container's old definition, and the host, given a machine.json naming another
+        channel than its command, fetches nothing and stays idle. So the steps recreate TagPup after the copy (the new
+        definition and the new machine.json read together), and end in `up -d` (a sidecar whose definition changed)."""
+        folder = tempfile.mkdtemp(prefix="tagpup_set_up_")
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        self.printed(folder)
+        for extra in ([], self.PUBLIC):
+            printed = self.printed(folder, "--channel", "prerelease", *extra)
+            self.assertEqual("prerelease", deploy.machine(os.path.join(folder, "home")).channel)
+            steps = printed.split("A TagPup already running takes it with: ", 1)[1].splitlines()[0].split(" && ")
+            self.assertNotIn("docker compose restart tagpup", steps, "a restart keeps the old command")
+            self.assertLess(steps.index(compose._copy(compose.MACHINE)),
+                            steps.index("docker compose up -d --force-recreate tagpup"), extra)
+            self.assertEqual("docker compose up -d", steps[-1], extra)
 
 
 class TheImage(unittest.TestCase):

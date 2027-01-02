@@ -91,6 +91,11 @@ are more mounts: a `compose.override.yaml` of your own adding each under `/photo
 `machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
 start, or TagPup refuses them.
 
+Set-up run again on a running TagPup (another channel, photos folder, group or key) prints the steps that take it, the
+ones below under "The public door": each recreates TagPup, which reads the new `.env` and `machine.json` together, then
+runs `docker compose up -d` for every other service whose definition changed. A `docker compose restart` alone keeps the
+container's old definition: with another channel it stops, saying machine.json and the service disagree on the channel.
+
 ## Its network
 
 `compose.yaml` puts TagPup and its sidecars on one bridge network of the compose project (`tagpup_tagpup`), the subnet
@@ -132,13 +137,13 @@ the second layer.
 ## The public door (Funnel)
 
 The public door is opened and shut by set-up, which writes the Funnel profile and the public name together, and the
-steps it prints, which take its machine.json into the home volume: TagPup reads it once, at its start, so each ends in
-a restart of TagPup. Opening, TagPup is restarted before the Funnel sidecar starts, so the Funnel has a listener:
+steps it prints, which take its machine.json into the home volume: TagPup reads it once, at its start, so each
+recreates TagPup. Opening, TagPup is recreated before the Funnel sidecar starts, so the Funnel has a listener:
 
 ```
 python3 compose.py set-up ... --public-name <public name> --funnel-authkey-file $PWD/tailscale-funnel.authkey
 docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
-docker compose restart tagpup
+docker compose up -d --force-recreate tagpup
 docker compose up -d
 ```
 
@@ -153,14 +158,15 @@ docker exec -it -e TAGPUP_HOME=/var/lib/tagpup/home -e TAGPUP_SERVERS=/var/lib/t
 
 The switch it sets is in the home volume and survives a recreate. Closing stops neither the Funnel sidecar nor its
 name. Removing the door is set-up without `--public-name` and the steps it prints: the Funnel sidecar removed first (a
-service whose profile is no longer active is left running by `up`), then TagPup restarted on a machine.json that names
+service whose profile is no longer active is left running by `up`), then TagPup recreated on a machine.json that names
 no public host:
 
 ```
 python3 compose.py set-up ...
 docker compose --profile funnel rm --stop --force tailscale-funnel
 docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
-docker compose restart tagpup
+docker compose up -d --force-recreate tagpup
+docker compose up -d
 ```
 
 The Funnel's machine stays in the tailnet, offline, until you remove it in the admin console (Machines).

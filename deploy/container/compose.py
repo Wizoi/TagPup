@@ -16,7 +16,9 @@ compose file's values) and the home's two files, `home/machine.json` and `home/m
 beside this file. The Funnel profile and TAGPUP_PUBLIC_HOST are one switch here: `--public-name` writes both, its
 absence neither (a profile without the name has no listener; a name without the profile makes the resource watch
 alert the phone for good). The home is a volume, and the host reads its machine.json once, at its start: set-up prints
-the steps that take what it wrote there (FIRST_START, OPEN, CLOSE), which docs/CONTAINER.md gives as they are.
+the steps that take what it wrote there (FIRST_START, OPEN, CLOSE), which docs/CONTAINER.md gives as they are. A set-up
+on a running TagPup is taken by TAKE alone: `.env` is the services' definition (the channel TagPup's command, the photos
+its mount), which a restart never reads again.
 
 Set-up is the standard library alone: it runs on a NAS's own python3, with no checkout, so its constants are TagPup's
 spelled here, tests/test_the_container_is_defined_safely.py holding each equal. The compose file is generated in a
@@ -60,13 +62,16 @@ def _copy(file):
 #: The first start: the home's two files into the home volume before TagPup first starts (never mounted: TagPup writes
 #: machine_roots.json, and a later set-up's copy of it is not taken).
 FIRST_START = ("docker compose create", _copy(MACHINE), _copy(ROOTS), "docker compose up -d")
-#: The public door opened on a running TagPup: the doors' machine.json into the volume, TagPup restarted to read it (its
-#: definition is unchanged, so compose leaves it running), then the Funnel sidecar started, with a listener to reach.
-OPEN = (_copy(MACHINE), "docker compose restart tagpup", "docker compose up -d")
-#: The public door shut: the Funnel sidecar removed first (a service under a profile no longer active is no orphan, so
-#: `up` leaves it running), then TagPup restarted on the machine.json that names no public host.
-CLOSE = ("docker compose --profile %s rm --stop --force tailscale-funnel" % FUNNEL_PROFILE, _copy(MACHINE),
-         "docker compose restart tagpup")
+#: What takes a set-up on a running TagPup, once machine.json is copied: TagPup recreated, reading the new `.env` and the
+#: new machine.json together (a restart keeps the container's old command, and the host stops idle on a channel changed
+#: in machine.json alone; a plain `up` leaves a TagPup whose definition is unchanged running on the old machine.json),
+#: then every other service whose definition changed, and the Funnel sidecar started once TagPup has a listener.
+TAKE = ("docker compose up -d --force-recreate tagpup", "docker compose up -d")
+#: The public door opened, or another set-up with it: the doors' machine.json into the volume, then TAKE.
+OPEN = (_copy(MACHINE),) + TAKE
+#: The public door shut, or another set-up without it: the Funnel sidecar removed first (a service under a profile no
+#: longer active is no orphan, so `up` leaves it running), then the machine.json that names no public host, then TAKE.
+CLOSE = ("docker compose --profile %s rm --stop --force tailscale-funnel" % FUNNEL_PROFILE, _copy(MACHINE)) + TAKE
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
