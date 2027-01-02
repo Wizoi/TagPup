@@ -586,7 +586,7 @@ function Set-KeyFolder {
     $said = "$Granted, and $Account may read it; no Users"
     if (-not (Test-Path -LiteralPath $folder)) {   # made with its rights, never a moment with <Tools>'
         [IO.Directory]::CreateDirectory($folder, (New-KeySecurity)) | Out-Null
-        Say "key          $folder  (made now, $said: install_app.py makes $KeyName in it)"
+        Say "key          $folder  (made now, ${said}: install_app.py makes $KeyName in it)"
         return
     }
     [IO.Directory]::SetAccessControl($folder, (New-KeySecurity))

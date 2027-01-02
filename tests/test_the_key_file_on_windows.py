@@ -18,6 +18,7 @@ Windows only: the key's rights are Windows'. A test's key is its home's (tagpup.
 owner's %LOCALAPPDATA%. Google and Microsoft are faked in-process (tests/test_connecting_accounts.FakeServices).
 Fictional names and example.org only.
 """
+import contextlib
 import json
 import os
 import re
@@ -170,8 +171,6 @@ class TheDesktopsKey(OnTheOwnersPC):
         self.assertIsNone(sealing.refusal())   # made again
         icacls(self.key, "/grant", "*%s:R" % USERS)
         self.assertEqual(sealing.WINDOWS_OTHERS % (self.key, USERS), self.start_refused())
-        oauth_clients.save(self.folder, "google", CLIENTS["google"][0], CLIENTS["google"][1], asker=None,
-                           accounts_file=self.accounts) if False else None
         os.remove(self.key)
         os.makedirs(self.key)
         self.assertEqual(sealing.WINDOWS_NOT_A_FILE % self.key, self.start_refused())
@@ -195,7 +194,7 @@ class TheServersKey(unittest.TestCase):
         with open(INSTALLER, encoding="utf-8") as handle:
             script = handle.read()
         taken = []
-        for start in VALUES + tuple("function %s" % name for name in FUNCTIONS):
+        for start in tuple("function %s" % name for name in FUNCTIONS) + VALUES:   # a value may call one
             found = re.search(r"^%s" % re.escape(start), script, re.M)
             self.assertIsNotNone(found, "the installer's %s moved" % start)
             depth, end = 0, found.start()
@@ -230,6 +229,16 @@ class TheServersKey(unittest.TestCase):
                 rights[where][1][sid] = (int(mask), inherited == "True")
         return done.stdout, rights
 
+    def as_the_service(self):
+        """The key read as the service reads it: its account this process's, and this test's account (the owner of what
+        an unelevated run makes, the ps1's $Owner) standing where an elevated install's Administrators stands."""
+        test_account = sealing._me(*sealing._windows())
+        stack = contextlib.ExitStack()
+        stack.enter_context(mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}))
+        stack.enter_context(mock.patch.object(sealing, "_me", lambda *_: self.service))
+        stack.enter_context(mock.patch.object(sealing, "WINDOWS_TRUSTED", sealing.WINDOWS_TRUSTED + (test_account,)))
+        return stack
+
     def test_the_names_are_one_in_the_package_the_host_and_the_installer(self):
         self.assertEqual((sealing.KEY_FOLDER, sealing.KEY_NAME, sealing.KEY_VARIABLE),
                          (deploy.KEY_FOLDER, deploy.KEY_NAME, deploy.KEY_VARIABLE))
@@ -253,13 +262,9 @@ class TheServersKey(unittest.TestCase):
         with self.assertRaises(sealing.NoKey) as refused:   # an Install-TagPup.ps1 older than this release ran it
             sealing.put_installers_key(self.key)
         self.assertIn("its folder, which Install-TagPup.ps1 makes, is not there", str(refused.exception))
-        os.makedirs(os.path.join(self.tools, "gh"))
-        planted = os.path.join(self.tools, "gh", "gh.exe")
-        with open(planted, "wb") as handle:
-            handle.write(b"gh")
         said, rights = self.set_by_the_installer("Set-Tools", "Set-KeyFolder")
         self.assertIn("key          %s  (made now" % self.folder, said)
-        protected, entries = rights[self.folder]
+        protected, entries = rights[self.folder][0], dict(rights[self.folder][1])
         self.assertTrue(protected, "the key's folder inherits nothing of <Tools>'")
         self.assertEqual(0x120089, entries.pop(self.service)[0], "the service's account reads it alone")
         self.assertEqual({SYSTEM, ADMINISTRATORS}, {SYSTEM, ADMINISTRATORS} & set(entries))
@@ -270,14 +275,18 @@ class TheServersKey(unittest.TestCase):
         with open(self.key, "rb") as handle:
             made = handle.read()
         self.assertEqual(sealing.KEY_BYTES, len(made))
-        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}):
+        with self.as_the_service():
             self.assertEqual(made, sealing._key(), "what the service reads")
         self.assertEqual("kept", sealing.put_installers_key(self.key), "run again: never made anew")
 
         # A right given since, on the key and on a program: the reset of <Tools> passes the key by, as it is ...
+        os.makedirs(os.path.join(self.tools, "gh"))
+        planted = os.path.join(self.tools, "gh", "gh.exe")
+        with open(planted, "wb") as handle:   # as a run of the installer puts it
+            handle.write(b"gh")
         icacls(self.key, "/grant", "*%s:R" % USERS)
         icacls(planted, "/grant", "*%s:F" % USERS)
-        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}):
+        with self.as_the_service():
             self.assertEqual(sealing.WINDOWS_OTHERS % (self.key, USERS), sealing.refusal(), "refused meanwhile")
         _, again = self.set_by_the_installer("Set-Tools")
         self.assertEqual(rights[self.folder], again[self.folder], "the key's folder never reset to <Tools>' rights")
@@ -289,8 +298,8 @@ class TheServersKey(unittest.TestCase):
         self.assertEqual(rights[self.folder], again[self.folder])
         self.assertEqual(set(rights[self.folder][1]), set(again[self.key][1]))
         self.assertTrue(all(inherited for _, inherited in again[self.key][1].values()), again[self.key])
-        with open(self.key, "rb") as handle:
-            self.assertEqual(made, handle.read(), "the key is never made anew or removed")
+        with self.as_the_service():
+            self.assertEqual(made, sealing._key(), "the key is never made anew or removed, and read again")
 
     def test_a_key_left_short_is_made_again_and_a_folder_at_its_name_is_refused(self):
         os.makedirs(self.folder)
