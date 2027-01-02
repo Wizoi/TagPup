@@ -51,7 +51,7 @@ from tagpup.core import library as libraries
 from tagpup.core.idle import IdleCaches
 from tagpup.core.per_library import PerLibrary
 from tagpup.deploy import updater
-from tagpup.files import field_values, images, recycle_bin
+from tagpup.files import field_values, images
 from tagpup.ml import gpu
 from tagpup.jobs import identify as identify_jobs
 from tagpup.jobs import indexing as indexing_jobs
@@ -410,23 +410,9 @@ def resource_watch(runtime, writer, *, ports, work, kept=dict, sweep_writer=None
 
 
 def watched_disks(data):
-    """The resource watch's `disks()` (tagpup.jobs.resource_watch): [(word, folder)], the home's data folder `data` and,
-    where the recycle copies (recycle_bin.mirror_root) are on another volume, Downloads, which holds them: one look a
-    disk. Asked at each look, so a Downloads moved is followed. Downloads is handed as its nearest folder that is there,
-    and handed in too when Windows cannot say a folder's volume: the home's look waits on no answer about Downloads, and a
-    drive that is away is said by the look that cannot read it."""
-    def disks():
-        found = [(resource_watch_job.HOME, data)]
-        if os.name != "nt":
-            return found    # no copies waiting to be recycled off Windows: a delete is kept in the TagPup bin
-        try:
-            apart = recycle_bin.bin_volume(recycle_bin.mirror_root()) != recycle_bin.bin_volume(data)
-        except (OSError, AttributeError, ValueError):   # bin_volume's: Windows cannot say
-            apart = True
-        if apart:
-            found.append((resource_watch_job.DOWNLOADS, recycle_bin.nearest_existing(recycle_bin.downloads_folder())))
-        return found
-    return disks
+    """The resource watch's `disks()` (tagpup.jobs.resource_watch): [(word, folder)], the home's data folder `data`, one
+    look a disk. The photo roots' disks do not join: TagPup's bin asks at the delete when its cap would be passed."""
+    return lambda: [(resource_watch_job.HOME, data)]
 
 
 def folder_watcher(libraries, sync_with, **timings):

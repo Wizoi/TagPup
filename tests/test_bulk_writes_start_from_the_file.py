@@ -32,6 +32,7 @@ from tagpup.files import shares
 from tests import oracle
 from tagpup.services import file_changes, tagging
 from tagpup.services import roots as roots_service
+from tagpup.services import settings as library_settings
 
 EXISTING = ["Beach", "Holiday/Summer"]
 
@@ -213,12 +214,11 @@ class TestASubfolderPhotoIsFoundInTheCache(unittest.TestCase):
         self.assertIn("Sunset", self.cached()["tags"])
 
     def test_delete_removes_its_record(self):
-        # Removed outright here, not sent to this machine's Recycle Bin.
-        def remove(path):
-            os.remove(path)
-            return True
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=remove):
-            status, reply = self.lib.post("/api/photo/delete", {"path": self.photo})
+        # The library rooted at its Photos folder, as the owner sets it: the photo is kept in TagPup's bin there.
+        library_settings.stamp(self.lib.library)        # opened first, as the app opens a library
+        rooted = library_settings.change(self.lib.library, {library_settings.ROOTS: self.lib.photos})
+        self.assertTrue(rooted.ok, rooted.message())
+        status, reply = self.lib.post("/api/photo/delete", {"path": self.photo})
         self.assertEqual(status, 200, reply)
         self.assertIsNone(self.cached())
 

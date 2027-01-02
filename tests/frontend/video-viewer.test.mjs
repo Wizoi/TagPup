@@ -11,8 +11,9 @@
  * edits its record's `writes` names (its title, people, keywords, name and Date Taken: DECISIONS 2026-11-08, A5 (D)
  * REVISED): Rotate is inert with a sentence naming it, a photo stepped to after it has every control back, and a missing one has none (stale.js
  * applyPhotoStale). Its delete is live, as a photo's (DECISIONS 2026-11-08, A5, cut B): a clip playing is stopped before
- * the delete is sent, so the server holds no range of its file open, and shown again when the delete fails. A clip its
- * drive's Recycle Bin would not keep is answered with its name and nothing deleted: the page warns, naming it, and sends
+ * the delete is sent, so the server holds no range of its file open, and shown again when the delete fails. A clip
+ * TagPup's bin would not keep (larger than it keeps, or the bin full) is answered with its name and nothing deleted: the page
+ * warns, naming it, and sends
  * `for_good` only on OK; on Cancel nothing is deleted and the clip plays again (DECISIONS 2026-11-08, 'FOR GOOD'). Fictional
  * names only.
  */
@@ -250,7 +251,7 @@ describe("a video's title, keywords, name and date are edited, its caption is no
     await ctx.settle(40);
     assert.equal(answer.length, 1, "the delete was sent");
     assertStopped(ctx, "while the delete is out");
-    const FAILED = "A copy is in this PC's Recycle Bin, but the original could not be deleted";
+    const FAILED = "Beach_Day_Long_Take.mp4 could not be deleted: the file is in use";
     answer[0](replied(500, { success: false, error: FAILED }));
     await ctx.settle(80);
     assert.equal(alerts.length, 1, "the failure is said");
@@ -271,7 +272,7 @@ describe("a video's title, keywords, name and date are edited, its caption is no
     assert.ok(el(ctx, "btn-delete-photo").hasAttribute("inert"), "inert while the delete is out");
     click(ctx.window, el(ctx, "btn-delete-photo"));
     await ctx.settle(40);
-    assert.equal(deletes(ctx).length, 1, "one delete, one copy into its .partial");
+    assert.equal(deletes(ctx).length, 1, "one delete");
     answer[0](replied(500, { success: false, error: "The file is in use" }));
     await ctx.settle(80);
     ctx.consoleErrors.length = 0;
@@ -279,11 +280,12 @@ describe("a video's title, keywords, name and date are edited, its caption is no
   });
 
   const NOT_KEPT = "Beach_Day_Long_Take.mp4";
-  const REFUSED = "The Recycle Bin of its drive would not keep this file: it is deleted for good only once you confirm it.";
+  const LARGER = "it is larger than the 5% of its disk TagPup keeps of deleted photos (1 MB)";
+  const REFUSED = `${NOT_KEPT} would be deleted for good, not kept in TagPup's bin: ${LARGER}. Nothing was deleted.`;
 
   /**
-   * The delete's replies in turn, as the server sends them (harness.mjs deletedAs): the first a 400 naming the file its
-   * drive's Bin would not keep (`not_kept: [name]`), the second the confirmed delete's. Each route answers once and goes.
+   * The delete's replies in turn, as the server sends them (harness.mjs deletedAs): the first a 400 naming the file
+   * TagPup's bin would not keep (`not_kept: [name]`), the second the confirmed delete's. Each route answers once and goes.
    */
   function answersInTurn(ctx, replies) {
     for (const reply of [...replies].reverse()) {
@@ -300,18 +302,18 @@ describe("a video's title, keywords, name and date are edited, its caption is no
     return questions;
   }
 
-  test("a clip its drive's Bin would not keep: the warning names it, and OK alone sends the delete for good", async (t) => {
+  test("a clip larger than TagPup's bin keeps: the warning names it, and OK alone sends the delete for good", async (t) => {
     const ctx = await viewWithAVideo(t);
     answersInTurn(ctx, [
       deletedAs("not_kept", { error: REFUSED, not_kept: [NOT_KEPT], bin_full: 0 }),
-      deletedAs("for_good", { message: "Deleted for good, as you confirmed: the Recycle Bin of its drive would not keep it." }),
+      deletedAs("for_good", { message: `Deleted for good, as you confirmed: ${LARGER}.` }),
     ]);
     const questions = asked(ctx, [true, true]);
     await open(ctx, VIDEO);
     click(ctx.window, el(ctx, "btn-delete-photo"));
     await ctx.settle(120);
     assert.equal(questions.length, 2, "the delete was asked, then the warning");
-    assert.match(questions[1], /deleted for good, not moved to the Recycle Bin/);
+    assert.match(questions[1], /deleted for good, not kept in TagPup's bin/);
     assert.ok(questions[1].includes(NOT_KEPT), "the warning names the file");
     assert.match(questions[1], /Cancel deletes nothing/);
     const sent = deletes(ctx).map((c) => c.body);
@@ -321,25 +323,26 @@ describe("a video's title, keywords, name and date are edited, its caption is no
     assert.equal(sent[1].path, sent[0].path);
     assert.equal(ctx.state.library.activeId, VIDEO + 1, "deleted: the next photo opens");
     assert.ok(!ctx.state.library.ids.includes(VIDEO) || ctx.cardById(VIDEO) === null, "the clip has left the view");
-    assert.equal(status(ctx), "Deleted for good, as you confirmed: the Recycle Bin of its drive would not keep it.",
+    assert.equal(status(ctx), `Deleted for good, as you confirmed: ${LARGER}.`,
       "the status line says what the server did, never Ready");
   });
 
-  test("a share's clip this PC's full Recycle Bin would not keep: asked to delete permanently, OK resends, Cancel sends nothing", async (t) => {
-    // Owner, 2026-11-12: a full Bin asks instead of refusing (tagpup_routes.photo_delete, `bin_full: 1`).
-    const FULL = "Beach_Day_Long_Take.mp4 would be deleted for good, not moved to the Recycle Bin: this PC's Recycle Bin is full.";
+  test("a clip TagPup's full bin would not keep: asked to delete permanently, OK resends, Cancel sends nothing", async (t) => {
+    // Owner, 2026-11-12: a full bin asks instead of refusing (tagpup_routes.photo_delete, `bin_full: 1`).
+    const FULL = `${NOT_KEPT} would be deleted for good, not kept in TagPup's bin: what TagPup keeps of deleted photos on its `
+      + "disk would pass 5% of the disk (1 MB). Nothing was deleted.";
     const ctx = await viewWithAVideo(t);
     answersInTurn(ctx, [
       deletedAs("not_kept", { error: FULL, not_kept: [NOT_KEPT] }),
-      deletedAs("for_good", { message: "Deleted for good, as you confirmed: this PC's Recycle Bin is full." }),
+      deletedAs("for_good"),
     ]);
     const questions = asked(ctx, [true, true]);
     await open(ctx, VIDEO);
     click(ctx.window, el(ctx, "btn-delete-photo"));
     await ctx.settle(120);
     assert.equal(questions.length, 2);
-    assert.match(questions[1], /^The Recycle Bin is full: delete permanently instead\?/);
-    assert.match(questions[1], /a network share/);
+    assert.match(questions[1], /^TagPup's bin is full: delete permanently instead\?/);
+    assert.match(questions[1], /headed for TagPup's bin, which holds as much as its setting lets it/);
     assert.match(questions[1], /cannot be restored/);
     assert.ok(questions[1].includes(NOT_KEPT), "it names the file");
     assert.match(questions[1], /OK deletes it permanently; Cancel deletes nothing\.$/);
@@ -352,7 +355,7 @@ describe("a video's title, keywords, name and date are edited, its caption is no
     await open(kept, VIDEO);
     click(kept.window, el(kept, "btn-delete-photo"));
     await kept.settle(120);
-    assert.match(again[1], /^The Recycle Bin is full/);
+    assert.match(again[1], /^TagPup's bin is full/);
     assert.equal(again.length, 2, "a Cancel is not a failure, yet the page said something after it");
     assert.equal(deletes(kept).length, 1, "Cancel: nothing resent");
     assert.equal(status(kept), "Nothing was deleted.");

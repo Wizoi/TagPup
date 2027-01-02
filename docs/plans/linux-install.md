@@ -39,6 +39,10 @@ Decision for W1, P1, W2, L8w, J1, L1, L2, L4, L5, L6, L7, L8, L9, L10, L11, M1, 
 
 Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #6808 (L7b; the owner's "The image owns them (Recommended)" and "Container now, Windows later (Recommended)") and the owner's answer to #6769 "First sync only records (Recommended)" (M3)
 
+Decision for L9d: main session 2027-01-01, cut from L9 on the owner's answer "a" to L9's B-7/B-11 (DECISIONS 2027-01-01, TagPup a network of its own in the container): the doors' part, product code at every door, merged before the container's files
+
+Uncuttable for L9: owner, 2027-01-01, "mark it uncuttable": the compose test reads the Dockerfile, the bake, the compose file and the image's workflow together; a half leaves a test of a definition that is not there (about 1,300 added with the fix for the owner's "a")
+
 ## What holds already (read from the code, 2026-12-30)
 
 - The release is platform-neutral: one zip, release.json listing every file in `locks/`, SHA256SUMS and the
@@ -61,10 +65,17 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
 - A delete is never an operation History lists or undoes (`store/file_journal.py:65-71`); a delete killed part-way is
   settled by a look at the file (`services/photos.py` `settle_delete`; `store/file_journal.py:65-72`). Convert's and Make smaller's original is
   removed for good, not binned (`services/convert.py`, owner 2026-11-12): unchanged by this plan.
-- Every door binds loopback only, 127.0.0.1 and ::1, and no option widens it (`web/app.py` `bind`, `bind_all`; DECISIONS
-  2026-12-30, the door hardening); in a container the sidecar shares TagPup's network namespace, so it reaches them
-  there, and a `ports:` line or the bridge address reaches nothing (a refused connection). The host asks only the
-  local door (`serving.ask`, through `serving.LOCAL`, no proxy), and the remote doors' own server ends with it.
+- Every door binds loopback only, 127.0.0.1 and ::1 (`web/app.py` `bind`, `bind_all`; DECISIONS 2026-12-30, the door
+  hardening), with one exception (owner, 2027-01-01, L9's B-7/B-11: "a"; DECISIONS 2027-01-01): in a container TagPup
+  has a network namespace of its own, and there the remote and public doors each bind one fixed address on the compose
+  network, named once in `core/serving.py` beside `in_a_container()` and read by the compose generator (never an
+  argument, an option or an environment value; outside a container the arm is never taken) (L9d). The local door stays
+  on loopback, which in its own namespace is TagPup's alone. Only a door's own proxy is trusted for the client's
+  address: one predicate in `web/security.py` (loopback; in a container the tailnet sidecar's fixed address at the
+  remote door, the Funnel sidecar's at the public door); `auth.client_address` reads X-Forwarded-For from that peer
+  alone, every by-hand fallback to the socket address goes through it, and in a container a remote or public door
+  refuses any other peer before it counts a sign-in (L9d). The host asks only the local door (`serving.ask`, through
+  `serving.LOCAL`, no proxy), and the remote doors' own server ends with it.
 - Until a home's accounts file exists, the remote doors answer every request 503 "Sign-in is unavailable"
   (`auth.Door._remote`, before any route's need is read), and the first-admin route is this PC's only
   (`security.THIS_PC_ONLY`). An address-keyed limit already counts an IPv6 client by its /64 (`accounts.address_key`).
@@ -85,7 +96,7 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
 | The account judge | `host.token_facts` (WinDLL) and `host.refusal` (accepts `S-1-5-80-` only), callers `host.py:297`, `install.py:213`, `install_app.py:574` | `tagpup/deploy/account.py` (new; in `HOST_FILES`) | Integration + security | one judge with a Windows arm and a POSIX arm; W2 changes only the Windows arm, J1 writes the POSIX arm | J1, W2 |
 | The server's environment | `host.FROM_WINDOWS`, `environ["SYSTEMROOT"]` (a KeyError off Windows); HOME unowned on a read-only root (`gpu.py:83`, `clip.py:63`) | `host.environment` | Integration | an allow-list: PATH the tools folders + `/usr/bin:/bin`, `HOME` and the caches in the installed volume, `LANG`, `TZ`; no `LD_*`, no `PYTHON*` | L7 |
 | The host's stop and restart | it hears only `KeyboardInterrupt`; exit 0 means "do not restart"; `HOST_CHANGED` exits leaving the server running (`host.py:744`) | `deploy/host.py` + the compose file | Integration | `STOPSIGNAL SIGINT`; in a container a host stopped for the owner stays up idle with its reason said (`restart: unless-stopped`); on `HOST_CHANGED` the server is drained and stopped first; the init in the image's ENTRYPOINT | L7, L9 |
-| The doors in a container | the local door trusts loopback with no sign-in; the host waits on and stops through it (`serving.ask` through `serving.LOCAL`, `host.py:512,791`) | the host's doors | Integration + security | the local door stays, on the container's loopback only, never a serve or Funnel target; `network_mode: host` refused; a request with the tailnet name as Host is refused at the local door | L7, L9 |
+| The doors in a container | the local door trusts loopback with no sign-in; the host waits on and stops through it (`serving.ask` through `serving.LOCAL`, `host.py:512,791`) | the host's doors | Integration + security | TagPup in a network namespace of its own (no `network_mode` on it); the local door stays, on its loopback only, never a serve or Funnel target; the remote and public doors on their fixed addresses, each trusting only its own sidecar; `network_mode: host` refused; a request with the tailnet name as Host is refused at the local door | L7, L9d, L9 |
 | A home or app on the wrong filesystem | WAL is unsafe on CIFS and on WSL2's `/mnt/c`; a share or FUSE volume at 0777 lets any NAS user replace code | the host's start | Data + security | the host refuses an app or home not owned by its euid, with group or other write bits, or on a network or FUSE filesystem, in a sentence; L9 uses named volumes | L7 |
 | A root across two mounts | `services/sync.py:385` `_removable` confirms a root by one file anywhere; an unmounted child dataset reads empty and its rows are removed | `services/sync.py` `_removable` (the one function both removals pass), the fact from `files/shares.py` | Files | each mount under a root confirmed (its mount table line, and it lists) before rows under it are removable; the mounts seen under a root are remembered (the home's `data/mounts/mounts.db`, Data's `store/mounts_seen.py`) and a remembered mount a later sync cannot confirm holds the whole sync not in step, said, retried in an hour, as a share that does not answer; the mount table has one reader, `core/mounts.py` (M1); a root on a network filesystem is refused where a root is added and before the walk, with a sentence (on Linux nothing is a share) (M2) | M1, M2 |
 | Sealed values | `core/dpapi.py`, 2 users (`connected_accounts.py`, `sources/icloud_link.py`); the sign-in providers file | `tagpup/core/sealing.py` (renamed from dpapi) | Integration (Data reviews the stored form) | AES-256-GCM with a key file on both platforms (Q4); L8 adds it and the POSIX arm, L8w switches Windows and deletes DPAPI; sealing also covers the providers file | L8, L8w |
@@ -115,13 +126,19 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
 - **Kept, or asked.** Reuses `NotKept`, `for_good` and the page's "delete for good?" question: asked when the kept
   folder's total plus this delete would pass the cap, when the file is larger than the cap, when the rename would cross
   a filesystem (EXDEV) or is refused, and when the file is under no root (a Just-look file, the 301 unrooted rows).
-  Never a quiet purge of other kept files, never a copy.
+  Never a quiet purge of other kept files, never a copy. A library's roots for the bin are read in one place,
+  `photos._roots_of`: each line of its `library.roots` setting and the place on this machine of each root of its
+  `roots` table, since one live library holds a root row and 1,309 photos in its row form and no `library.roots` line
+  (B2's review, 2027-01-01).
 - **The cap and the age** are two library settings, beside `audit.cap_gb` (`core/validation.py:424`, a `deleted` row in
   `validation.SETTING_GROUPS`, a `LibrarySettings` property beside `audit_cap_gb` in `services/settings.py`; journaled
   by `settings.change`): `deleted.keep_days` 30 and `deleted.cap_percent` 5, the cap judged per kept folder against its
   root's disk (the setting's help says so). The usage is summed from listings once a process (one function of
   `recycle_bin`, through `shares.listing` under `shares.bounded`, never under `db.lock_for`) and counted on; it can only
-  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum.
+  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum. A sum under way is
+  registered and taken out in that one function, `recycle_bin.deleted_bytes`, each sum its own by identity, so two
+  first sums of one kept folder at once (the bulk Delete's question beside a Delete in another tab) both answer, and a
+  file kept meanwhile is added to each (B2's review, 2027-01-01).
 - **Past the age, removed for good**: at each delete (under `file_changes.exclusively`, before the cap is judged) and
   daily as a `SAFETY` job beside snapshots (`jobs/recurring.py`), per library over its own roots. It removes only a
   day folder directly under a kept folder at a `<top>` inside one of the library's own roots, whose name parses, is in
@@ -129,7 +146,9 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
   link or junction, the same `st_dev` as the root; a root that does not answer is skipped, never "empty". Counts go
   to `job_runs`. A server clock set far ahead still expires early: said, not defended. Two libraries on one root
   location: no live instance (0), no rule written for it. A nested root's kept folder is never counted or expired by
-  the outer library.
+  the outer library. A kept file is removed in one place, `recycle_bin._unlink` (a file confirmed for good too), which
+  on Windows takes a read-only file's attribute off first; one it cannot remove (held open) is left and counted, and an
+  expiry that fails never fails the Delete that asked it (B2's review, 2027-01-01).
 - **Never a row, never served.** The walk's one skip (`images.py`, `split_listing`) leaves out the kept folder at any
   depth, and appliance folders (`@eaDir`, `#recycle`, `.zfs`); the watcher and the Folders tab ask the same rule; a
   root at or under a kept folder is refused; a path in a kept folder is refused wherever a photo's bytes are served,
@@ -251,22 +270,33 @@ the one maker.
   `group_add` the photos group the owner makes once (Q13); no Docker socket, never privileged, no `ports:`. The uid
   and gid are the compose file's `user:`, configurable, the NAS apps' convention 568:568 the documented default; the
   judge refuses uid or gid 0, any group 0, and a uid that does not own the app and home volumes.
-- A Tailscale sidecar (Q12), TagPup in its network namespace: the sidecar by digest, userspace mode (no NET_ADMIN), no
-  `--ssh`, no routes, its auth key from a secret file (one-off, tagged), never an environment value or a login URL in
-  the log; its serve config a root-owned read-only file sending 443 to the remote door only. Neither serve nor Funnel
-  can target the local door's port (a test parses the compose file and the serve files). Funnel is a second sidecar
-  under an opt-in profile, to the public door only; docs/CONTAINER.md says a Funnel name appears in the public
-  certificate logs at once, so scanners find the door at once. `tailscale serve` is the TLS proxy TagPup trusts (its
-  cookies are `__Host-` and Secure); that the real client address reaches TagPup through serve and through Funnel is
-  a step of the owner's harness, not assumed. The serve files target `http://127.0.0.1:<port>`, never `localhost`
-  (with no IPv6 loopback `bind` gives 127.0.0.1 alone). The Funnel sidecar is `network_mode: service:<the first
-  sidecar>`, with its own state and socket; the compose test asserts it and that its only target is the public port.
-  The Funnel profile and `TAGPUP_PUBLIC_HOST` are one switch in the generator (the profile without the name has no
-  listener; the name without the profile makes the resource watch alert the phone for good). docs/CONTAINER.md says
-  the fast close is Admin > Status or the CLI by `docker exec -it` (the switch file is in the home volume and
-  survives a recreate), and that closing stops neither the sidecar nor its name, while `--profile` down does. The
-  local door's refusal of a request from the sidecar rests on `security.refusal` (the Host) and the serve-file test:
-  L7 and L9 name those two lines and claim nothing more.
+- A Tailscale sidecar (Q12), TagPup in a network namespace of its own (owner, 2027-01-01, L9's B-7/B-11: "a"; a
+  userspace sidecar forwards a tailnet connection on any port to its own 127.0.0.1, so TagPup never shares its
+  namespace): one ordinary bridge network of the compose project, not `internal` (the updater, phone alerts and the
+  sidecars need egress), a fixed subnet and a fixed address for TagPup and for each sidecar, the constants
+  `core/serving.py`'s (L9d), which the generator reads; no service has a `network_mode`. The sidecar by digest,
+  userspace mode (no NET_ADMIN), no `--ssh`, no routes, no `TS_LOCAL_ADDR_PORT`, `TS_SOCKS5_SERVER` or
+  `TS_OUTBOUND_HTTP_PROXY_LISTEN`, its auth key from a secret file (one-off, tagged), never an environment value or a
+  login URL in the log; its serve config a root-owned read-only file sending 443 to the remote door only. Neither
+  serve nor Funnel can target the local door's port (a test parses the compose file and the serve files). Funnel is a
+  second sidecar under an opt-in profile, to the public door only, on the network with a fixed address of its own (not
+  `network_mode: service:`), so the public door tells it from the first, with its own state and socket;
+  docs/CONTAINER.md says a Funnel name appears in the public certificate logs at once, so scanners find the door at
+  once. `tailscale serve` is the TLS proxy TagPup trusts (its cookies are `__Host-` and Secure); only a door's own
+  sidecar is trusted for the client's address, and in a container any other peer at a remote or public door is refused
+  (L9d). The serve files target the doors by service name (`http://tagpup:<port>`), never 127.0.0.1 or the local
+  door's port. That this digest's serve takes a named, non-loopback backend, that the client's address reaches TagPup
+  through serve and through Funnel, and that B-7's request from a second tailnet device to the local door's port is
+  refused, are steps of the owner's harness before the image is published, not assumed (the fallback inside the
+  decision: TagPup's fixed address). The compose test asserts the three addresses on one non-internal network, no
+  `network_mode`, no `ports:`, and that the Funnel's only target is the public port. The Funnel profile and
+  `TAGPUP_PUBLIC_HOST` are one switch in the generator (the profile without the name has no listener; the name without
+  the profile makes the resource watch alert the phone for good). docs/CONTAINER.md says the fast close is Admin >
+  Status or the CLI by `docker exec -it` (the switch file is in the home volume and survives a recreate), and that
+  closing stops neither the sidecar nor its name, while `--profile` down does. The local door is out of the sidecars'
+  reach because it listens on TagPup's own loopback; it still refuses every proxy header and a remote name as Host
+  (`security.refusal`, `own_browser`). A fixed subnet that collides with one of the NAS's own networks fails `docker
+  compose up` with Docker's own error; docs/CONTAINER.md names it (live 0: no set-up value).
 - The key file (Q4) a compose secret: `sealing` refuses a key that is not a regular 32-byte file, has group or other
   bits, is writable by TagPup, or lies on a volume's device; set-up says `chown <uid>`, `chmod 0400`, and that the key
   needs a backup of its own, outside the home's (lose it and every connected account reconnects). L8 states whether
@@ -279,7 +309,7 @@ the one maker.
 
 ## The units
 
-Each one concern, about 1,200 added lines or fewer; `dependsOn` names the units whose code it builds on and every
+Each one concern, about 2,000 added lines or fewer (1,200 until 2027-01-01); `dependsOn` names the units whose code it builds on and every
 unit whose files overlap its own. `tests/owners.py`, `tests/shipped_sources.py` and the charter Scope are appended by
 many: the ids are pre-assigned here, and the merge keeps both sides.
 
@@ -308,10 +338,11 @@ Uncuttable for B1: owner, 2027-01-01, "Merge whole": the kept arm, the walk's sk
 | L10 | The watcher on inotify | `jobs/watching.py`, `tests/test_on_linux_the_watcher.py` | B1, M1 | Files | F26 |
 | B2 | One path for every delete | `files/recycle_bin.py` (the Windows Bin removed), `files/shares.py` (drive kind and `nearest_existing` moved in), `services/selection.py`, `store/selection_folders.py`, `services/bulk_edit.py`, `services/file_only.py`, `services/photos.py`, `services/libraries.py`, `services/storage.py` (the `recycle` row, `UNDER_ONEDRIVE`), `runtime.py` and `jobs/resource_watch.py` (the `DOWNLOADS` disk and its warning), `web/tagpup_routes.py`, `config.py`, `store/journal.py`, the pages' words, `web/activity/storage.js`, the SPEC's storage answer, the delete tests, `tests/test_a_disk_running_low_warns_the_admin.py`, `tests/test_the_admin_sees_what_tagpup_keeps_on_disk.py`, `tests/test_the_admin_sees_the_storage_section_in_a_browser.py`, `tests/test_a_delete_in_a_browser.py` | B1, L5, M1, M2 | Files, Data, Media, Integration, security | F22 lifted |
 | B3 | The bin on the Settings page: its settings, what it holds, emptying it | the Settings page's module (`web/workbench/settings.js` and a module of its own beside it), the service beside the delete in `services/photos.py` ("this library's kept folders", list and empty), the two routes (`GET /api/deleted`, `POST /api/deleted/empty`, ADMIN; the SPEC), its scenario test, its `_in_a_browser` test | B2 | Files, Data, Integration, security | F28 |
-| L9 | The image and its compose file | `deploy/container/` (the image's definition, the compose file and its generator, the sidecar's serve files, sample `machine.json` and `machine_roots.json`), the image's workflow, `docs/CONTAINER.md`, `tests/test_the_container_is_defined_safely.py` | L7, L7b, L8, P1, M1 | Integration, Media, security | I93 |
+| L9d | The doors in a container's own network | `core/serving.py` (the fixed addresses beside `in_a_container()`), `web/app.py` (`bind_all`: in a container the remote and public doors on their addresses, the local door on loopback), `web/security.py` (one predicate: a door's own proxy), `web/auth.py` (`client_address`, `Door`, `_count`), `web/share_routes.py` (its socket-address fallback through the one rule), `tests/test_local_server_socket.py`, `tests/test_the_remote_door.py` | L7 | Integration, security | I137 |
+| L9 | The image and its compose file | `deploy/container/` (the image's definition, the compose file and its generator, the sidecar's serve files, sample `machine.json` and `machine_roots.json`), the image's workflow, `docs/CONTAINER.md`, `tests/test_the_container_is_defined_safely.py` | L7, L7b, L8, P1, M1, L9d | Integration, Media, security | I93 |
 | L11 | GitHub's proof | `.github/workflows/tests.yml`, `release.yml`, `tools/run_tests.py`, `tests/test_a_release_is_built_from_a_commit.py` (its tier tests and the smoke's place) | L9, P1 | Integration | - |
 
-The chains: Windows W1 -> P1 -> W2 (after L7 and L7b, whose host files it shares) -> L8w; Linux {J1 after W1, L4, L5, L6, S1, M1} -> L7 -> L7b -> L9 -> L11; the bin
+The chains: Windows W1 -> P1 -> W2 (after L7 and L7b, whose host files it shares) -> L8w; Linux {J1 after W1, L4, L5, L6, S1, M1} -> L7 -> L7b -> L9d -> L9 -> L11; the bin
 L1 -> L2 -> B1 -> M1 -> M2 -> B2 -> B3, L10 and M3 after M1. L1, L4, L5, L6, L8, M1 and S1 start at once; the Linux chain waits on
 W1 (J1, P1) but never on W2. Contract rows (`docs/domains/integration-contracts.md`): 75 and 105 (the image as a drop writer, the judge's new name), 15, 19,
 98; new rows 118 for S1 (Integration -> Data: the accounts file), 119 and 120 for B1, 121 for M1 (Files sync -> Files shares and Data's mounts file), and contract 3
@@ -340,6 +371,9 @@ instance); a pre-move check (a one-off: rows under no root, modified times kept 
   deadline (L4, L7); an older TagPup after a rollback walking a kept folder is caught by the doctor (B1).
 - What the owner sees: every refusal is a sentence naming the fix (started as root, a home on a network filesystem,
   ffmpeg missing, a lock missing for the platform, a mount not there, a delete the bin will not keep).
+- Two at once, in the container: a tailnet device's connection to any port of a sidecar's tailnet address reaches no
+  TagPup door but the one serve names; a peer on the compose network or the Docker host that is not a door's own
+  sidecar is refused at the remote and public doors, and its X-Forwarded-For is never read (L9d, L9).
 
 ## How it is proven
 
@@ -464,6 +498,9 @@ Passthrough, as Immich's NAS guide sets) keeps its group and mode. The harness a
 - #6769 (2027-01-01, the first whole sync on Linux): "First sync only records (Recommended)". The container's
   Python packages (2027-01-01, L7b): "The image owns them (Recommended)"; the same exposure on Windows: "Container
   now, Windows later (Recommended)".
+- L9's B-7/B-11 (2027-01-01, how a tailnet device is kept off the container's local door; (a) its own network, (b) a
+  secret on the local door, (c) kernel tun with NET_ADMIN, (d) the doors on 127.0.0.2): "a".
+- L9's size (2027-01-01, about 1,300 lines with the fix; Uncuttable or the test file cut): "mark it uncuttable".
 
 Taken by the rules in the planning run, for the owner to see before go: the cap is judged per kept folder (a library
 setting; no library reads another's roots); a delete of a file under no root asks "delete for good?"; the 2 GB clip

@@ -1,24 +1,25 @@
 """A Delete cut short is finished, or left alone, by the next settle (scenario F8; docs/plans/one-write-path.md, cut 1a).
 
 The owner clicks Delete on a photo of a folder the library holds. The Delete is ONE change of the file journal
-(file_journal.DELETE, internal: History never lists it, Undo says the Recycle Bin is the way back), planned, its file
-marked `writing` as the Bin step begins, and marked done in the transaction that removes the photo's rows. It runs under
+(file_journal.DELETE, internal: History never lists it, Undo says TagPup's bin is the way back), planned, its file
+marked `writing` as the bin step begins, and marked done in the transaction that removes the photo's rows. It runs under
 the lock of changes of photo files, so a Delete waits for a chunk of a write under way. The server is killed between the
-Bin and the rows, or between the Bin's copy (a share with no Bin goes through this PC) and the original's removal; or a
-share stops answering part-way; or an update stops a Delete it had planned and not begun. The next settle looks at each
+bin and the rows, or between the move's link and its unlink (a move off Windows, names.move); or a share stops
+answering part-way; or an update stops a Delete it had planned and not begun. The next settle looks at each
 file the Delete left `writing`: gone, its rows go; there, it is sent again; on a share that does not answer, it waits. A
 Delete planned and never begun is withdrawn, nothing deleted (the owner's answer 4), whoever released it: a settle stopped
 by an update releases one a dead process planned, as a clean stop would (#3256; a bulk Delete's resume after a clean stop,
 by a count of its own in the change: test_a_bulk_delete_stopped_part_way). A file left `writing` is sent again only while it is the file the Delete stamped:
 another put at its path meanwhile is withdrawn, its row and faces kept (#3257). A Delete the share stopped answering for
 says, in the route's reply the page shows, that it is done when the share answers (#3258). A photo of a folder the library
-does not hold (Just look) has no record.
+does not hold (Just look), under its root, is kept in TagPup's bin with no record.
 
 Fails on the old code: tagpup.services.photos had no `_reached`, no plan and no lock -- the kill tests stop nowhere, a
 Delete beside a held lock runs at once (test_a_delete_waits_for_the_chunk_that_holds_the_lock), and a Delete whose rows
-step failed left the rows of a photo the Bin holds with nothing to finish it (test_killed_after_the_bin_...).
+step failed left the rows of a photo the bin holds with nothing to finish it (test_killed_after_the_bin_...).
 
-The Recycle Bin is the test's (send_to_recycle_bin stood in for), and the Downloads folder the test home's.
+The library is rooted at its Pictures folder, so TagPup's bin is the test's own; recycle_bin.delete_file is watched (`binned`),
+stood in for only where a test makes it fail.
 """
 import os
 import socket
@@ -34,14 +35,17 @@ from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
 from tagpup.files import field_values  # noqa: E402
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import recycle_bin, shares  # noqa: E402
+from tagpup.files import names, recycle_bin, shares  # noqa: E402
 from tagpup.services import batches, bulk_edit, file_changes  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.store import db, file_journal, journal  # noqa: E402
 
 #: A process that has gone: no process has this id.
 GONE = "%s:%d:1" % (socket.gethostname(), 0x7FFFFFF0)
+#: The one delete of a file, watched (ADeleteCutShort.recycle), before any test watches it.
+DELETE_FILE = recycle_bin.delete_file
 
 
 class Crash(BaseException):
@@ -60,9 +64,7 @@ class ADeleteCutShort(unittest.TestCase):
         self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
         self.library = self.vl.library
-        self.share = os.path.join(self.vl.pictures, "Share")
         self.binned = []
-        self.crash_in_bin = False
         self.share_gone = False
         stamp_of = shares.stamp_of
         # A share that stops answering does so for every look from then on (away()).
@@ -70,29 +72,29 @@ class ADeleteCutShort(unittest.TestCase):
                                     side_effect=lambda path: shares.UNANSWERED if self.share_gone else stamp_of(path))
         patcher.start()
         self.addCleanup(patcher.stop)
-        for target, name, side in ((recycle_bin, "send_to_recycle_bin", self.recycle),
-                                   (recycle_bin, "no_bin_reason", self.reason)):
-            patcher = mock.patch.object(target, name, side_effect=side)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        os.makedirs(self.vl.pictures, exist_ok=True)
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: self.vl.pictures})
+        self.assertTrue(rooted.ok, rooted.message())
+        recycle_bin.forget_deleted()
+        self.addCleanup(recycle_bin.forget_deleted)
+        patcher = mock.patch.object(recycle_bin, "delete_file", side_effect=self.recycle)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.local_id = self.vl.photo("Local", "IMG_0001.jpg", taken="2024:02:01 10:00:00", real=True, size=(16, 16))
         self.local = self.vl.path_of(self.local_id)
-        self.shared_id = self.vl.photo("Share", "IMG_0002.jpg", taken="2024:02:02 10:00:00", real=True, size=(16, 16))
-        self.shared = self.vl.path_of(self.shared_id)
 
-    # ---- the test's Bin and journal ----------------------------------------------------------
+    # ---- the test's bin and journal ----------------------------------------------------------
 
-    def reason(self, path):
-        return recycle_bin.NETWORK if paths.key(path).startswith(paths.key(self.share)) else None
-
-    def recycle(self, path):
+    def recycle(self, path, for_good=False, keeping=None):
         self.binned.append(path)
-        os.remove(path)
-        if self.crash_in_bin:
-            raise Crash("the copy is in the Bin")
-        return True
+        return DELETE_FILE(path, for_good=for_good, keeping=keeping)
 
-    def away(self, path):
+    def kept(self):
+        """The names TagPup's bin keeps."""
+        return sorted(name for folder, _dirs, files in os.walk(os.path.join(self.vl.pictures, paths.DELETED_FOLDER))
+                      for name in files)
+
+    def away(self, path, for_good=False, keeping=None):
         self.share_gone = True
         raise OSError(64, "The specified network name is no longer available")
 
@@ -173,19 +175,29 @@ class ADeleteCutShort(unittest.TestCase):
         self.assertTrue(self.held(self.local_id))
         self.assertEqual(([], []), (self.changes(), self.files()))
 
-    def test_killed_after_the_copy_is_in_the_bin_and_before_the_original_goes_it_is_sent_again(self):
-        self.crash_in_bin = True
-        with self.assertRaises(Crash):
-            self.delete(self.shared)
-        self.assertTrue(os.path.exists(self.shared), "the original is still on the share")
+    def test_killed_between_the_moves_link_and_its_unlink_it_is_kept_once(self):
+        # A move off Windows is a link to the bin's name, then an unlink of the photo's (names.move): killed between
+        # them, the one file has both names. The next settle sends it again, and the bin's move finds its own link there.
+        real_unlink = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if paths.key(path) == paths.key(self.local):
+                raise Crash("linked into the bin, not yet unlinked")
+            return real_unlink(path, *args, **kwargs)
+
+        with mock.patch.object(names, "BY_LINK", True), mock.patch.object(names.os, "unlink", side_effect=unlink):
+            with self.assertRaises(Crash):
+                self.delete(self.local)
+        self.assertTrue(os.path.exists(self.local), "the photo still has its own name")
+        self.assertEqual(["IMG_0001.jpg"], self.kept(), "and the bin's")
         self.assertEqual(["writing"], [state for (state,) in self.files()])
-        self.crash_in_bin = False
         self.died()
-        self.assertEqual(1, self.settle())
-        self.assertFalse(os.path.exists(self.shared))
-        self.assertFalse(self.held(self.shared_id))
+        with mock.patch.object(names, "BY_LINK", True):
+            self.assertEqual(1, self.settle())
+        self.assertFalse(os.path.exists(self.local))
+        self.assertFalse(self.held(self.local_id))
         self.assertEqual(([], []), (self.changes(), self.files()))
-        self.assertEqual(2, len(self.binned), "a copy each time: the Bin holds the photo twice, never not at all")
+        self.assertEqual(["IMG_0001.jpg"], self.kept(), "kept once, never twice and never not at all")
 
     def test_planned_and_never_begun_then_an_unclean_stop_is_withdrawn_and_nothing_is_deleted(self):
         with mock.patch.object(photo_actions, "_reached", side_effect=crash_at("delete planned")):
@@ -265,7 +277,7 @@ class ADeleteCutShort(unittest.TestCase):
         self.assertFalse(self.held(self.local_id))
 
     def test_a_share_that_stops_answering_leaves_the_delete_writing_until_it_answers(self):
-        with mock.patch.object(recycle_bin, "send_to_recycle_bin", side_effect=self.away):
+        with mock.patch.object(recycle_bin, "delete_file", side_effect=self.away):
             result = self.delete(self.local)
         self.assertFalse(result.ok)
         self.assertEqual(0, result.changed)
@@ -273,18 +285,18 @@ class ADeleteCutShort(unittest.TestCase):
         [(change_id, operation, owner)] = self.changes()
         self.assertEqual((file_journal.DELETE, None), (operation, owner), "released, for a settle")
         self.assertEqual(["writing"], [state for (state,) in self.files()])
-        # History lists nothing; Undo says the way back is the Recycle Bin.
+        # History lists nothing; Undo says the way back is TagPup's bin.
         self.assertEqual([], [entry for entry in journal.history(self.library.path)
                               if entry["operation"] == file_journal.DELETE])
         conn = db.connect(db.readonly_uri(self.library.path), uri=True)
         try:
-            self.assertIn("restore the photo from the Recycle Bin", journal_service.why_not(conn, change_id))
+            self.assertIn("restore the photo by hand from TagPup's bin", journal_service.why_not(conn, change_id))
         finally:
             conn.close()
         # Still away: the settle waits, nothing decided.
         self.assertEqual(0, self.settle())
         self.assertEqual(["writing"], [state for (state,) in self.files()])
-        # It answers: the photo is there, the file the Delete stamped, and is sent to the Bin.
+        # It answers: the photo is there, the file the Delete stamped, and is kept in the bin.
         self.share_gone = False
         self.assertEqual(1, self.settle())
         self.assertFalse(os.path.exists(self.local))
@@ -294,7 +306,7 @@ class ADeleteCutShort(unittest.TestCase):
     def test_a_delete_whose_file_could_not_be_looked_at_sends_nothing_and_promises_nothing(self):
         # No look, no stamp: a settle could not tell this file from another put at its path, so nothing is sent.
         with mock.patch.object(shares, "stamp_of", return_value=shares.UNANSWERED), \
-                mock.patch.object(recycle_bin, "send_to_recycle_bin") as sent:
+                mock.patch.object(recycle_bin, "delete_file") as sent:
             result = self.delete(self.local)
         sent.assert_not_called()
         self.assertFalse(result.ok)
@@ -306,7 +318,7 @@ class ADeleteCutShort(unittest.TestCase):
 
     def test_the_page_is_told_a_delete_the_share_did_not_answer_for_is_done_when_it_answers(self):
         # The route's reply is what the page's alert shows ("Error deleting photo: " + its error; web/tagpup/photo.js).
-        with mock.patch.object(recycle_bin, "send_to_recycle_bin", side_effect=self.away):
+        with mock.patch.object(recycle_bin, "delete_file", side_effect=self.away):
             reply = self.app.test_client().post("/library/api/photo/delete", json={"path": self.local})
         body = reply.get_json()
         self.assertFalse(body["success"])
@@ -315,10 +327,10 @@ class ADeleteCutShort(unittest.TestCase):
         self.assertEqual(["writing"], [state for (state,) in self.files()])
 
     def test_a_bin_that_refuses_keeps_the_photo_and_leaves_no_record(self):
-        def held_open(path):
+        def held_open(source, target):
             raise PermissionError(32, "The process cannot access the file because it is being used by another process")
 
-        with mock.patch.object(recycle_bin, "send_to_recycle_bin", side_effect=held_open):
+        with mock.patch.object(names, "move", side_effect=held_open):
             result = self.delete(self.local)
         self.assertFalse(result.ok)
         self.assertTrue(os.path.exists(self.local))
@@ -338,12 +350,13 @@ class ADeleteCutShort(unittest.TestCase):
         self.assertEqual(([], []), (self.changes(), self.files()))
 
     def test_a_just_look_photo_is_deleted_with_no_record(self):
-        loose = os.path.join(self.home.root, "elsewhere", "IMG_0003.jpg")
+        loose = os.path.join(self.vl.pictures, "Scans", "IMG_0003.jpg")     # under the root, a folder the library does not hold
         make_jpeg(loose, size=(16, 16))
         result = self.delete(loose)
         self.assertTrue(result.ok, result.message())
         self.assertEqual((1, 1, 0), (result.changed, result.details["file_only"], result.details["with_rows"]))
         self.assertFalse(os.path.exists(loose))
+        self.assertEqual(["IMG_0003.jpg"], self.kept())
         self.assertEqual([], self.changes())
 
 

@@ -5,6 +5,7 @@ The admin signed in at the private door has this PC's powers, but its desktop (D
 """
 import datetime
 import glob
+import ipaddress
 import json
 import os
 import re
@@ -19,7 +20,8 @@ import face_rows  # noqa: E402
 import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 
-from tagpup import launcher  # noqa: E402
+from tagpup import launcher, logs  # noqa: E402
+from tagpup.core import serving  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.runtime import Runtime  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
@@ -122,6 +124,83 @@ class AProxyAtTheWrongDoor(RemoteDoor):
             reply = self.app().test_client().get("/library/api/tags", base_url="https://elsewhere.example.org")
         self.assertEqual(403, reply.status_code)
         session.assert_not_called()
+
+
+class OnlyTheDoorsOwnProxySaysWhoAsks(RemoteDoor):
+    """The client's address is what the door's own proxy says it is, and no one else's word: the sign-in limits and the
+    events are put under it (I137)."""
+
+    def failed_from(self, peer, forwarded, app=None):
+        (app or self.app()).test_client().post(
+            "/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": forwarded},
+            environ_base={"REMOTE_ADDR": peer}, json={"login": "wren", "password": "a wrong guess"})
+        return accounts.events(self.accounts, self.viewer)[-1][3]
+
+    def test_a_forged_forwarded_for_from_a_peer_that_is_not_the_proxy_is_never_read(self):
+        self.assertEqual("203.0.113.5", self.failed_from("127.0.0.1", "192.0.2.1, 203.0.113.5"),
+                         "the proxy on this PC appends the client's address: its word is read")
+        self.assertEqual("198.51.100.7", self.failed_from("198.51.100.7", "203.0.113.6"),
+                         "any other peer is put under its own address, never the one it chose")
+
+
+class AContainersDoorsTakeOnlyTheirOwnSidecar(RemoteDoor):
+    """The owner's server in a container, TagPup in a network of its own (the owner's "a" on L9's B-7/B-11, DECISIONS
+    2027-01-01): the owner's phone on the tailnet opens TagPup through the Tailscale sidecar, a relative's through the
+    Funnel sidecar, while another container on the network, or a process on the machine Docker runs on, connects to
+    TagPup's address directly. The remote door takes its Tailscale sidecar alone and the public door its Funnel sidecar
+    alone: any other peer is refused in a sentence before anything it sent is read, its forged X-Forwarded-For above all;
+    this PC's door keeps refusing a proxy's headers and a remote name (I137)."""
+
+    NETWORK = ipaddress.ip_network(serving.CONTAINER_NETWORK)
+    #: The machine Docker runs on (the network's gateway), another container on the network, and TagPup's own loopback.
+    STRANGERS = (str(NETWORK[1]), str(NETWORK[99]), "127.0.0.1")
+    PHONE = "100.101.102.103"
+
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, {serving.CONTAINER: "1"}))
+        self.counted = self.enterContext(mock.patch.object(logs.REFUSALS_COUNTED, "count"))
+
+    def ask(self, peer, public=False, forwarded="203.0.113.9"):
+        """A sign-in at the remote door (the public door: `public`) from `peer`, carrying `forwarded`."""
+        return self.app(public=public).test_client().post(
+            "/api/signin", base_url=REMOTE, headers={**SIGNED, "X-Forwarded-For": forwarded},
+            environ_base={"REMOTE_ADDR": peer}, json={"login": "wren", "password": PASSWORD})
+
+    def test_the_phone_signs_in_through_the_tailscale_sidecar_and_is_put_under_its_own_address(self):
+        reply = self.ask(serving.TAILNET_SIDECAR, forwarded=self.PHONE)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual((self.PHONE, security.REMOTE_DOOR), accounts.events(self.accounts, self.viewer)[-1][3:6:2])
+        reply = self.ask(serving.FUNNEL_SIDECAR, public=True, forwarded=self.PHONE)
+        self.assertEqual(200, reply.status_code, reply.get_data(as_text=True))
+        self.assertEqual((self.PHONE, accounts.PUBLIC_DOOR), accounts.events(self.accounts, self.viewer)[-1][3:6:2])
+
+    def test_any_other_peer_is_refused_at_both_doors_reads_no_accounts_and_is_counted_under_its_own_address(self):
+        cases = [(peer, public) for peer in self.STRANGERS for public in (False, True)]
+        cases += [(serving.FUNNEL_SIDECAR, False), (serving.TAILNET_SIDECAR, True)]   # each sidecar at the other door
+        before = accounts.events(self.accounts, self.viewer)
+        for peer, public in cases:
+            with self.subTest(peer=peer, public=public):
+                self.counted.reset_mock()
+                with mock.patch.object(accounts, "session") as session, \
+                        mock.patch.object(accounts, "is_there") as is_there:
+                    reply = self.ask(peer, public=public)
+                self.assertEqual((403, auth.NOT_ITS_PROXY), (reply.status_code, reply.get_data(as_text=True)))
+                session.assert_not_called()
+                is_there.assert_not_called()
+                self.assertNotIn("Set-Cookie", reply.headers)
+                ((_words, code, rule, address), _kwargs), = self.counted.call_args_list
+                self.assertEqual((403, "not_its_proxy", peer), (code, rule, address), "never the forged 203.0.113.9")
+        self.assertEqual(before, accounts.events(self.accounts, self.viewer), "no sign-in was tried")
+
+    def test_this_pcs_door_still_refuses_a_remote_name_and_a_proxys_headers(self):
+        local = self.app(security.LOCAL_DOOR).test_client()
+        reply = local.get("/library/api/tags", base_url=REMOTE)
+        self.assertEqual(403, reply.status_code)
+        self.assertIn(b"Invalid Host", reply.data)
+        self.assertEqual(200, local.get("/library/api/photo-file", query_string={"path": self.photo}).status_code)
+        self.assertNotEqual(200, local.get("/library/api/photo-file", query_string={"path": self.photo},
+                                           headers={"X-Forwarded-For": self.PHONE}).status_code)
 
 
 class TheBrowsersRules(RemoteDoor):
@@ -852,6 +931,29 @@ class AServerStartWithARemoteName(unittest.TestCase):
         self.assertEqual([tagpup_web.REMOTE_PORT, tagpup_web.PUBLIC_PORT], bind_all.call_args.kwargs["remote"])
         made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
         self.assertEqual({(None, False), (security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True)}, made)
+
+    def test_on_a_domain_controller_binds_the_local_and_remote_doors_alone(self):
+        """Owner, linux-install Q14: on a domain controller only the tailnet door opens. A machine.json naming only
+        TAGPUP_REMOTE_HOSTS passes the host's check; the server started there binds the local and the remote port
+        and no public door's, and makes no public app, so a Funnel pointed at the public port finds nothing."""
+        own_home.for_test(self)
+        with mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": "photos.example.org", "TAGPUP_WEB_RELOADED": "1"}), \
+                mock.patch.object(tagpup_web.deploy, "domain_controller", return_value=True), \
+                mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
+                mock.patch.object(tagpup_web, "tell"), \
+                mock.patch.object(tagpup_web.web, "bind_all") as bind_all, \
+                mock.patch.object(tagpup_web.launcher, "make_way", return_value=None), \
+                mock.patch.object(tagpup_web.runtimes, "retire_run_logs"), \
+                mock.patch.object(tagpup_web.runtimes, "settle_on_a_thread"), \
+                mock.patch.object(tagpup_web.library_actions, "bring_up_to_date_in_background"), \
+                mock.patch.object(tagpup_web.runtimes, "background"), \
+                mock.patch.object(tagpup_web.tagpup_config, "ffmpeg_problem", return_value=None), \
+                mock.patch.object(tagpup_web.web, "create_app") as create_app, \
+                mock.patch.object(tagpup_web.web, "serve"):
+            tagpup_web.main(["--tagpup-port", "7", "--open", "none"])
+        self.assertEqual(([7], {"remote": [tagpup_web.REMOTE_PORT]}), (bind_all.call_args.args[0], bind_all.call_args.kwargs))
+        made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
+        self.assertEqual({(None, False), (security.REMOTE_DOOR, False)}, made)
 
 
 class WhateverTheRole(RemoteDoor):

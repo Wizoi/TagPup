@@ -9,11 +9,16 @@ connection. That is the whole finding. It is not a database problem and no amoun
 indexing touches it; it is the listening socket, which tagpup.web.app.bind now makes.
 
 The apps answer this PC only *(owner, 2026-09-26)*: bind listens on 127.0.0.1 and ::1,
-one socket each, and nothing off the machine can connect.
+one socket each, and nothing off the machine can connect. In a container TagPup has a network of its own, and there
+the remote and public doors listen on its one fixed address alone (DECISIONS 2027-01-01; I137).
 """
+import errno
+import http.client
+import ipaddress
 import os
 import socket
 import sys
+import threading
 import time
 import unittest
 from unittest import mock
@@ -21,6 +26,7 @@ from unittest import mock
 WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, WORKSPACE_DIR)
 
+from tagpup.core import serving  # noqa: E402
 from tagpup.web import app as web  # noqa: E402
 from tagpup.web import security  # noqa: E402
 
@@ -118,6 +124,128 @@ class TestThisPcOnly(unittest.TestCase):
         self.assertLessEqual(addresses, self.LOOPBACK, "a socket listens beyond this PC: %s" % sorted(addresses))
         self.assertIn("127.0.0.1", addresses)
         self.assertEqual(len(ports), 1, "the IPv4 and IPv6 sockets must share the port")
+
+
+class InAContainer(unittest.TestCase):
+    """The owner's server in a container (the owner's "a" on L9's B-7/B-11): TagPup has a network namespace of its own,
+    so no Tailscale sidecar shares the loopback this PC's door answers on with no sign-in. The remote and public doors
+    listen on TagPup's fixed address in the compose network alone, never 0.0.0.0 and never loopback; this PC's door
+    stays on 127.0.0.1 and ::1; outside a container nothing changes. The addresses are asserted as chosen: no test here
+    listens on an address this PC lacks."""
+
+    def setUp(self):
+        self.asked = []
+
+    def outside(self):
+        environ = dict(os.environ)
+        environ.pop(serving.CONTAINER, None)
+        return mock.patch.dict(os.environ, environ, clear=True)
+
+    def inside(self):
+        return mock.patch.dict(os.environ, {serving.CONTAINER: "1"})
+
+    def listening(self, fail=None):
+        """web._listening as a record of the addresses asked for, each a socket that is not bound; `fail` raised for
+        TagPup's container address."""
+        def listening(family, host, port):
+            if fail is not None and host == serving.CONTAINER_ADDRESS:
+                raise fail
+            made = mock.Mock(name="%s:%d" % (host, port))
+            made.getsockname.return_value = (host, port)
+            self.asked.append((family, host, port, made))
+            return made
+        return mock.patch.object(web, "_listening", side_effect=listening)
+
+    def addresses(self):
+        return [(family, host, port) for family, host, port, _made in self.asked]
+
+    def test_outside_a_container_every_door_listens_on_this_pcs_loopback(self):
+        with self.outside():
+            sockets = web.bind_all([0], remote=[0, 0])
+        try:
+            addresses = {sock.getsockname()[0] for sock in sockets}
+        finally:
+            for sock in sockets:
+                sock.close()
+        self.assertLessEqual(addresses, TestThisPcOnly.LOOPBACK, "a door listens beyond this PC: %s" % sorted(addresses))
+        self.assertIn("127.0.0.1", addresses)
+
+    def test_in_a_container_this_pcs_door_stays_on_loopback_and_the_remote_doors_on_tagpups_address_alone(self):
+        with self.inside(), self.listening():
+            sockets = web.bind_all([8090], remote=[8091, 8092])
+        self.assertEqual([(socket.AF_INET, "127.0.0.1", 8090), (socket.AF_INET6, "::1", 8090),
+                          (socket.AF_INET, serving.CONTAINER_ADDRESS, 8091),
+                          (socket.AF_INET, serving.CONTAINER_ADDRESS, 8092)]
+                         if socket.has_ipv6 else
+                         [(socket.AF_INET, "127.0.0.1", 8090), (socket.AF_INET, serving.CONTAINER_ADDRESS, 8091),
+                          (socket.AF_INET, serving.CONTAINER_ADDRESS, 8092)], self.addresses())
+        self.assertEqual(len(self.asked), len(sockets))
+        # The three addresses the compose file gives: distinct, each a host of the one private network, none its
+        # gateway (Docker takes the first address for the machine it runs on).
+        network = ipaddress.ip_network(serving.CONTAINER_NETWORK)
+        named = [serving.CONTAINER_ADDRESS, serving.TAILNET_SIDECAR, serving.FUNNEL_SIDECAR]
+        self.assertEqual(3, len(set(named)))
+        self.assertTrue(network.is_private)
+        for address in named:
+            self.assertIn(ipaddress.ip_address(address), list(network.hosts())[1:], address)
+
+    def test_a_container_set_on_a_machine_without_tagpups_address_starts_nothing(self):
+        """serving.CONTAINER set by mistake, or the image run without its compose network: the bind fails and every
+        socket already bound is closed; not as ports another server holds, which a start would wait for."""
+        for fail in (OSError(errno.EADDRNOTAVAIL, "Cannot assign requested address"),
+                     OSError(10049, "The requested address is not valid in its context")):
+            with self.subTest(fail=fail):
+                self.asked = []
+                with self.inside(), self.listening(fail=fail), self.assertRaises(web.NotInItsNetwork) as refused:
+                    web.bind_all([8090], remote=[8091])
+                self.assertNotIsInstance(refused.exception, OSError)
+                self.assertIn(serving.CONTAINER_ADDRESS, str(refused.exception))
+                for *_address, made in self.asked:
+                    made.close.assert_called_once_with()
+
+    def test_an_update_s_new_server_finds_the_old_ones_port_on_tagpups_address_taken_as_on_loopback(self):
+        """The hand-over: the new server binds while the old still holds the ports. On TagPup's address that is the
+        OSError a port held on loopback is, which the start waits out (tagpup_web: tried again, or PORTS_TAKEN)."""
+        with self.inside(), self.listening(fail=OSError(errno.EADDRINUSE, "Address already in use")), \
+                self.assertRaises(OSError) as taken:
+            web.bind_all([8090], remote=[8091])
+        self.assertEqual(errno.EADDRINUSE, taken.exception.errno)
+        for *_address, made in self.asked:
+            made.close.assert_called_once_with()
+
+
+class ThePeerIsTheSocketsOwn(unittest.TestCase):
+    """A container's remote and public doors know their sidecar by REMOTE_ADDR alone (security.own_proxy), so no header
+    may name the peer: a process reaching a door directly and forwarding a sidecar's address is still itself. Asked
+    through Waitress as the server makes it: a trusted_proxy given there would rewrite REMOTE_ADDR."""
+
+    def test_a_forwarded_for_header_does_not_change_who_is_asking_at_any_door(self):
+        def door(kind):
+            def app(environ, start_response):
+                body = environ["REMOTE_ADDR"].encode("ascii")
+                start_response("200 OK", [("Content-Type", "text/plain"), ("Content-Length", str(len(body)))])
+                return [body]
+            app.config = {"DOOR": kind}
+            return app
+
+        apps, sockets = {}, []
+        for kind in (security.LOCAL_DOOR, security.REMOTE_DOOR):
+            with mock.patch.object(socket, "has_ipv6", False):
+                bound = web.bind(0)
+            sockets += bound
+            apps[bound[0].getsockname()[1]] = door(kind)
+        server = web.server(apps, sockets)
+        running = threading.Thread(target=server.run, daemon=True)
+        running.start()
+        self.addCleanup(running.join, 30)
+        self.addCleanup(server.close)
+        for port, app in apps.items():
+            with self.subTest(door=app.config["DOOR"]):
+                asking = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+                self.addCleanup(asking.close)
+                asking.request("GET", "/", headers={"X-Forwarded-For": serving.TAILNET_SIDECAR,
+                                                    "Forwarded": "for=%s" % serving.TAILNET_SIDECAR})
+                self.assertEqual("127.0.0.1", asking.getresponse().read().decode("ascii"))
 
 
 class TestHostParsing(unittest.TestCase):

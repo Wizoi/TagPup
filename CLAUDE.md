@@ -165,10 +165,10 @@ scenario tests owned and mapped, no open `data`/`wrong` finding.
 A feature is taken one at a time, its live count in the brief, planned by the owners of the domains it touches (a sweep
 first, the single place that owns each rule named), built by one worker who checks its diff against the seven conditions,
 reviewed once by each owner: it adds no debt, or it is refused.
-- **A branch adds about 1,200 lines or fewer, one concern**; a larger piece is cut into merges that each leave the trunk
+- **A branch adds about 2,000 lines or fewer, one concern**; a larger piece is cut into merges that each leave the trunk
   whole, a deletion is never over budget (git's `commit-msg` hook, `.githooks/` with `core.hooksPath`, refuses a merge
   commit over it unless an `Over budget: <reason>` line comes with a branch removing as many lines as it adds, or with
-  `Plan:` + `Unit:` lines whose plan says `Uncuttable for <unit>: <reason>`; DECISIONS 2026-10-16, 2026-12-18).
+  `Plan:` + `Unit:` lines whose plan says `Uncuttable for <unit>: <reason>`; DECISIONS 2026-10-16, 2026-12-18, 2027-01-01).
 - **At most two review rounds**, the ownership question ("which single place should own this?") in the second; a round
   after it only for a finding that can change a file or lose data. A finding carries a severity: `data` (can lose or
   corrupt data), `wrong` (a wrong result the owner sees), `low`. Only `data` and `wrong` block a merge; a merge or phase-end report quotes `tools/add_findings.py --open`.

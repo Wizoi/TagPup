@@ -55,6 +55,7 @@ from tagpup.files import images, shares  # noqa: E402
 from tagpup.jobs import suggestions as suggestion_jobs  # noqa: E402
 from tagpup.services import faces as faces_service  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import suggester  # noqa: E402
 from tagpup.store import db  # noqa: E402
 from tagpup.store import embeddings as store_embeddings  # noqa: E402
@@ -219,8 +220,10 @@ class ASuggestRunInAHeldFolder(Base):
         self.assertEqual(FIVE, self.kept("suggestions"))
         self.assertEqual(["cup_01.jpg", "cup_02.jpg", "cup_03.jpg", "cup_05.jpg"], self.kept("embeddings"))
 
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            deleted = self.post("/photo/delete", {"path": self.loose[2]})
+        # The library rooted at its Share folder, as the owner sets it: the delete is kept in TagPup's bin.
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: os.path.dirname(self.cup)})
+        self.assertTrue(rooted.ok, rooted.message())
+        deleted = self.post("/photo/delete", {"path": self.loose[2]})
         self.assertEqual(200, deleted.status_code, deleted.data)
         self.assertEqual(["cup_01.jpg", "cup_02.jpg", "cup_04.jpg", "cup_05.jpg"], self.kept("suggestions"))
         self.assertEqual(["cup_01.jpg", "cup_02.jpg", "cup_05.jpg"], self.kept("embeddings"))

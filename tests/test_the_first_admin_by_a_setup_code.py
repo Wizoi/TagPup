@@ -26,6 +26,8 @@ import sys
 import unittest
 from unittest import mock
 
+from flask.testing import FlaskClient
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import own_home  # noqa: E402
@@ -47,6 +49,15 @@ ADDRESS = "100.64.0.7"
 SAID = re.compile(r"setup code for the first admin is (\S+) \.")
 
 
+def through(sidecar):
+    """A test client whose requests come from `sidecar`, as a container's remote doors take them (security.own_proxy)."""
+    class Through(FlaskClient):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.environ_base["REMOTE_ADDR"] = sidecar
+    return Through
+
+
 class AContainersFirstStart(unittest.TestCase):
     def setUp(self):
         self.home = own_home.for_test(self)
@@ -63,6 +74,8 @@ class AContainersFirstStart(unittest.TestCase):
             web.create_app(runtime=runtime, door=door, public=public)
             for door, public in ((security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True), (security.LOCAL_DOOR, False)))
         self.private.testing = self.public.testing = self.local.testing = True
+        self.private.test_client_class = through(serving.TAILNET_SIDECAR)
+        self.public.test_client_class = through(serving.FUNNEL_SIDECAR)
         self.printed = []
 
     def start(self):
@@ -124,6 +137,14 @@ class TheOwnerClaimsTheFirstAdmin(AContainersFirstStart):
         self.assertEqual(200, signed.status_code, signed.get_data(as_text=True))
         self.assertEqual(404, self.claim(code, login="rook").status_code, "made once: the claim is a route not there")
         self.assertEqual(["warden"], [person["login"] for person in accounts.people(self.accounts)])
+
+    def test_a_claim_the_sidecar_forwards_with_no_address_is_not_said_to_be_from_the_sidecar(self):
+        code = self.start()
+        replies = []
+        said = self.stdout_of(lambda: replies.append(self.claim(code, headers={"X-Forwarded-For": ""})))
+        self.assertEqual(200, replies[0].status_code, replies[0].get_data(as_text=True))
+        self.assertIn("from an address the proxy did not give.", said[0])
+        self.assertNotIn(serving.TAILNET_SIDECAR, said[0])
 
     def test_the_public_door_and_a_server_outside_a_container_take_no_claim_and_this_pc_makes_it_as_before(self):
         code = self.start()

@@ -12,7 +12,7 @@ import { buildElement, replaceContent } from './common/dom.js';
 import { photoFileUrl } from './common/file-addresses.js';
 import { attachPersonFaces } from './common/person-faces.js';
 import { pressable } from './common/press.js';
-import { baseName, isUnc, pathKey, samePath } from './common/paths.js';
+import { baseName, pathKey, samePath } from './common/paths.js';
 import {
     personLabelOf, personTitleOf, photoAlreadyHas, sortedTags,
 } from './common/vocabulary.js';
@@ -45,7 +45,7 @@ import {
 } from './folder.js';
 import { removeFromSelection } from './selected.js';
 import { applyPhotoStale, holdDeletes } from './stale.js';
-import { bigClip, forGoodQuestion } from './bulk-words.js';
+import { forGoodQuestion } from './bulk-words.js';
 import { isVideo, showMedia, stopVideo } from './media.js';
 import { applyEditedRecords, fetchLibraryRecord, forgetPhoto, libraryIdOfPath, openableFrom, openableNear, refetchCards } from './library-source.js';
 import { backToView, notePhoto, rememberView } from './view-left.js';
@@ -877,23 +877,13 @@ async function deleteOpenPhoto() {
     // And where it was asked: the view or folder open now may be another by then, and its records are not this photo's.
     const askedInView = state.library;
     const filename = asked.filename || 'this photo';
-    // A photo of a folder the library does not hold: say that only the file moves. And on a network
-    // share there is no Recycle Bin: it goes through this PC's (#694), and where it restores to is said before it goes.
+    // A photo of a folder the library does not hold: say that only the file moves.
     const alone = standing() === 'looked'      // where the page stands is verbs.js's answer
         ? `\n\n${libraryName()} does not hold this folder: only the file is deleted, and nothing in ${libraryName()} changes.`
         : '';
-    const known = state.folderMembership && state.folderMembership.permanent_delete
-        ? (state.folderMembership.permanent_reason || 'on a drive without a Recycle Bin') : '';
-    const reason = known || (isUnc(path) ? 'on a network share' : '');
-    // A clip over 2 GiB is deleted for good on any drive: said first, before the server names it (forGoodQuestion) to be confirmed.
-    const question = isVideo(asked) && bigClip(asked.size)
-        ? `"${filename}" is a video over 2 GiB: it is deleted for good, not moved to a Recycle Bin and not copied to this PC (too large for TagPup to copy to one). `
-            + 'You are asked once more, naming it, before anything is deleted.\n\nDelete it for good?'
-        : reason
-        ? `This file is ${reason}, where there is no Recycle Bin: it is copied to this PC, the copy goes to this PC's Recycle Bin, `
-            + `and then the file is deleted. Restored from the Recycle Bin, the copy goes to your Downloads folder, under `
-            + `"TagPup deleted from shares", not back to where it was.\n\nAre you sure you want to delete "${filename}"?`
-        : `Are you sure you want to delete "${filename}" and move it to the Windows Recycle Bin?`;
+    // TagPup's bin keeps it for its days; one it would not keep the server names (forGoodQuestion), asked again.
+    const question = `Are you sure you want to delete "${filename}"? It is kept in TagPup's bin for the library's days, `
+        + 'and you are asked first if it cannot be.';
     if (!(await askYes(question + alone))) return;
 
     statusDot.className = 'status-indicator-dot busy';
@@ -910,8 +900,8 @@ async function deleteOpenPhoto() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(forGood ? { path, for_good: true } : { path })
     });
-    // A file its drive's Recycle Bin would not keep (or, from a share, this PC's full one: `bin_full`): the server named it and
-    // deleted nothing; asked, and only on OK, for good.
+    // A file TagPup's bin would not keep (or only because the bin is full: `bin_full`): the server named it and deleted
+    // nothing; asked, and only on OK, for good.
     const cancelled = { cancelled: true };
     return send(false)
     .then(async data => (!data.success && Array.isArray(data.not_kept)

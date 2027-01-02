@@ -42,7 +42,7 @@ The owner decides; you gather and record. You never grade the work, your own or 
 ## To use this in another project
 
 Copy:
-- `docs/RETRO.md` (the process; generic but for its examples and the 1,200-line budget);
+- `docs/RETRO.md` (the process; generic but for its examples and the 2,000-line budget);
 - `.claude/skills/retro/SKILL.md` (this file; generic);
 - `tools/retro_metrics.py`. Its GIT and CLAUDE CODE SESSION TRANSCRIPTS sections are generic (the transcripts'
   usage fields are Claude Code's, in `~/.claude/projects/<project>/`); AGENTS AND BRANCHES (the subagents' `.meta.json`)

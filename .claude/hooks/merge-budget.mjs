@@ -43,7 +43,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-export const LIMIT = 1200;
+export const LIMIT = 2000;   // owner, 2027-01-01 (was 1,200)
 const OVER_BUDGET = /^Over budget: \S/m;
 const WORKTREE = /^Worktree: \S/;
 const MAIN_BLOCK = /__name__\s*==\s*["']__main__["']/;

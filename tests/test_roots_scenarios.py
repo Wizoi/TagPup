@@ -45,6 +45,7 @@ from tagpup.jobs import indexing as indexing_jobs  # noqa: E402
 from tagpup.mcp import server as mcp_server  # noqa: E402
 from tagpup.services import libraries as library_actions  # noqa: E402
 from tagpup.services import roots as roots_service  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.services import suggester  # noqa: E402
 from tagpup.services import journal as journal_service  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
@@ -194,11 +195,7 @@ class TheOwnersFlows(Twins):
 
     def test_delete(self):
         def flow(side):
-            def recycle(path):
-                os.remove(path)
-                return True
-            with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=recycle):
-                result = photo_actions.delete(side.library, side.real[0], field_values.opened())
+            result = photo_actions.delete(side.library, side.real[0], field_values.opened())   # kept in the root's bin
             return [result.attempted, result.changed, result.errors, result.details.get("removed"), self.seen(side)]
         found = self.both(flow)
         self.assertEqual({"faces": 1, "photos": 1}, found[3])
@@ -738,9 +735,17 @@ class AFolderTheLibraryDoesNotHold(unittest.TestCase):
         (name,) = os.listdir(self.lighthouse)
         self.assertTrue(name.startswith("Lighthouse - 1"), name)
         self.photo = os.path.join(self.lighthouse, name)
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            self.assertEqual(200, self.post("/photo/delete", {"path": self.photo}).status_code)
-        self.assertEqual([self.lighthouse], self.not_held())
+        # The library rooted at the home's Pictures and Share, as the owner sets them: Lighthouse, a folder it does not
+        # hold, is under a root (and ignored by it, as a new root's folders the library does not hold are), so its photo's
+        # delete is kept in TagPup's bin and makes no row.
+        roots = "\n".join([os.path.dirname(self.regatta), os.path.dirname(self.lighthouse)])
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: roots})
+        self.assertTrue(rooted.ok, rooted.message())
+        deleted = self.post("/photo/delete", {"path": self.photo})
+        self.assertEqual(200, deleted.status_code, deleted.data)
+        self.assertTrue(deleted.get_json()["message"].startswith("Kept in TagPup's bin"), deleted.data)
+        self.assertEqual([self.lighthouse], library_actions.not_held(self.library, [self.photo], leave_out_ignored=False),
+                         "the delete made a row")
         self.assertEqual(200, self.post("/photo/rotate", {"path": self.held, "direction": "left"}).status_code,
                          "the held folder is written as always")
 

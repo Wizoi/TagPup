@@ -5,8 +5,10 @@ what the server sends and not to a reply written by hand (docs/OWNERS.md, contra
 the file fails, naming the command that writes it again (page_fixtures). Volatile numbers (tickets, change ids, clocks)
 are renumbered, so the file is the same on every run. Fictional names only.
 """
+import contextlib
 import json
 import os
+import shutil
 import sys
 import threading
 import unittest
@@ -22,12 +24,10 @@ from test_batches import ANOTHER, in_thread, wait_until  # noqa: E402
 from tagpup.core import paths  # noqa: E402
 from tagpup.files import recycle_bin  # noqa: E402
 from tagpup.services import batches  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.store import db, file_journal  # noqa: E402
 
 FIXTURE = page_fixtures.path_of("batches.json")
-#: Where a copy from a share restores to: the sandbox's Downloads differs run to run, so the file holds a fixed fictional one.
-RESTORES_TO = "C:\\Users\\wren\\Downloads\\TagPup deleted from shares"
-FULL = {"TAGPUP_RECYCLE_BIN": "10,10,0"}     # a Bin of 10 MB holding 10 MB: full
 
 
 def steady(rows):
@@ -52,34 +52,39 @@ class RepliesForTheStrip(T.Bulk):
 
     def deletes_by_path(self):
         """Three photos of one folder deleted as Organize names them, by path (selection.read's `paths`): the question
-        and the reply, to the Recycle Bin, and with the Bin full, for good once confirmed; and two photos with a file copied
-        in and not indexed yet, which the question counts `missing` and the delete leaves. The Bin is the test's; nothing
-        reaches the owner's."""
-        found, binned = {}, []
+        and the reply, kept in TagPup's bin, and with the bin full (its cap stood in for: what it keeps and 1 byte), for
+        good once confirmed; and two photos with a file copied in and not indexed yet, which the question counts `missing`
+        and the delete leaves. The library is rooted at its Pictures folder, so the bin is the test's own."""
+        found = {}
         fresh = os.path.join(self.vl.pictures, "2024 A", "copied_in.jpg")
         T.make_jpeg(fresh, (10, 20, 30), (16, 16))
+        rooted = library_settings.change(self.library, {library_settings.ROOTS: self.vl.pictures})
+        self.assertTrue(rooted.ok, rooted.message())
+        kept_folder = os.path.join(self.vl.pictures, paths.DELETED_FOLDER)
 
-        def recycle(path):
-            binned.append(path)
-            os.remove(path)
-            return True
-        recycle_bin.forget_bin()
-        self.addCleanup(recycle_bin.forget_bin)
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=recycle):
-            for suffix, numbers, extra, bin_state, confirm in (("", (0, 2, 4), [], {}, {}),
-                                                              ("_for_good", (6, 8, 10), [], FULL, {"for_good": True}),
-                                                              ("_with_missing", (12, 14), [fresh], {}, {})):
-                chosen = {"paths": [os.path.join(self.vl.pictures, "2024 A", "p%03d.jpg" % n) for n in numbers] + extra}
-                recycle_bin.forget_bin()
-                with mock.patch.dict(os.environ, bin_state):
-                    asked = self.client.post("/library/api/library/selection/delete-check", json={"selection": chosen})
-                    self.assertEqual(200, asked.status_code, asked.get_json())
-                    asked = asked.get_json()
-                    done = self.post({"op": "delete", "selection": chosen, "params": {"token": asked["token"], **confirm}})
-                self.assertEqual(200, done.status_code, done.get_json())
-                found["delete_check" + suffix] = {**asked, "restores_to": RESTORES_TO}
-                found["deleted" + suffix] = done.get_json()
-        recycle_bin.forget_bin()
+        def kept():
+            return [os.path.join(folder, name) for folder, _dirs, files in os.walk(kept_folder) for name in files]
+
+        def full():
+            """A disk whose cap (deleted.cap_percent, 5%) is what the bin keeps and 1 byte: no next photo fits."""
+            total = (sum(os.path.getsize(each) for each in kept()) + 1) * 20
+            return mock.patch.object(recycle_bin.shutil, "disk_usage",
+                                     side_effect=lambda path: shutil._ntuple_diskusage(total, 0, total))
+        recycle_bin.forget_deleted()
+        self.addCleanup(recycle_bin.forget_deleted)
+        for suffix, numbers, extra, bin_state, confirm in (("", (0, 2, 4), [], contextlib.nullcontext, {}),
+                                                          ("_for_good", (6, 8, 10), [], full, {"for_good": True}),
+                                                          ("_with_missing", (12, 14), [fresh], contextlib.nullcontext, {})):
+            chosen = {"paths": [os.path.join(self.vl.pictures, "2024 A", "p%03d.jpg" % n) for n in numbers] + extra}
+            recycle_bin.forget_deleted()
+            with bin_state():
+                asked = self.client.post("/library/api/library/selection/delete-check", json={"selection": chosen})
+                self.assertEqual(200, asked.status_code, asked.get_json())
+                asked = asked.get_json()
+                done = self.post({"op": "delete", "selection": chosen, "params": {"token": asked["token"], **confirm}})
+            self.assertEqual(200, done.status_code, done.get_json())
+            found["delete_check" + suffix] = asked
+            found["deleted" + suffix] = done.get_json()
         self.assertEqual((3, 1, 0), tuple(found["delete_check"][key] for key in ("total", "folders", "bin_full")))
         self.assertEqual((3, 3), (found["delete_check_for_good"]["for_good"]["count"], found["delete_check_for_good"]["bin_full"]))
         self.assertEqual((3, 0, 0), tuple(found["deleted"][key] for key in ("changed", "for_good", "error_count")))
@@ -87,7 +92,7 @@ class RepliesForTheStrip(T.Bulk):
         self.assertEqual((2, 1), tuple(found["delete_check_with_missing"][key] for key in ("total", "missing")))
         self.assertEqual((2, 3, 1, 0), tuple(found["deleted_with_missing"][key] for key in ("changed", "requested", "missing", "error_count")))
         self.assertTrue(os.path.exists(fresh), "the file the library holds no row of is left")
-        self.assertEqual(5, len(binned), "the first three and the last two went to the Bin, the second three for good")
+        self.assertEqual(5, len(kept()), "the first three and the last two are kept in TagPup's bin, the second three gone for good")
         return found
 
     def test_the_replies_the_strip_reads_are_written_for_the_page_test(self):

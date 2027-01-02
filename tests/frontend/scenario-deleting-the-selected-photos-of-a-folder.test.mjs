@@ -120,7 +120,7 @@ describe("I13: deleting the selected photos of a folder", () => {
     const picked = ["IMG_0001.jpg", "IMG_0002.jpg", "IMG_0003.jpg"].map(at);
     assert.deepEqual(plain(calls(ctx, "/selection/delete-check")[0].body), { selection: { paths: picked } });
     assert.equal(ctx.questions.length, 1);
-    assert.match(ctx.questions[0], /^Delete 3 photos\? The files go to the Recycle Bin/);
+    assert.match(ctx.questions[0], /^Delete 3 photos\? The files are kept in TagPup's bin for 30 days\./);
     assert.deepEqual(plain(calls(ctx, "/api/library/bulk-edit")[0].body),
       { op: "delete", selection: { paths: picked }, params: { token: served.delete_check.token } });
     assert.equal(calls(ctx, "/api/photo/delete").length, 0, "never the one-photo route");

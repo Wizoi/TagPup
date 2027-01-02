@@ -157,9 +157,9 @@ UNDO_CHECKS = {
     # write of fields as Save's.
     convert.OPERATION: "change %(change)d (%(operation)s): not undone, the original is deleted",
     convert.CARRIED: None,
-    # A Delete (file_journal.INTERNAL): its record lasts only while it is under way, and the photo is in the Bin.
-    file_journal.DELETE: ("change %(change)d (%(operation)s): a Delete is not undone; restore the photo from the "
-                          "Recycle Bin"),
+    # A Delete (file_journal.INTERNAL): its record lasts only while it is under way, and the photo is in TagPup's bin.
+    file_journal.DELETE: ("change %(change)d (%(operation)s): a Delete is not undone; restore the photo by hand from "
+                          "TagPup's bin, the .tagpup-deleted folder of its root"),
     # The setting of a root and its removal: their way back is their own (store.journal.OWN_UNDO), checked before it.
     roots_convert.SET: roots_convert.undo_check,
     roots_convert.REMOVE: roots_convert.undo_check,

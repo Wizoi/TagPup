@@ -281,8 +281,7 @@ class WhenThePreviousPlaceIsGone(AfterAMove):
         self.assertEqual(200, self.post("/api/photo/rotate", {"path": self.held[0], "direction": "left"}).status_code)
         self.wrote(self.post(page_writes.ROUTE, page_writes.tags({self.held[1]: {"add": ["Quay"]}})))
         self.assertEqual(200, self.get("/api/photo-file", query_string={"path": self.held[0]}).status_code)
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            deleted = self.post("/api/photo/delete", {"path": self.held[0]})
+        deleted = self.post("/api/photo/delete", {"path": self.held[0]})        # kept in TagPup's bin of the root
         self.assertEqual(200, deleted.status_code, deleted.get_data(as_text=True))
         self.assertFalse(os.path.exists(self.moved[0]))
         self.assertEqual(1, len(self.scan(self.folder_old)), "the first place's folder, by its old name")

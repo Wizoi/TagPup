@@ -34,9 +34,10 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup import config  # noqa: E402
 from tagpup.core import paths  # noqa: E402
-from tagpup.files import clip_convert, field_values, recycle_bin, shares, thumbs, video_frames  # noqa: E402
+from tagpup.files import clip_convert, field_values, shares, thumbs, video_frames  # noqa: E402
 from tagpup.services import clip_makings, convert, sync, thumbnails  # noqa: E402
 from tagpup.services import photos as photo_actions  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from tagpup.web import auth  # noqa: E402
 
 TOOLS = config.locate_ffmpeg()
@@ -187,8 +188,10 @@ class WrittenWhileItIsMade(AnHevcClip):
         self.assertEqual([], self.copies())
 
     def test_a_delete_meanwhile_is_not_refused_as_held_open_and_a_made_copy_goes_with_its_row(self):
-        bin_stub = mock.patch.object(recycle_bin, "send_to_recycle_bin", side_effect=lambda path: os.remove(path) or True)
-        with bin_stub, self.held_until_stopped():
+        # The library rooted at its Pictures folder, as the owner sets it: each delete is kept in TagPup's bin.
+        rooted = library_settings.change(self.vl.library, {library_settings.ROOTS: self.vl.pictures})
+        self.assertTrue(rooted.ok, rooted.message())
+        with self.held_until_stopped():
             self.ask()
             deleted = self.client.post("/library/api/photo/delete", json={"path": self.path})
             self.assertEqual(200, deleted.status_code, deleted.data)
@@ -200,8 +203,7 @@ class WrittenWhileItIsMade(AnHevcClip):
         self.ask(clip=second)
         self.assertTrue(self.made(clip=second).get_json()["ready"])
         self.assertEqual(1, len(self.copies()))
-        with bin_stub:
-            self.assertEqual(200, self.client.post("/library/api/photo/delete", json={"path": other}).status_code)
+        self.assertEqual(200, self.client.post("/library/api/photo/delete", json={"path": other}).status_code)
         self.assertEqual([], self.copies(), "the copy went with its row")
 
 

@@ -45,7 +45,7 @@ The reasoning behind the rules lives in `docs/DEVELOPMENT.md`; the owner's decis
 - **One concern per commit**, staged by path (`git add -A` lumps two together).
 - **Commit before launching background agents**, and keep their work in worktrees: a restart kills an agent, and only
   committed or worktree work survives.
-- A branch adds about 1,200 lines or fewer (a deletion is never over budget); a larger piece is cut into merges that
+- A branch adds about 2,000 lines or fewer (a deletion is never over budget); a larger piece is cut into merges that
   each leave the trunk whole.
 - Bulk operations on data: dry-run by default, `--apply` to write, a backup first.
 

@@ -13,7 +13,9 @@ installed, no account made, nothing downloaded, and no text a release ships tell
 install.
 
 I84: the service's account is named by the SID Windows gives NT SERVICE\\TagPup; the XML's command, run as it says by
-an account that is not the service's, is refused before anything in the installed folder is made.
+an account that is not the service's, is refused before anything in the installed folder is made. On a domain
+controller the XML names the gMSA the installer read from the domain (--account, --account-sid, both or neither, a
+domain account's SID, never a rehearsal's), its SID the one the host runs as.
 """
 import functools
 import hashlib
@@ -139,6 +141,43 @@ class TheService(unittest.TestCase):
                       self.said[-1], "where a service that stops at once is read")
         self.assertIn("this command does not check it", self.said[-1], "the tools folder's rights are the ps1's to set")
         self.assert_written_nowhere_else()
+
+    def test_on_a_domain_controller_the_xml_names_the_gmsa_the_installer_read(self):
+        """I84 on a domain controller (owner, Q2: "A"): Install-TagPup.ps1 -ServiceAccount hands the gMSA's name and SID
+        over; the XML's host runs as that SID alone, and what names it otherwise writes nothing."""
+        name, sid = "EXAMPLE\\tagpup-svc$", "S-1-5-21-1444444444-1555555555-1666666666-1105"
+        given = functools.partial(install_app.install_service, sha256=FAKE_SHA256, get=never_download, name=VERSION)
+
+        def main(*more):
+            printed = []
+            with mock.patch.object(install_app, "install_service", given), \
+                    mock.patch("builtins.print", lambda line, **_kw: printed.append(line)):
+                code = install_app.main(["--service", "--to", self.installed, "--home", self.home.root, "--port",
+                                         "8095", "--tools", self.tools, "--winsw", self.winsw, "--repo", REPO,
+                                         "--apply", *more])
+            return code, printed
+        for case, more, said in (
+                ("--account alone", ("--account", name), "--account and --account-sid name the gMSA together"),
+                ("--account-sid alone", ("--account-sid", sid), "--account and --account-sid name the gMSA together"),
+                ("a virtual account's SID", ("--account", name, "--account-sid", TAGPUP_SID),
+                 "--account-sid %s is not a domain account's SID" % TAGPUP_SID),
+                ("a rehearsal's", ("--account", name, "--account-sid", sid, "--no-service"),
+                 "a -NoService rehearsal runs no service")):
+            with self.subTest(case):
+                code, printed = main(*more)
+                self.assertEqual(1, code, printed)
+                self.assertIn(said, printed[-1])
+                self.assertTrue(printed[-1].startswith("Nothing was written"), printed[-1])
+                self.assertFalse(os.path.exists(self.folder()))
+        code, printed = main("--account", name, "--account-sid", sid)
+        self.assertEqual(0, code, printed)
+        self.assertIn("account      %s (%s): the one account the host runs as, the group-managed service account of "
+                      "this domain controller" % (name, sid), printed)
+        self.assertIn("its account %s and its program" % name, printed[-1])
+        with open(os.path.join(self.folder(), install_app.SERVICE_ID + ".xml"), encoding="utf-8") as handle:
+            arguments = ElementTree.fromstring(handle.read()).findtext("arguments")
+        self.assertIn(subprocess.list2cmdline(["--service-sid", sid]), arguments)
+        self.assertNotIn(TAGPUP_SID, arguments)
 
     def test_the_services_account_is_named_by_the_sid_windows_gives_it(self):
         """I84: NT SERVICE\\<name>'s SID, derived as Windows derives it (sc.exe showsid)."""

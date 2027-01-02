@@ -64,8 +64,8 @@ class AFolderWithRowsIsHeldWhateverIsIgnored(jl.Base):
         self.assertTrue(names[0].startswith("Regatta - 1") and names[1].startswith("Regatta - 2"), names)
         on_disk = sorted(n for n in os.listdir(self.regatta) if n.endswith(".jpg"))
         self.assertEqual(names, on_disk, "the rows do not follow the files")
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            body = self.post("/photo/delete", {"path": os.path.join(self.regatta, names[0])}).get_json()
+        self.root_the_share()
+        body = self.post("/photo/delete", {"path": os.path.join(self.regatta, names[0])}).get_json()
         self.assertEqual((0, 1), (body["file_only"], body["with_rows"]))
         self.assertEqual(1, self.rows("SELECT COUNT(*) FROM photos")[0][0], "the row outlived the file")
 

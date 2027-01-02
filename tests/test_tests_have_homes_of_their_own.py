@@ -363,7 +363,7 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
             self.assertNotIn(gpu.ENV, sandbox.environment(r"C:\x"))
             sandbox.enter(r"C:\x")
             self.assertNotIn(gpu.ENV, os.environ)
-            for name in ("TAGPUP_SERVERS", "TAGPUP_HOME", "TAGPUP_DOWNLOADS", "TAGPUP_RECYCLE_BIN"):
+            for name in ("TAGPUP_SERVERS", "TAGPUP_HOME"):
                 os.environ.pop(name, None)
 
     def test_a_tests_home_is_what_the_helper_says_and_it_moves_every_folder_of_the_users_own(self):
@@ -371,13 +371,13 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
         for name, value in tagpup_config.own_home_environment(home.root).items():
             self.assertEqual(value, os.environ.get(name), name)
         env = tagpup_config.own_home_environment(r"C:\x")
-        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS",
-                          "TAGPUP_RECYCLE_BIN", tagpup_config.UNDER_HOST, *tagpup_config.DOOR_VARIABLES}, set(env))
+        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK",
+                          tagpup_config.UNDER_HOST, *tagpup_config.DOOR_VARIABLES}, set(env))
         self.assertEqual({""}, {env[name] for name in tagpup_config.DOOR_VARIABLES}, "a home of its own named a door")
         from tagpup import deploy
         self.assertEqual((deploy.UNDER_HOST, "0"), (tagpup_config.UNDER_HOST, env[deploy.UNDER_HOST]),
                          "a sandbox started from the hosted server's environment staged into the real installed folder")
-        for name in ("TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", "TAGPUP_DOWNLOADS"):
+        for name in ("TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK"):
             self.assertEqual(os.path.normcase(r"C:\x"), os.path.normcase(os.path.dirname(env[name])), name)
 
     @unittest.skipUnless(os.name == "nt", "the owner's folders are Windows'")

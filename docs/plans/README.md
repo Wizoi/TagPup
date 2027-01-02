@@ -18,7 +18,7 @@ a plan's, the text after one is a note (`Unit: Cut 3: the tabs` is `Cut 3`). A p
 `and`, `&` or `/`, may be a list item or bold (`- **Decision for F1:** ...`), and its date may wrap onto the next two
 lines of the paragraph.
 
-A unit is cut to merges of about 1,200 added lines; the merge budget (`.claude/hooks/merge-budget.mjs`) accepts an
+A unit is cut to merges of about 2,000 added lines; the merge budget (`.claude/hooks/merge-budget.mjs`) accepts an
 `Over budget:` line only for a branch that removes at least as many lines as it adds, or for a unit the plan marks
 `Uncuttable for <unit>: <reason>`, cited in the merge message by its `Plan:` and `Unit:` lines (DECISIONS 2026-12-18;
 #5060).

@@ -7,8 +7,7 @@ a gathering's link opens it in its library; Look again double-clicked asks once,
 way; the tab's half-minute poll asks again only while the page has no whole answer -- a Look again the server did not
 answer, or one given the last look while another tab's was under way -- and then shows the new look; a look cut short
 says "at least" and why (its bound or a share that did not answer, what could not be read, files not on this disk), a
-trace file on a share that did not answer "not reached", the recycle copies under OneDrive "not looked at" with why; a
-page newer than its server says to reload after the update; a long name wraps, never widening the page; at a phone's
+trace file on a share that did not answer "not reached"; a page newer than its server says to reload after the update; a long name wraps, never widening the page; at a phone's
 width each row is a block.
 
 Chromium (Playwright) loads this PC's pages, every request answered by the app through Flask's test client: no port, no
@@ -29,7 +28,7 @@ from test_the_admin_sees_what_tagpup_keeps_on_disk import AT, ORDER, Marked, jpe
 import web_client  # noqa: E402
 
 from tagpup.core.library import Library  # noqa: E402
-from tagpup.files import recycle_bin, shares  # noqa: E402
+from tagpup.files import shares  # noqa: E402
 from tagpup.services import gather_import, storage  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 
@@ -261,8 +260,6 @@ class TheStorageSectionInABrowser(unittest.TestCase):
         put(os.path.join(self.data, "backups", "away.db"), 20)
         put(os.path.join(self.data, "backups", "kept", "library-1.db"), 30)
         put(os.path.join(self.data, "backups", "locked", "library-2.db"), 40)
-        mirror = os.path.join(self.home.root, "OneDrive", "Downloads", recycle_bin.MIRROR_FOLDER)
-        os.makedirs(mirror)
         real = shares.listing
 
         def listing(folder):
@@ -274,8 +271,7 @@ class TheStorageSectionInABrowser(unittest.TestCase):
                 raise PermissionError(13, "Access is denied")
             found = real(folder)
             return [Marked(entry, 0x400000) if entry.name == "away.db" else entry for entry in found]
-        with mock.patch.object(shares, "listing", listing), mock.patch.object(recycle_bin, "mirror_root", lambda: mirror), \
-                mock.patch.dict(os.environ, {"OneDrive": os.path.join(self.home.root, "OneDrive")}):
+        with mock.patch.object(shares, "listing", listing):
             page = self.opened(DESKTOP)
             self.settled(page)
         backups = self.cells(page, "backups")
@@ -285,9 +281,6 @@ class TheStorageSectionInABrowser(unittest.TestCase):
         trace = self.cells(page, "traces")
         self.assertEqual("not reached", trace[1], "a file on a share that did not answer was not reached, not 'not made yet'")
         self.assertIn("The look stopped at its bound", trace[0])
-        recycle = self.cells(page, "recycle")
-        self.assertEqual("not looked at", recycle[1])
-        self.assertIn("Under OneDrive", recycle[0])
         self.look(page, "storage-cut-short")
         self.assertEqual([], self.errors)
 
