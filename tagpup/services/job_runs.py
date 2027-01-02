@@ -61,15 +61,15 @@ SHARE, LOCKED, WAITED, REFUSED, ERROR = "share", "locked", "waited", "refused", 
 
 #: The one vocabulary of why a run failed: {kind: (what it means, the next step, whether the owner must act)}. The next
 #: step's `{again}` is how the job is run again (`next_step`). WAITED is TagPup's own work in the way (the roots changing,
-#: names being given from tags, a row another writer changed between the plan and the write), which the next run settles:
-#: never one of Needs you.
+#: names being given from tags, a row another writer changed between the plan and the write, a root's first sync, which
+#: only records its mounts: sync.could_not_look), which the next run settles: never one of Needs you.
 FAILURES = {
     SHARE: ("A network share did not answer, so not every folder was looked at: the library is not in step.",
             "Check that the computer sharing the photos is awake and on the network, then {again}.", True),
     LOCKED: ("Another program was writing the library for longer than TagPup waits, so nothing was written.",
              "Let the other program finish (a CLI run, another TagPup), then {again}.", True),
     WAITED: ("TagPup's own work was in the way (the roots changing, names being given from tags, a row changed by"
-             " another writer), so it stopped.", "Nothing: the next run does it.", False),
+             " another writer, a root's first sync), so it stopped short.", "Nothing: the next run does it.", False),
     REFUSED: ("It was refused before anything was written.", "Do what the sentence says, then {again}.", True),
     ERROR: ("Something went wrong that TagPup did not expect.",
             "Try once more: {again}. If it fails again, the log of the run says what happened.", True),

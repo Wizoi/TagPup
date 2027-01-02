@@ -4,7 +4,7 @@
 The owner's morning: the share dropped overnight, and he opens Activity. Each failed run's row holds its kind of failure
 and its sentence, written by the one mapper (`job_runs.failure`) from where the knowledge lives: a share that did not
 answer, a library another program held, a refusal, an error -- and TagPup's own work in the way (`waited`), which the
-next run settles and never needs him. The next step names how each job is run again, and no button that is not there.
+next run settles and never needs him: a new Linux server's first daily sync of a root among it (#6835). The next step names how each job is run again, and no button that is not there.
 The daily sync whose share stopped answering between its walk and its index queue fails with the share's sentence; one
 whose new folder was gone by then skips it. The libraries are made as the indexer leaves them, in homes of their own; the
 names are fictional.
@@ -23,7 +23,7 @@ import own_home  # noqa: E402
 import photo_rows  # noqa: E402
 
 from tagpup import runtime as runtimes  # noqa: E402
-from tagpup.core import paths  # noqa: E402
+from tagpup.core import mounts, paths  # noqa: E402
 from tagpup.core.library import Library  # noqa: E402
 from tagpup.files import shares  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
@@ -142,6 +142,31 @@ class AFailedRunRecordsWhatHappened(_Libraries):
         self.assertEqual((job_runs.DONE, None, 1), (run.outcome, job_runs.kind_of(run), run.changed["skipped"]))
         self.assertFalse(queue.busy(), "a folder that is gone was queued")
         self.assertEqual([], activity.needs_you([lighthouse]))
+
+
+    def test_a_new_servers_first_daily_sync_waits_for_the_next_and_never_asks_the_owner(self):
+        """A Linux server's first daily sync of a library (M3): it records its root's mounts and removes nothing, so its
+        run ends failed as TagPup's own work the next run settles -- the meaning naming a root's first sync, the note M3's
+        sentence alone -- tried again within the hour and never one of Needs you; the next is done. Break: could_not_look
+        saying it as a share (#6835: "A network share did not answer" and Needs you, for a share that never slept)."""
+        harbour = self.library("harbour")
+        table = os.path.join(self.home.root, "mountinfo")
+        spelled = os.path.realpath(os.path.join(self.pictures, "harbour")).replace(os.sep, "/").replace(" ", chr(92) + "040")
+        with open(table, "w", encoding="utf-8") as out:      # the root's disk, shown whole at the root, as Linux spells it
+            out.write("30 1 8:1 / %s rw,relatime shared:1 - ext4 /dev/sda1 rw\n" % spelled)
+        with mock.patch.object(mounts, "MOUNT_TABLE", table), mock.patch.object(sync, "A_ROOT_NOT_RECORDED_WAITS", True):
+            run = self.nightly_sync(harbour)
+            self.assertEqual((job_runs.FAILED, job_runs.WAITED), (run.outcome, job_runs.kind_of(run)))
+            self.assertTrue(run.note.startswith("No sync had recorded the mounts under 1 root yet, so no row was removed"),
+                            run.note)
+            self.assertNotIn("could not be looked at", run.note)
+            self.assertIn("a root's first sync", job_runs.FAILURES[job_runs.WAITED][0])
+            self.assertEqual([], activity.needs_you([harbour]), "a root's first sync asked the owner to act")
+            self.assertFalse(self.failing(harbour, NIGHT + 60))
+            self.assertEqual(NIGHT + recurring.RETRY_AFTER, recurring.next_due(recurring.JOBS.get(recurring.SYNC), run),
+                             "a root's first sync waited a day for the sync that settles it")
+            run = self.nightly_sync(harbour, at=NIGHT + HOUR)
+        self.assertEqual((job_runs.DONE, None), (run.outcome, job_runs.kind_of(run)))
 
 
 class WhatHappenedSaysASyncOnce(_Libraries):
