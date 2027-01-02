@@ -227,7 +227,9 @@ The host says why in one sentence in `docker compose logs tagpup` and stays up, 
 "needs a newer image": pull the new image (above). A version refused at its check is left: the version before it
 starts. If no version before it is kept, or that one is not started either (refused, or it does not open every library
 after an update that did not come up), nothing is started, and the sentence ends with the way out for the reason the
-last one was not started:
+last one was not started. Where the update itself was refused, its own reason gives the way out instead when it needs a
+newer image or a file could not be read, and, with the version before older than the image's release, when a file of it
+differs:
 
 | The reason | The way out |
 |---|---|
@@ -235,7 +237,7 @@ last one was not started:
 | the version is older than the release the image holds | take an image of a release newer than the one that did not start; an empty app volume may install that one again |
 | "needs a newer image" | pull the new image |
 | a file could not be read, or bytecode another user wrote could not be removed (the sentence has its command) | put that right, then `docker compose restart tagpup` |
-| the version before does not open every library | take an image of a release as new as the one that did not start |
+| the version before does not open every library | take an image of a release newer than the one that did not start |
 
 ```
 docker compose down && docker volume rm tagpup_app && docker compose up -d

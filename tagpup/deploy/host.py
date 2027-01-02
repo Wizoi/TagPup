@@ -241,11 +241,16 @@ class Refusal(attestation.Reason):
     is the check's."""
 
 
-def way_out(container, kind, new):
+def way_out(container, kind, new, new_kind=None):
     """The way out a stop names when TagPup `new` did not start and no version was started in its place. `kind`: the
-    check's (attestation.Reason) for the version refused, None for one not refused (its --check failed)."""
+    check's (attestation.Reason) for the version refused last, None for one not refused (its --check failed).
+    `new_kind`: in a roll-back, the kind `new` itself was refused as, None when it was not refused."""
     if not container:
         return "Install a version that starts."
+    # `new`'s own remedy is the nearer one: a newer image or a file to put right starts it whatever the version before
+    # lacks, and an empty app volume mends its files only when the image's release is newer than the one before.
+    if new_kind and (new_kind != attestation.DIFFERS or kind == attestation.BELOW):
+        kind = new_kind
     if kind == attestation.DIFFERS:
         return FROM_THE_IMAGE
     if kind == attestation.BELOW:   # an empty app volume installs the image's release, which may be `new`
@@ -255,7 +260,8 @@ def way_out(container, kind, new):
         return ""
     if kind == attestation.UNREADABLE:
         return "Once that is put right, restart the container: docker compose restart tagpup"
-    return "To start again, take an image of a release as new as TagPup %s: %s" % (new, ANOTHER_IMAGE)
+    # not "as new as": `new`'s own image installs nothing over the folder of `new` that is there (`_mends`)
+    return "To start again, take an image of a release newer than TagPup %s: %s" % (new, ANOTHER_IMAGE)
 
 
 def _said(line):
@@ -621,7 +627,8 @@ class Host:
         if failed or deploy.LIBRARIES_OPEN not in lines:
             stopped = "TagPup %s did not start (%s), and TagPup %s, the version before it, was not started in its " \
                       "place: %s. %s" % (new, why, previous, failed or (lines[-1] if lines else NO_LIBRARY_LINE),
-                                         way_out(self.container, getattr(failed, "kind", None), new))
+                                         way_out(self.container, getattr(failed, "kind", None), new,
+                                                 getattr(why, "kind", None)))
             return self._stop(stopped.rstrip())
         serving.write_current(self.installed, previous)
         sentence = ("TagPup %s did not start (%s), so TagPup %s, the version before it, was started again. History "
