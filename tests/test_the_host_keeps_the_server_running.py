@@ -740,6 +740,7 @@ class TheHost(unittest.TestCase):
         self.assertIn("%s gives TAGPUP_PUBLIC_HOST, and this machine is a domain controller, which opens only the "
                       "tailnet door (TAGPUP_REMOTE_HOSTS), never the public door: remove TAGPUP_PUBLIC_HOST from its "
                       "doors" % os.path.join(self.home.root, deploy.MACHINE_FILE), self.state()["stopped"])
+        self.assertIn("turn Funnel off for it (tailscale funnel reset)", self.state()["stopped"])
         self.assertEqual({"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"},
                          self.doors(TAGPUP_PUBLIC_HOST="tagpup.example.invalid").doors, "off a domain controller")
         with mock.patch.object(deploy, "domain_controller", return_value=True):

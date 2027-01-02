@@ -251,11 +251,17 @@ def main(argv=None):
     ports = {"tagpup": args.tagpup_port}
     # The remote door only where a deployment names the hosts a proxy reaches it by; said once, so a door that does
     # not answer is not a mystery.
+    # The public door beside it, never on a domain controller (owner, linux-install Q14: only the tailnet door there):
+    # not bound, so a Funnel or proxy pointed at its port finds nothing, whatever names the variables give.
     remote_ports = [args.tagpup_remote_port] if security.remote_hosts() else []
-    public_ports = [args.tagpup_public_port] if remote_ports else []
+    controller = deploy.domain_controller()
+    public_ports = [args.tagpup_public_port] if remote_ports and not controller else []
     if os.environ.get(RELOADER + "_CHILD"):
-        logger.info("The remote door: %s", "port %d, the public door (the admin a contributor) port %d" % (remote_ports[0], public_ports[0])
-                    if remote_ports else "not bound, TAGPUP_REMOTE_HOSTS is not set")
+        logger.info("The remote door: %s", ("port %d, the public door (the admin a contributor) port %d"
+                                            % (remote_ports[0], public_ports[0]) if public_ports else
+                                            "port %d, the public door not bound: this machine is a domain controller"
+                                            % remote_ports[0]) if remote_ports
+                    else "not bound, TAGPUP_REMOTE_HOSTS is not set")
     version = tagpup_config.code_version()
     sockets = None
     opened = False

@@ -185,8 +185,8 @@ DOMAIN_CONTROLLER = 2
 
 def domain_controller():
     """Is this machine a Windows domain controller: its product type, as Windows tells Python, VER_NT_DOMAIN_CONTROLLER.
-    False off Windows. Read by the account judge (tagpup.deploy.account.token_facts) and by `machine`, which refuses
-    the public door there."""
+    False off Windows. Read by the account judge (tagpup.deploy.account.token_facts), by `machine`, which refuses
+    the public door's variable there, and by the server (tagpup_web), which never binds the public door's port there."""
     version = getattr(sys, "getwindowsversion", None)
     return version is not None and version().product_type == DOMAIN_CONTROLLER
 
@@ -225,6 +225,7 @@ def machine(home):
         raise MachineError("%s: doors gives only %s, each a string" % (path, ", ".join(DOOR_VARIABLES)))
     if PUBLIC_DOOR in doors and domain_controller():
         raise MachineError("%s gives %s, and this machine is a domain controller, which opens only the tailnet door "
-                           "(TAGPUP_REMOTE_HOSTS), never the public door: remove %s from its doors"
-                           % (path, PUBLIC_DOOR, PUBLIC_DOOR))
+                           "(TAGPUP_REMOTE_HOSTS), never the public door: remove %s from its doors, and its name from "
+                           "TAGPUP_REMOTE_HOSTS when it is there too, and turn Funnel off for it (tailscale funnel "
+                           "reset): the public door's port is never bound here" % (path, PUBLIC_DOOR, PUBLIC_DOOR))
     return Machine(repo, channel, variant, api_base.rstrip("/"), dict(doors))
