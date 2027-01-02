@@ -10,7 +10,9 @@ install (tagpup.deploy.install.refusal). One of the host's files (host.HOST_FILE
   (owner, Q2: "A"), where a virtual account reaches the network as the controller's own computer account and
   Administrators is the domain's, only the group-managed service account the XML names, its SID exactly: in no group
   that administers the domain (CONTROLLER_GROUPS, DnsAdmins by its name) and holding no privilege but ONLY_PRIVILEGE;
-  never a -NoService tools folder's.
+  never a -NoService tools folder's. What a token holds, and the command that removes it, is said of the XML's own
+  account alone, never of another's (an administrator's window). An install there (`install_refusal_on_a_controller`)
+  reads no XML: a token of the domain's, not elevated, holding nothing the service's never holds, installs.
 - POSIX (`posix_refusal`, on `posix_facts`): TagPup's own user in its container, in the photos group the owner makes
   once, never root (owner, Q13: "A"): an effective uid not 0; the real, effective and saved uids one; no uid, gid or
   group 0; no new privileges to gain (PR_GET_NO_NEW_PRIVS 1); no capability, effective or in the bounding set (CapEff
@@ -60,8 +62,10 @@ WindowsFacts = namedtuple("WindowsFacts", "user administrator groups privileges 
 #: Administrators is an administrator's token, filtered.
 CONTROLLER_GROUPS = {"S-1-5-32-544": "Administrators", "S-1-5-32-548": "Account Operators",
                      "S-1-5-32-549": "Server Operators", "S-1-5-32-550": "Print Operators",
-                     "S-1-5-32-551": "Backup Operators"}
-DOMAIN_GROUPS = {"512": "Domain Admins", "516": "Domain Controllers", "518": "Schema Admins", "519": "Enterprise Admins"}
+                     "S-1-5-32-551": "Backup Operators", "S-1-5-32-578": "Hyper-V Administrators"}
+DOMAIN_GROUPS = {"512": "Domain Admins", "516": "Domain Controllers", "517": "Cert Publishers",
+                 "518": "Schema Admins", "519": "Enterprise Admins", "520": "Group Policy Creator Owners",
+                 "521": "Read-only Domain Controllers", "526": "Key Admins", "527": "Enterprise Key Admins"}
 DNS_ADMINS = "DnsAdmins"
 #: The one privilege the service's token holds (its required privileges, Install-TagPup.ps1's $Privilege, which the
 #: service manager keeps it to); on a domain controller the judge refuses a token holding any other.
@@ -173,9 +177,16 @@ def _in_the_domains_groups(groups):
     return found
 
 
+def _extra_privileges(facts):
+    """The privileges of a token of `facts` the service's never holds on a domain controller, each once."""
+    return sorted(set(facts.privileges) - {ONLY_PRIVILEGE})
+
+
 def _on_a_controller(facts, service, marked):
     """Why a token of `facts` (not a REFUSED_ACCOUNTS', not an elevated administrator's) does not run the service on a
-    domain controller, each reason naming its fix: [] when it may (the module's doc)."""
+    domain controller, each reason naming its fix: [] when it may (the module's doc). Its groups and privileges are
+    judged only when it is the XML's account: a command removing another account from a group would be followed on an
+    administrator's own."""
     reasons = []
     if marked:
         reasons.append("this tools folder is a -NoService install's, which a domain controller never runs: "
@@ -184,11 +195,14 @@ def _on_a_controller(facts, service, marked):
         reasons.append("the XML names %s, and a virtual account reaches the network as the domain controller's own "
                        "computer account: Install-TagPup.ps1 -ServiceAccount <the gMSA>"
                        % (service or "no account (--service-sid)"))
-    elif facts.user != service:
-        reasons.append("it is not the account the XML names (%s)" % service)
+        return reasons
+    if facts.user != service:
+        reasons.append("it is not the account the XML names (%s): the service runs as that account alone, from the "
+                       "service manager (sc.exe start TagPup)" % service)
+        return reasons
     reasons += ["it is in %s, which administers the domain: Remove-ADGroupMember -Identity '%s' -Members '%s'"
                 % (group, group, facts.user) for group in _in_the_domains_groups(facts.groups)]
-    extra = sorted(set(facts.privileges) - {ONLY_PRIVILEGE})
+    extra = _extra_privileges(facts)
     if extra:
         reasons.append("it holds %s: the service holds %s alone (sc.exe privs TagPup %s; sc.exe qprivs TagPup says "
                        "them), and no user right in the domain controllers' policy grants the account another"
@@ -230,6 +244,33 @@ def refusal(facts, service, marked, doing=HOST_STARTED):
             % (doing, who, service or "the XML names none: --service-sid",
                ", or, this tools folder being a -NoService install's, from a window that is not elevated" if marked
                else "", ": nothing was started" if doing == HOST_STARTED else ""))
+
+
+def install_refusal_on_a_controller(facts):
+    """Why an install with a token of `facts` (a WindowsFacts, on a domain controller) does not install there: None
+    when it may. A release is installed there by the service's gMSA alone, as the host installs the drop at its start,
+    having judged the account against the SID the XML names; an install reads no XML, so it allows a token of the
+    domain's accounts, not elevated, in no group that administers the domain and holding ONLY_PRIVILEGE alone, and
+    says of each other only what it holds, never a command to change an account it cannot tell is the service's."""
+    user = facts.user
+    held = ["it is in %s" % group for group in _in_the_domains_groups(facts.groups)]
+    extra = _extra_privileges(facts)
+    if extra:
+        held.append("it holds %s" % ", ".join(extra))
+    if user in REFUSED_ACCOUNTS:
+        who = REFUSED_ACCOUNTS[user]
+    elif facts.administrator:
+        who = "an administrator, elevated (%s)" % user
+    elif not user.startswith(AN_ACCOUNT):
+        who = "the account %s, not one of the domain's" % user
+    elif not held:
+        return None
+    else:
+        who = "the account %s" % user
+    return ("this install runs as %s on a domain controller, where a release is installed by the service's "
+            "group-managed service account alone, as its host does at the service's start (sc.exe start TagPup), "
+            "in no group that administers the domain and holding %s alone%s"
+            % (who, ONLY_PRIVILEGE, ": " + "; ".join(held) if held else ""))
 
 
 #: prctl's option asking whether this process may gain no new privileges (linux/prctl.h), and Seccomp's filter mode.

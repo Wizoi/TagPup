@@ -308,7 +308,9 @@ class AServerInstalledFromARelease(unittest.TestCase):
     def test_on_a_domain_controller_the_gmsa_installs_and_an_account_in_a_group_that_administers_it_does_not(self):
         """I86 on a domain controller (owner, Q2: "A"): the host starts the drop's install as the gMSA the XML names,
         which installs; the same account in Domain Admins, or a domain user's window holding a user's privileges,
-        installs nothing, the sentence naming the group or right and its command."""
+        installs nothing, the sentence naming the group or right. An administrator of the domain in a window not
+        elevated (UAC filters the token) is told the service installs, never a command taking them out of a group;
+        the controller's Administrator, elevated, is told so once, its SID once."""
         self.install(1)
         with mock.patch.object(account, "token_facts", return_value=GMSA), \
                 mock.patch.object(install_app.launches, "hand_over", self.hand_over):
@@ -323,10 +325,20 @@ class AServerInstalledFromARelease(unittest.TestCase):
         self.assertEqual(1, code, printed)
         self.assertIn("Nothing was installed: this install runs as the account %s on a domain controller" % GMSA.user,
                       printed)
-        self.assertIn("Remove-ADGroupMember -Identity 'Domain Admins' -Members '%s'" % GMSA.user, printed)
+        self.assertIn("it is in Domain Admins", printed)
         self.assertEqual(self.releases[2][0], install_app.read_current(self.app), "nothing installed")
         user = OWNER._replace(controller=True, privileges=("SeChangeNotifyPrivilege", "SeIncreaseWorkingSetPrivilege"))
         self.assertIn("it holds SeIncreaseWorkingSetPrivilege", installs.refusal(user))
+        filtered = account.WindowsFacts(DOMAIN + "1104", False, (
+            (DOMAIN + "512", "Domain Admins"), ("S-1-5-32-544", "Administrators"), (DOMAIN + "513", "Domain Users")),
+            ("SeChangeNotifyPrivilege", "SeShutdownPrivilege"), True)
+        elevated = filtered._replace(administrator=True)
+        for who, facts in (("a domain admin's window, not elevated", filtered), ("the Administrator, elevated", elevated)):
+            with self.subTest(who):
+                why = installs.refusal(facts)
+                self.assertIn("a release is installed by the service's group-managed service account alone", why)
+                self.assertNotIn("Remove-ADGroupMember", why, "never a command taking the runner out of a group")
+                self.assertEqual(1, why.count(facts.user), why)
 
     def test_the_lock_is_the_variant_machine_json_names(self):
         with open(os.path.join(self.home.root, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:

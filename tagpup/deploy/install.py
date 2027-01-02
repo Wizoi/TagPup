@@ -227,15 +227,15 @@ def refusal(facts=None, folders=()):
     `install` gives), unless a test gives them: GitHub's runner is an elevated administrator. The host's judge: on
     Windows whichever virtual account installs is the service's own (only the host knows which SID the XML names, and
     it refused every other before it started the install), and any account not elevated is allowed as in a -NoService
-    tools folder; on a domain controller only an account the judge lets run the service, as its own (the host judged
-    its SID against the XML's), never as in a -NoService tools folder; off Windows, as the host is judged
+    tools folder; on a domain controller only a token the service's gMSA could be (the host judged its SID against the
+    XML's; account.install_refusal_on_a_controller), never as in a -NoService tools folder; off Windows, as the host is judged
     (account.posix_refusal)."""
     if not account.WINDOWS:
         return account.posix_refusal(account.posix_facts(folders) if facts is None else facts)
     facts = account.WindowsFacts(*(account.token_facts() if facts is None else facts))
     user, administrator = facts.user, facts.administrator
     if facts.controller:
-        return account.refusal(facts, user, False, doing="this install runs")
+        return account.install_refusal_on_a_controller(facts)
     if account.refusal(facts, user if user.startswith(account.VIRTUAL_ACCOUNT) else None, True) is None:
         return None
     return ("this install runs as %s%s, and the installed folder is written by the service's account alone (the host "

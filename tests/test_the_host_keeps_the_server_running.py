@@ -697,7 +697,10 @@ class TheHost(unittest.TestCase):
                           (FOREST + "518", "Schema Admins"), (FOREST + "519", "Enterprise Admins"),
                           ("S-1-5-32-544", "Administrators"), ("S-1-5-32-548", "Account Operators"),
                           ("S-1-5-32-549", "Server Operators"), ("S-1-5-32-550", "Print Operators"),
-                          ("S-1-5-32-551", "Backup Operators"), (DOMAIN + "1101", "DnsAdmins")):
+                          ("S-1-5-32-551", "Backup Operators"), (DOMAIN + "1101", "DnsAdmins"),
+                          (DOMAIN + "526", "Key Admins"), (FOREST + "527", "Enterprise Key Admins"),
+                          (DOMAIN + "520", "Group Policy Creator Owners"), (DOMAIN + "517", "Cert Publishers"),
+                          ("S-1-5-32-578", "Hyper-V Administrators")):
             with self.subTest(name):
                 why = account.refusal(GMSA._replace(groups=GMSA.groups + ((sid, name),)), GMSA.user, False)
                 self.assertIsNotNone(why)
@@ -705,6 +708,15 @@ class TheHost(unittest.TestCase):
                               "-Members '%s'" % (name, name, GMSA.user), why)
         self.assertIsNotNone(account.refusal(GMSA._replace(controller=False), GMSA.user, False),
                              "off a domain controller the XML names the virtual account alone")
+        # An administrator of the domain starts the host's command in a window not elevated (UAC filters the token):
+        # told it is not the service's account, never a command taking their own account out of Domain Admins.
+        administrator = account.WindowsFacts(DOMAIN + "1104", False, (
+            (DOMAIN + "512", "Domain Admins"), ("S-1-5-32-544", "Administrators")),
+            ("SeChangeNotifyPrivilege", "SeShutdownPrivilege"), True)
+        why = account.refusal(administrator, GMSA.user, False)
+        self.assertIn("it is not the account the XML names (%s)" % GMSA.user, why)
+        self.assertNotIn("Remove-ADGroupMember", why)
+        self.assertNotIn("SeShutdownPrivilege", why, "what it holds is said of the XML's account alone")
 
         here = os.path.join(self.tools, hosts.HOST)
         arguments = [GMSA.user if word == SERVICE else word for word in self.arguments()]
