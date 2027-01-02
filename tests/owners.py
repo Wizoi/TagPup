@@ -229,6 +229,7 @@ SCENARIOS = {
             "asks it; a photo on a group-writable folder rewritten by a save keeps its group and its mode (setuid and "
             "setgid left out), TagPup's user its owner, so the owner's file-share user reads and writes it as before; a "
             "photo whose look fails before the move is not written."),
+    "F28": ("files", "After a large cleanup the owner sees on the Settings page what TagPup's bin keeps (each file's path below its day, the day it was deleted, the day it goes, its size; no picture) and empties one file, then all, each after its confirm naming the count and the size, then changes the days to 14; a second admin tab empties it at the same time: each file removed once, the second Empty held to the listing it was shown and refused, nothing removed that was not listed (a delete kept since stays); an Empty killed part-way leaves each file kept or gone, and the next listing says which; a root that does not answer is said, its files neither listed nor taken as gone; a `..` or a link in the bin is never removed through; what it removed is a run of its own in the job runs."),
     "F29": ("files", "On a Linux server the owner adds a folder on an NFS or SMB mount (or a FUSE one) as a root, or "
             "one through a link that leads there: it is refused in a sentence naming the filesystem's kind, for the "
             "Roots dialog, a new library made with its root and every folder route, nothing written; a root placed "
@@ -1335,6 +1336,7 @@ _SCENARIO_FILES = {
     "F25": "test_a_mount_under_a_root_not_confirmed test_on_linux_a_mount_not_there",
     "F26": "test_on_linux_the_watcher",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
+    "F28": "test_the_owner_empties_the_bin test_the_owner_empties_the_bin_in_a_browser",
     "F29": "test_adding_a_root_on_a_network_mount",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (
@@ -1872,6 +1874,7 @@ _SIZES = {
         "test_a_week_of_resource_records_on_the_status_page test_the_resources_tab_in_a_browser "
         "test_the_admin_sees_the_storage_section_in_a_browser test_a_delete_in_a_browser "
         "test_the_owner_goes_through_every_page_at_this_pc_in_a_browser "
+        "test_the_owner_empties_the_bin test_the_owner_empties_the_bin_in_a_browser "
         "test_the_owner_changes_a_gatherings_dates "
         "test_reopening_a_gathering_whose_folder_is_live "
         "test_a_held_clip_shown_and_played_in_review test_an_hevc_clip_played_from_its_copy "

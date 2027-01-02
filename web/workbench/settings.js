@@ -19,7 +19,8 @@
  *
  * Leaving with a change not saved -- another library from the pill, another tab, page or view, Back -- asks once: Save,
  * Discard or Stay (`leaving`); closing the tab or loading it again is the browser's own question. A library made a
- * moment ago opens here, and Manage folders opens over it once, at its root (library.js).
+ * moment ago opens here, and Manage folders opens over it once, at its root (library.js). The Deleted photos group
+ * holds what TagPup's bin keeps, and emptying it (settings-deleted.js).
  */
 import { api } from './common/api.js';
 import { holdFocus, releaseFocus, tellOwner } from './common/dialog.js';
@@ -28,6 +29,7 @@ import { openFolderManager } from './common/folder-manager.js';
 import { NEW_LIBRARY_LINE, libraryOfThePage, takeNewLibraryWelcome } from './common/library.js';
 import { pageAddress } from './common/rail.js';
 import { openRoots } from './common/roots-dialog.js';
+import { binSection, readBin } from './settings-deleted.js';
 import { choicesOf, loadRules, ruleProblem } from './common/validate.js';
 import { folderRows, foldersSection, ofFolders, readFoldersAgain, sayOfFolders, showFolders } from './settings-folders.js';
 import { settingRow, showFound } from './settings-rows.js';
@@ -217,6 +219,7 @@ function groupSection(group, heading) {
         buildElement(heading, { text: group.title }),
     ]);
     for (const setting of group.settings) section.append(fieldRow(setting));
+    if (group.name === 'deleted') section.append(binSection());
     if (group.locked) {
         section.classList.add('settings-group-locked');
         lockGroup(group, true);
@@ -453,7 +456,8 @@ function show(main) {
     const unsavedNow = buildElement('span', { className: 'settings-unsaved' });
     const folders = foldersSection({ change: () => openRoots({ changed: foldersChanged }), manage: () => manageFolders() });
     Object.assign(state.settings, { parts: { save, discard, status, unsaved: unsavedNow, groups, folders: folders.places },
-        saving: false, left: false });
+        saving: false, left: false, bin: { reads: 0, listing: null, parts: null } });
+    binSection();
     save.addEventListener('click', () => saveSettings());
     discard.addEventListener('click', () => {
         renderSettings(state.settings.data);
@@ -469,6 +473,7 @@ function show(main) {
         ]),
     ]));
     readSettings();
+    readBin();
     const welcome = takeNewLibraryWelcome();
     if (welcome) manageFolders(NEW_LIBRARY_LINE, welcome.folder);
 }
