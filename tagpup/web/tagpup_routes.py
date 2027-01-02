@@ -25,6 +25,7 @@ from tagpup import runtime as runtimes
 from tagpup.core import dates, paths, renaming, vocabulary
 from tagpup.core.library import picker_name
 from tagpup.core.result import Refused, Unavailable
+from tagpup.jobs import recurring
 from tagpup.jobs import suggestions as suggestion_jobs
 from tagpup.services import bulk_edit
 from tagpup.services import convert as clip_conversion
@@ -1357,6 +1358,73 @@ def photo_delete():
     else:
         reply["message"] = where
     return jsonify(reply)
+
+
+#: The most files /api/deleted lists: its `count` and `bytes` are of every file, and a whole Empty removes them all.
+DELETED_LISTED = 1000
+
+#: What names a file of the bin to a page and back, in the order the service names it (recycle_bin.named).
+_DELETED_NAMED = ("root", "top", "day", "path", "size")
+
+
+def _deleted_reply(listing):
+    """What a page is told of a recycle_bin.DeletedListing: the first DELETED_LISTED files, each by what names it and
+    the day it goes, never where it is; how many in all and their bytes, whether the list is cut, the roots that did not
+    answer (`away`) and the digest a whole Empty is held to (`seen`)."""
+    shown = listing.files[:DELETED_LISTED]
+    return {"files": [{key: getattr(each, key) for key in _DELETED_NAMED + ("goes",)} for each in shown],
+            "count": len(listing.files), "bytes": sum(each.size for each in listing.files),
+            "cut": len(listing.files) > len(shown), "away": listing.away, "seen": listing.seen}
+
+
+@routes.get("/api/deleted")
+def deleted_photos():
+    """What the library's TagPup bin keeps (tagpup.services.photos.deleted)."""
+    library = state.require()
+    try:
+        listing = photo_actions.deleted(library)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    return jsonify({"success": True, **_deleted_reply(listing)})
+
+
+def _deleted_item(sent):
+    """(the item a request names, in _DELETED_NAMED's order, or None; why it cannot be read)."""
+    if sent is None:
+        return None, None
+    ok = (isinstance(sent, dict) and all(isinstance(sent.get(key), str) for key in _DELETED_NAMED[:4])
+          and isinstance(sent.get("size"), int) and not isinstance(sent.get("size"), bool))
+    if not ok:
+        return None, "item must be {\"root\", \"top\", \"day\", \"path\": text, \"size\": number}, as /api/deleted lists it."
+    return tuple(sent[key] for key in _DELETED_NAMED), None
+
+
+@routes.post("/api/deleted/empty")
+def empty_deleted_photos():
+    """Remove for good one file of the library's TagPup bin (`item`) or all it holds (`all`, held to `seen`), and list
+    it again (tagpup.services.photos.empty_deleted)."""
+    library = state.require()
+    body = request.get_json(silent=True) or {}
+    item, why = _deleted_item(body.get("item"))
+    if why:
+        return responses.error(400, why)
+    if item is None and (body.get("all") is not True or not isinstance(body.get("seen"), str)):
+        return responses.error(400, "Say what to empty: {\"item\": a file /api/deleted lists} or {\"all\": true, "
+                                    "\"seen\": its seen}.")
+    try:
+        result = photo_actions.empty_deleted(library, recurring.EMPTIED, item, body.get("seen"))
+        listing = photo_actions.deleted(library)
+    except responses.ANSWERED as why:
+        return responses.of(why)
+    if result.refused:
+        return responses.refused(result, **_deleted_reply(listing))
+    size, left = result.details["bytes"], result.details["left"]
+    message = "Removed %d file%s (%s) for good." % (result.changed, "" if result.changed == 1 else "s",
+                                                     "{:,} MB".format(-(-size // (1 << 20))))
+    if left:
+        message += " %d could not be removed (open in another program, or its disk stopped answering): still kept." % left
+    return jsonify({"success": True, "removed": result.changed, "removed_bytes": size, "left": left, "message": message,
+                    **_deleted_reply(listing)})
 
 
 def _stamp_of(sent):

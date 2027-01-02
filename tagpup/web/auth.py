@@ -223,6 +223,9 @@ NEEDS = {
     # A playable copy of an HEVC clip: a 4K encode on this PC and its disk, the admin's for now (main session,
     # 2026-12-20, docs/plans/hevc-playable-copy.md); playing a made copy is /api/video-file's, a viewer's.
     **_each(ADMIN, "/api/clip/playable-copy", "POST"),
+    # What the TagPup bin keeps, and emptying it for good (the Settings page), as a delete is the admin's.
+    **_each(ADMIN, "/api/deleted"),
+    **_each(ADMIN, "/api/deleted/empty", "POST"),
     **_each(ADMIN, "/api/photo/smart-rename-parts /api/clip/converted /api/folder/indexed /api/folder/on-disk "
                    "/api/folder/subfolders /api/settings /api/today/hidden"),
     # Public links: made of one's own collection in a library, updated, its address again and revoked (their own: the

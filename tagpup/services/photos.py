@@ -11,11 +11,11 @@ import zipfile
 import re
 import sqlite3
 
-from tagpup.core import dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
+from tagpup.core import actor, dates, fields as core_fields, paths, photo_meta, renaming, validation, vocabulary
 from tagpup.core import library as core_library
 from tagpup.core.result import CONFLICT, SHARE_AWAY, Conflict, NotFound, Refused, Result, Unavailable
 from tagpup.files import convertible, field_values, images, names, recycle_bin, shares, thumbs, video_frames
-from tagpup.services import batches, clip_makings, file_changes, file_only, libraries, rotation, thumbnails
+from tagpup.services import batches, clip_makings, file_changes, file_only, job_runs, libraries, rotation, thumbnails
 from tagpup.services import roots as roots_service
 from tagpup.services import settings as library_settings
 from tagpup.store import db, faces, file_journal, generations, photos, taxonomy
@@ -1572,6 +1572,64 @@ def expire_deleted(library):
     result = Result(attempted=expired.files)
     result.changed = expired.files
     result.details.update(days=expired.days, bytes=expired.bytes, left=expired.left, away=expired.away)
+    return result
+
+
+# ---- What the bin holds, and emptying it (the Settings page; docs/plans/linux-install.md, "See and empty") -------------
+
+#: Why a whole Empty of the bin removed nothing: the bin is not what the page listed (a delete kept a file since, another
+#: tab emptied it first, a root that did not answer answers now). The reply lists it again.
+DELETED_CHANGED = ("TagPup's bin changed since it was listed: nothing was removed. Look at what it holds now, and empty "
+                   "it again if you still want to.")
+#: Why an Empty of one file removed nothing: no file the bin lists now is the one the page named (removed since, in
+#: another tab; another file kept at its name; a name no listing gives: a link, a folder, a path outside the bin).
+DELETED_GONE = ("%s is not in TagPup's bin as it was listed (removed since, or another file kept at its name): nothing "
+                "was removed.")
+#: Why an Empty was not begun: its run could not be claimed (another process empties this library's bin).
+DELETED_NOT_BEGUN = "The Empty of TagPup's bin was not begun (%s): nothing was removed."
+
+
+def deleted(library):
+    """What the TagPup bin keeps of `library`'s photos: every file of its kept folders (recycle_bin.deleted_files over
+    its own roots, keeping_of: the outer library of a nested pair never lists the inner's), names and sizes only, no row
+    read or written. A recycle_bin.DeletedListing; a root or kept folder that did not answer is in its `away`, never
+    taken as holding none. paths.UnmappedRoot for a root this machine does not place; Refused(NEIGHBOUR_NOT_READ) for a
+    library of the home that cannot be read."""
+    return recycle_bin.deleted_files(keeping_of(library))
+
+
+def empty_deleted(library, job, item=None, seen=None):
+    """Remove for good from the TagPup bin of `library` the file `item` names (recycle_bin.named of a file `deleted`
+    listed: root, top, day, path, size) or, with no `item`, every file it holds, while it holds exactly what the listing
+    the owner confirmed saw (`seen`, its digest). Under the lock of changes of photo files (a delete keeps nothing in it
+    meanwhile, and two Empties are one after the other), the bin is listed again and only what that listing gives is
+    removed (recycle_bin.remove_deleted): nothing a page spells as a path, no link followed, under the library's own
+    roots only; else refused, CONFLICT, nothing removed (DELETED_CHANGED, DELETED_GONE), and no run recorded. What it
+    removed is one run of `job` (the name the caller records it by, tagpup.jobs.recurring.EMPTIED; DELETED_NOT_BEGUN when
+    it cannot be claimed), its note naming who emptied it (actor.login). Not journaled: no row of the library changes.
+    Result: `changed` the files removed, `attempted` those chosen; details `bytes` removed, `left` (files still kept: held
+    open, their disk stopped answering), `away` (roots not listed). Raises as `deleted` does."""
+    keeping = keeping_of(library)
+    with file_changes.exclusively():
+        listing = recycle_bin.deleted_files(keeping)
+        if item is None:
+            chosen = listing.files
+            if seen != listing.seen:
+                return Result.refusing(DELETED_CHANGED, CONFLICT)
+        else:
+            chosen = [each for each in listing.files if recycle_bin.named(each) == tuple(item)]
+            if not chosen:
+                return Result.refusing(DELETED_GONE % os.path.basename(str(item[3])), CONFLICT)
+        with job_runs.run(library, job, library.name) as run:
+            if not run:
+                return Result.refusing(DELETED_NOT_BEGUN % run.why, CONFLICT)
+            removed, size, left = recycle_bin.remove_deleted(chosen)
+            result = Result(attempted=len(chosen), changed=removed)
+            result.details.update(bytes=size, left=left, away=len(listing.away))
+            run.ends(result, note="%s emptied %d of %d file(s) of TagPup's bin, for good" % (
+                actor.login() or actor.THIS_PC_NAME, removed, len(chosen)))
+    logger.info("%s: %d file(s), %d byte(s), removed for good from TagPup's bin; %d left", library.name, removed, size,
+                left)
     return result
 
 

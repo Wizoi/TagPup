@@ -6,6 +6,9 @@ Recycle Bin stay there.
 
 Only a photo or clip FILE goes (problem): a folder, a path that is not there, a file of no photo kind is refused.
 
+What it keeps is listed (deleted_files: each file's root, day, path below the day and size; names only, never a picture)
+and emptied by the owner, one file or all, for good (remove_deleted), by the one remover of the bin (_remove_tree).
+
 It is asked, never done quietly (NotKept: the page asks "delete for good?", and `for_good` confirms it), when the file
 is under none of the library's roots (a Just-look file), when it is larger than deleted.cap_percent of its disk, when
 the kept folder's bytes with it would pass that cap, when its volume will not move it (names.MoveRefused), and when
@@ -23,6 +26,7 @@ import collections
 import contextlib
 import ctypes
 import datetime
+import hashlib
 import os
 import shutil
 import stat
@@ -255,12 +259,13 @@ def deleted_folders(roots, others=()):
     return found, away
 
 
-def _summed(folder, device):
-    """The bytes of the files under `folder`, by listings (shares.listing), each entry's own lstat: no link followed, no
-    other filesystem walked into. A folder or file below `folder` gone mid-walk (an expiry removing a day past its days
-    meanwhile) holds nothing; `folder` itself not there raises FileNotFoundError, and a listing that failed or did not
-    answer OSError."""
-    total, pending = 0, [folder]
+def _files_in(folder, device):
+    """Each regular file under `folder`, (its path, its lstat), by listings (shares.listing), each entry's own lstat: no
+    link followed, no other filesystem walked into. A folder or file below `folder` gone mid-walk (an expiry removing a
+    day past its days meanwhile) holds nothing; `folder` itself not there raises FileNotFoundError, and a listing that
+    failed or did not answer OSError. The one walk of the bin's files: its sum (_summed) and its listing
+    (deleted_files)."""
+    pending = [folder]
     while pending:
         below = pending.pop()
         try:
@@ -280,8 +285,13 @@ def _summed(folder, device):
                 if st.st_dev == device:
                     pending.append(entry.path)
             elif stat.S_ISREG(st.st_mode):
-                total += st.st_size
-    return total
+                yield entry.path, st
+
+
+def _summed(folder, device):
+    """The bytes of the files under `folder` (_files_in): `folder` not there raises FileNotFoundError, and a listing that
+    failed or did not answer OSError."""
+    return sum(st.st_size for _path, st in _files_in(folder, device))
 
 
 def deleted_bytes(folder, device):
@@ -339,11 +349,14 @@ def _day_of(name):
 Expired = collections.namedtuple("Expired", "days files bytes left away")
 
 
-def _remove_tree(folder, device):
-    """Remove `folder` and all below it, bottom up, by listings: a link or junction is removed itself, never followed; a
-    folder on another filesystem is left (and so is `folder`), and so is an entry that will not go (a file another
-    program holds open, WinError 32): counted, and the rest removed all the same, the next expiry trying it again.
-    (files removed, their bytes, entries left)."""
+def _remove_tree(folder, device, chosen=None):
+    """Remove `folder` and all below it, bottom up, by listings -- or, `chosen` given (the paths.key of files), those
+    files alone and the folders they leave empty, `folder` with them: a link or junction is removed itself, never
+    followed (and, `chosen` given, never removed, as no listing of the bin names one); a folder on another filesystem is
+    left (and so is `folder`), and so is an entry that will not go (a file another program holds open, WinError 32):
+    counted, and the rest removed all the same, the next expiry trying it again; a file `chosen` does not name is left
+    and not counted. The bin's one remover of what it keeps: the expiry's (_expire_kept) and an Empty's
+    (remove_deleted). (files removed, their bytes, entries left)."""
     files = size = left = 0
     listed = shares.listing(folder)
     if listed is shares.UNANSWERED:
@@ -351,11 +364,13 @@ def _remove_tree(folder, device):
     for entry in listed:
         st = _lstat(entry)
         if _plain_folder(st):
-            if st.st_dev != device:
+            if st.st_dev == device:
+                more = _remove_tree(entry.path, device, chosen)
+                files, size, left = files + more[0], size + more[1], left + more[2]
+            elif chosen is None:
                 left += 1
-                continue
-            more = _remove_tree(entry.path, device)
-            files, size, left = files + more[0], size + more[1], left + more[2]
+            continue
+        if chosen is not None and paths.key(entry.path) not in chosen:
             continue
         try:
             if stat.S_ISDIR(st.st_mode):
@@ -371,7 +386,8 @@ def _remove_tree(folder, device):
         try:
             os.rmdir(folder)
         except OSError:
-            left += 1
+            if chosen is None:
+                left += 1                 # chosen: a folder still holding what was not chosen stays, as it should
     return files, size, left
 
 
@@ -414,6 +430,97 @@ def expire(keeping, now=None):
             continue
         days, files, size, left = days + counts[0], files + counts[1], size + counts[2], left + counts[3]
     return Expired(days, files, size, left, missed)
+
+
+# ---- What the bin holds, and emptying it (the Settings page; docs/plans/linux-install.md, "See and empty") -------------
+
+#: A file the TagPup bin keeps (deleted_files): the root it was deleted under, as the library's roots give it; its top
+#: below that root ("" the root itself, else a mount point's path below it, "/" between); the UTC day of its delete (its
+#: day folder's name); its path below that day folder ("/" between: its path below its top, where it is put back by
+#: hand); its bytes; and the UTC day the daily job removes it from (the day after its day and keep_days). `native`, where
+#: it is, and `kept`, its Kept, are the server's: never sent, never taken from a page.
+Deleted = collections.namedtuple("Deleted", "root top day path size goes native kept")
+
+#: What deleted_files answers: `files`, every file kept, in (root, top, day, path) order; `away`, the roots whose kept
+#: folders did not answer, never taken as holding none; `seen`, a digest of `files` by what names each (named), which a
+#: whole Empty is held to: the bin emptied only while it holds exactly what the owner was shown.
+DeletedListing = collections.namedtuple("DeletedListing", "files away seen")
+
+
+def named(deleted):
+    """What names the Deleted `deleted` to a page and back: (root, top, day, path, size). The size too, so a file kept
+    later at a name an Empty freed is another file."""
+    return deleted.root, deleted.top, deleted.day, deleted.path, deleted.size
+
+
+def _slashed(relative):
+    return relative.replace(os.sep, "/")
+
+
+def _day_files(kept, day, keeping):
+    """The Deleted of the day folder `day` (a listing's entry) of the Kept `kept`: none unless its name is a day
+    (DAY_FORMAT) and it is a plain folder of TagPup's own on the kept folder's filesystem (_ours, lstat), as the expiry
+    asks, whatever its age; gone meanwhile, none. OSError when a listing below it fails or does not answer."""
+    when = _day_of(day.name)
+    if when is None:
+        return []
+    try:
+        st = _lstat(day)
+        if not _ours(st) or st.st_dev != kept.device:
+            return []
+        top = os.path.dirname(kept.folder)
+        top_below = "" if paths.key(top) == paths.key(kept.root) else _slashed(os.path.relpath(top, kept.root))
+        goes = time.strftime(DAY_FORMAT, time.gmtime(when + (keeping.keep_days + 1) * _DAY_SECONDS))
+        return [Deleted(kept.root, top_below, day.name, _slashed(os.path.relpath(path, day.path)), file_st.st_size, goes,
+                        path, kept) for path, file_st in _files_in(day.path, kept.device)]
+    except FileNotFoundError:
+        return []
+
+
+def deleted_files(keeping):
+    """What the kept folders of `keeping`'s roots hold (deleted_folders: this library's tops only, so the outer library
+    of a nested pair never lists the inner's), every regular file of each day folder the expiry would look at, by
+    bounded listings (shares.listing), lstat, no link followed and no other filesystem walked into: a DeletedListing. A
+    root that does not answer, or a kept folder whose listing fails or does not answer, is in `away`, its files not
+    listed and never taken as gone. Reads, never removes."""
+    found, away = deleted_folders(keeping.roots, keeping.others)
+    away, files = list(away), []
+    for kept in found:
+        try:
+            listed = shares.listing(kept.folder)
+            if listed is shares.UNANSWERED:
+                raise OSError("its disk did not answer")
+            files += [each for day in listed for each in _day_files(kept, day, keeping)]
+        except FileNotFoundError:
+            continue                      # the kept folder gone since the look: it holds nothing
+        except OSError:
+            if kept.root not in away:
+                away.append(kept.root)
+    files.sort(key=lambda each: (each.root, each.top, each.day, each.path))
+    digest = hashlib.sha256("\n".join("\0".join(map(str, named(each))) for each in files).encode("utf-8"))
+    return DeletedListing(files, away, digest.hexdigest()[:32])
+
+
+def remove_deleted(files):
+    """Remove for good each of `files` (Deleted, of a deleted_files taken under the lock of changes of photo files,
+    file_changes.exclusively), by the bin's one remover (_remove_tree), a day folder at a time, choosing those files
+    alone: a file kept beside them since, a link, anything no listing gave is left; the folders they leave empty go, the
+    day's with them. Each file is gone or still kept, whenever it stops: the next listing says which. The kept folders'
+    sums are counted down by what went. (files removed, their bytes, files left: held open, or their disk stopped
+    answering)."""
+    days = {}
+    for each in files:
+        days.setdefault((each.kept, each.day), []).append(each)
+    removed = size = left = 0
+    for (kept, day), chosen in days.items():
+        try:
+            counts = _remove_tree(os.path.join(kept.folder, day), kept.device, {paths.key(each.native) for each in chosen})
+        except OSError:
+            left += len(chosen)
+            continue
+        removed, size, left = removed + counts[0], size + counts[1], left + counts[2]
+        _counted(kept.folder, -counts[1])
+    return removed, size, left
 
 
 #: Where a delete from one folder is kept (deleted_places): its kept folder, the bytes that may hold (_cap), and the bytes

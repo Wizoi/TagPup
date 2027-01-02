@@ -227,6 +227,11 @@ def _deleted(library, run):
     return photo_service.expire_deleted(library)
 
 
+#: The owner's Empty of the TagPup bin from the Settings page, one file or all (tagpup.services.photos.empty_deleted): a
+#: run of its own beside the daily removal's, recorded when it removes, never a job this runner starts.
+EMPTIED = "bin emptied"
+
+
 #: The server's check for a newer release, every ten minutes (tagpup.deploy.updater).
 UPDATES = job_runs.UPDATES
 
