@@ -1,0 +1,140 @@
+# TagPup in a container
+
+TagPup runs on a Linux server or a NAS appliance as one image and its compose file: TagPup's container in the network
+of a Tailscale sidecar, nothing published on the LAN, TagPup's own user (never root) in a photos group you make once.
+The design and its reasons: [docs/plans/linux-install.md](plans/linux-install.md), "The container". Windows:
+[docs/SERVER_SECURITY.md](SERVER_SECURITY.md).
+
+## What the image is, and what updates it
+
+The image is TagPup's tools folder: Python 3.11.9, uv, gh and ffmpeg, the Python environment of one release's lock, the
+trust root releases are verified against offline, the file naming the repository releases come from, and that one
+release, verified and baked in. All of it is root's and read-only. The first start of an empty app volume installs the
+baked release; **every release after it arrives through TagPup's own Update page** (Admin > Update), which installs into
+the app volume, rolls back and hands over as on Windows.
+
+**Your NAS's own Update button changes the tools image only**, never TagPup's release: it pulls the image the compose file
+names. You need a new image only when the Update page says **"pull the new image"**: a release whose lock (its Python
+packages) differs from the image's, a new tools pin, a new host, or a rotation of the trust root. Then download the new
+compose file (below) and start it; the release you run is kept, and no version older than the image's own is started.
+
+At every start the host checks the version it starts: its zip verified offline, every file of its folder that zip's,
+nothing added. That stops a file written into the app volume from running **across a restart** only: it does not stop
+a process running now, and it does not cover the model files in the app volume's caches, which nothing checks yet.
+
+## Before you start (once)
+
+1. **A photos group** on the NAS, holding the users who may change the photos, and the photos folder in it, group
+   writable. Note its group id (`getent group <name>`). TagPup runs as uid 568 and gid 568 (the NAS apps' convention)
+   with that group added.
+2. **The photos on the NAS's own disks.** Keep each photo root on a dataset of the NAS itself, not on a share another
+   machine serves: a photo rewritten over a network filesystem can lose its group and mode, and TagPup refuses its own
+   volumes on one.
+3. **The key**, which seals the sign-in clients' secrets: 32 random bytes in a file outside the volumes, owned by
+   TagPup's uid, mode 0400:
+   ```
+   head -c 32 /dev/urandom > tagpup.key && sudo chown 568:568 tagpup.key && sudo chmod 0400 tagpup.key
+   ```
+   **Back the key up on its own, outside the home's backup.** Lose it and every connected account must connect again; a
+   backup holding the key beside the home gives both to whoever has the backup.
+4. **A tailnet auth key** for TagPup (Tailscale admin console > Keys: one-off, tagged), in a file root owns, mode 0400;
+   with the public door, a second one for the Funnel sidecar. The key is read from the file: it is never a variable.
+   ```
+   sudo sh -c 'umask 077; cat > tailscale.authkey'   # paste the key, then Ctrl+D
+   ```
+
+## Download and verify the compose file
+
+Each image's workflow run publishes a prerelease `image-<release>-r<run>` holding `compose.yaml` (the image by its
+digest), `compose.py` (the set-up), the two samples and their attestation:
+
+```
+gh release download image-<release>-r<run> --repo <owner>/<repo> --dir tagpup && cd tagpup
+gh attestation verify compose.yaml --bundle attestation.jsonl --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
+gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
+```
+
+Each `verify` ends `✓ Verification succeeded!`; the digest is the one after `@` in `compose.yaml`'s TagPup image. Check
+`compose.py`, `machine.json` and `machine_roots.json` the same way (`gh attestation verify <file> --bundle ...`).
+
+## Set up
+
+In that folder, with the NAS's own python3 (the standard library alone):
+
+```
+python3 compose.py set-up --repo <owner>/<repo> --name tagpup --tailnet <tailnet>.ts.net --photos /mnt/<pool>/Pictures --photos-gid <the group's id> --key-file $PWD/tagpup.key --authkey-file $PWD/tailscale.authkey
+```
+
+It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json.`, or `Nothing was written:`
+and why (uid or gid 0, a name that is no tailnet machine's). `home/machine.json` names the repository, the channel, the
+`cpu` variant and the private address; `home/machine_roots.json` maps the photos at `/photos/Pictures`. More photo roots
+are more mounts: a `compose.override.yaml` of your own adding each under `/photos/`, and its root in
+`machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
+start, or TagPup refuses them.
+
+## First start
+
+```
+docker compose create
+docker compose cp home/. tagpup:/var/lib/tagpup/home/
+docker compose up -d
+docker compose logs tagpup | grep 'setup code'
+```
+
+The home's two files are copied into the home volume, never mounted: TagPup writes `machine_roots.json`. The last line
+is the setup code: open `https://tagpup.<tailnet>.ts.net` and claim the first admin with it. The container keeps
+nothing else on the LAN: no port is published, and the local door answers only the container's own loopback.
+
+## The public door (Funnel)
+
+The public door is opened and shut by set-up alone, which writes the Funnel profile and the public name together:
+
+```
+python3 compose.py set-up ... --public-name tagpup-public --funnel-authkey-file $PWD/tailscale-funnel.authkey
+docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/ && docker compose up -d
+```
+
+**A Funnel name appears in the public certificate logs at once**, so scanners find the door within minutes, before you
+share it with anyone. The fast close is Admin > Status, or the CLI in the container, as the image's user (never
+`-u root`: bytecode root writes cannot be removed by TagPup, and its start then stops, naming the command that removes
+it):
+
+```
+docker exec -it -e TAGPUP_HOME=/var/lib/tagpup/home -e TAGPUP_SERVERS=/var/lib/tagpup/app/servers tagpup sh -c 'cd /var/lib/tagpup/app/versions/$(cat /var/lib/tagpup/app/current.txt) && exec /opt/tagpup/env/bin/python tagpup_cli.py public-address close'
+```
+
+The switch it sets is in the home volume and survives a recreate. Closing stops neither the Funnel sidecar nor its
+name; `docker compose stop tailscale-funnel` does, and set-up without `--public-name`, then `docker compose up -d
+--remove-orphans`, removes the door.
+
+## When a start refuses
+
+The host says why in one sentence in `docker compose logs tagpup` and stays up, idle, rather than start again and again.
+"needs a newer image": pull the new image (above). A version refused at its check (a file changed in the app volume)
+is left: the version before it starts. If none is left, or bytecode another user wrote cannot be removed, the sentence
+names the fix; pulling the image again, or removing the app volume (`docker compose down`, `docker volume rm
+tagpup_app`, then the first start above), starts from the image's release with the home untouched.
+
+## Proof (the owner's harness, Docker Engine in WSL2)
+
+WSL2 proves the steps, not the boundary: any Windows user is root there. In WSL2's Ubuntu, with Docker Engine, volumes
+under `~/tagpup-proof`, a copied folder of a few photos and one clip as the photo root, and a tailnet auth key of its
+own, in the folder set-up wrote:
+
+```
+docker compose up -d          # pulls by digest; first start installs the baked release
+docker compose ps; docker inspect --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' tagpup
+docker compose logs tagpup | grep -c 'setup code'   # 1
+docker exec tagpup /opt/tagpup/env/bin/python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('http://127.0.0.1:8090/api/server'))['version'])"
+curl -s -o /dev/null -w '%{http_code}\n' https://tagpup.<tailnet>.ts.net/api/server   # 503 before the first admin; 401 (no session) after the claim
+docker exec tagpup sh -c 'kill -9 $(/opt/tagpup/env/bin/python -c "import json;print(json.load(open(\"/var/lib/tagpup/app/host/server.json\"))[\"pid\"])")'; sleep 20; docker compose ps
+gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
+```
+
+Each gives: the container `running`; `568:568 true`; `1`; the baked release's name; `503`, then `401`; the container
+`running` again with a new server; `✓ Verification succeeded!`. Report each command's last lines.
+
+On the Linux server itself, only it can show: that its app runtime honours the compose file's user, read-only root,
+dropped capabilities, init and stop grace period; that the sidecar's HTTPS certificate is issued; that the real
+client address reaches TagPup through serve and through Funnel; that the photo roots' mounts keep their modified
+times; and that a photo rewritten on a dataset with NFSv4 ACLs keeps its group and mode.
