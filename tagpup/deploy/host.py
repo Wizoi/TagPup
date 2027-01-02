@@ -58,7 +58,8 @@ installer wrote.
   and administrators write), and uv's UV_PYTHON_INSTALL_DIR (the tools folder's UV_PYTHON) and UV_CACHE_DIR (UV_CACHE),
   UV_PYTHON_PREFERENCE only-managed (so uv downloads no Python into the service account's profile), and TEMP, TMP and
   GH_CONFIG_DIR in the installed folder (TEMP, GH_CONFIG: the service's account's own, never the temporary profile's
-  Windows gives a virtual account); never PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
+  Windows gives a virtual account), and the key its secrets are sealed by, the installer's (KEY_VARIABLE:
+  <tools>\\key\\tagpup-key, tagpup.core.sealing); never PYTHON*, nor a test's Recycle Bin, Downloads or GPU-lock overrides
   (tagpup.config.own_home_environment, which is for tests). It waits for the server to answer /api/server as that
   version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
 - Off Windows the host runs only in TagPup's container (IN_A_CONTAINER; docs/plans/linux-install.md, "The container"),
