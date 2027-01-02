@@ -25,12 +25,15 @@ plain is stored in its place: a connection is refused before it begins (`refusal
   (`put_installers_key`); a home of its own names its own), else the desktop's, DESKTOP_KEY under %LOCALAPPDATA%,
   outside the home and its backups. A key not there is made by TagPup
   (`_make`) where TagPup may write its folder, the desktop's, at a name no file may hold, so two processes making it
-  at once keep one (the other reads it once written); one stopped part way is refused (not 32 bytes), never used. Where TagPup
-  may not write the folder (the server's, which grants the service read alone) the installer makes it, and a key not
-  there is NoKey. A key is refused (NoKey) when it is a reparse point (a link or a junction) or a folder, is not 32
-  bytes, has an owner or an entry for an account other than SYSTEM, Administrators and TagPup's own (WINDOWS_TRUSTED;
-  Users, say), or, when TagPup did not make it (its owner is not TagPup's account: the installer's), grants TagPup's
-  account a right to change it.
+  at once keep one (the other reads it once written, a short one as it is being written, for MAKING_SECONDS since its
+  last write); one stopped part way is refused (not 32 bytes), never used. Where TagPup may not write the folder (the
+  server's, which grants the service read alone) the installer makes it, and a key not there is NoKey. A server the
+  host started (UNDER_HOST "1") with no KEY_VARIABLE is NoKey, never the desktop's: its host is older than the key,
+  and a key made in the service's profile would be a second one once the installer ran again. A key is refused (NoKey)
+  when it is a reparse point (a link or a junction) or a folder, is not 32 bytes, has an owner or an entry for an
+  account other than SYSTEM, Administrators and TagPup's own (WINDOWS_TRUSTED; Users, say), or, a server's (the
+  installer's: UNDER_HOST "1") not owned by TagPup's account, grants that account a right to change it. TagPup's own
+  key (the desktop's, a home of its own's) may be owned by Administrators, as one made by an elevated TagPup is.
 
 cryptography is imported at a seal or an open alone: tagpup.config names the key of a home of its own (KEY_VARIABLE),
 and `install_app.py --service` makes a server's key, each on the base Python, which holds the standard library alone.
@@ -50,11 +53,15 @@ KEY_FILE = "/run/secrets/tagpup-key"
 #: (tagpup.config.own_home_environment). tagpup.deploy spells it and the two names below again (its package imports the
 #: standard library alone): tests/test_the_key_file_on_windows.py holds them equal, and to Install-TagPup.ps1's.
 KEY_VARIABLE = "TAGPUP_KEY"
+#: The host's variable, "1" in a server it started (tagpup.deploy.UNDER_HOST and tagpup.config.UNDER_HOST, spelt
+#: again here as KEY_VARIABLE is; the test holds them equal).
+UNDER_HOST = "TAGPUP_UNDER_HOST"
 #: The key's folder and file: in a server's tools folder, in %LOCALAPPDATA%\\TagPup on the desktop, in a home of its own.
 KEY_FOLDER, KEY_NAME = "key", "tagpup-key"
 #: On Windows, with no KEY_VARIABLE, the desktop's key: under %LOCALAPPDATA%, made by TagPup on first need.
 DESKTOP_KEY = os.path.join("TagPup", KEY_FOLDER, KEY_NAME)
-#: How long a process that found the desktop's key made by another as it made its own reads it before it is refused.
+#: How long a process that found the desktop's key made by another as it made its own, or short since its last write
+#: that long ago at most (another process writing it), reads it before it is refused.
 MAKING_SECONDS = 5
 KEY_BYTES = 32
 #: The version a key-sealed value starts with, and the first of its associated data.
@@ -94,6 +101,9 @@ WINDOWS_OTHERS = ("The key at %s can be read by another account (%s): only SYSTE
 WINDOWS_WRITABLE = ("The key at %s can be changed by the account TagPup runs as: run Install-TagPup.ps1 again, which "
                     "gives that account read alone.")
 WINDOWS_UNREADABLE = "The key at %s cannot be read (%s): " + _AGAIN + "."
+WINDOWS_HOST_NAMES_NONE = ("The host that started TagPup names no key to seal accounts with (%s; a host older than this "
+                           "release): run Install-TagPup.ps1 again, which makes the key and the host that names it."
+                           % KEY_VARIABLE)
 
 
 class Unsealable(OSError):
@@ -103,6 +113,15 @@ class Unsealable(OSError):
 
 class NoKey(Unavailable):
     """Nothing can be sealed or opened here: the key is not there or is refused. The sentence says why and the fix."""
+
+
+class _Short(NoKey):
+    """On Windows, a key not 32 bytes: one another process is writing (`written`, its last write, a moment ago), or
+    one a make stopped part way left."""
+
+    def __init__(self, path, written):
+        super().__init__(WINDOWS_NOT_32_BYTES % path)
+        self.written = written
 
 
 def refusal():
@@ -149,14 +168,20 @@ def _key():
     """The key's 32 bytes, this platform's way. NoKey, with its sentence."""
     if not WINDOWS:
         return _posix_key()
+    if os.environ.get(UNDER_HOST) == "1" and not os.environ.get(KEY_VARIABLE):
+        raise NoKey(WINDOWS_HOST_NAMES_NONE)
     path = key_file()
+    # Made here, it is read as any key is; made first by another process, which may be writing it still, or found
+    # short a moment after its last write, it is read until it holds its 32 bytes, bounded.
     try:
         return _windows_key(path)
     except FileNotFoundError:
-        pass
-    # Made here, it is read as any key is; made first by another process, which may be writing it still, it is read
-    # until it holds its 32 bytes, bounded.
-    deadline = time.monotonic() + (0 if _make(path) else MAKING_SECONDS)
+        deadline = time.monotonic() + (0 if _make(path) else MAKING_SECONDS)
+    except _Short as e:
+        left = MAKING_SECONDS - (time.time() - e.written)
+        if left <= 0:
+            raise
+        deadline = time.monotonic() + left
     while True:
         try:
             return _windows_key(path)
@@ -289,7 +314,7 @@ def _windows_key(path):
         if (found.st_dev, found.st_ino) != (named.st_dev, named.st_ino):
             raise NoKey(WINDOWS_NOT_A_FILE % path)
         if found.st_size != KEY_BYTES:
-            raise NoKey(WINDOWS_NOT_32_BYTES % path)
+            raise _Short(path, found.st_mtime)
         _judge(path, msvcrt.get_osfhandle(handle))
         key = os.read(handle, KEY_BYTES + 1)
     except OSError as e:
@@ -297,19 +322,21 @@ def _windows_key(path):
     finally:
         os.close(handle)
     if len(key) != KEY_BYTES:
-        raise NoKey(WINDOWS_NOT_32_BYTES % path)
+        raise _Short(path, found.st_mtime)
     return key
 
 
 def _judge(path, handle):
     """NoKey when the key's owner or an entry is another account's than WINDOWS_TRUSTED and this process's, or when a
-    key TagPup did not make (another owner) grants this process's account a right to change it."""
+    server's key (UNDER_HOST "1": the installer's) owned by another grants this process's account a right to change
+    it. TagPup's own key may be Administrators', as an elevated TagPup makes it (`_make` sets no owner)."""
     ctypes, wintypes, kernel32, advapi32 = _windows()
     owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
     failed = advapi32.GetSecurityInfo(handle, 1, _OWNER | _DACL, ctypes.byref(owner), None, ctypes.byref(dacl), None,
                                       ctypes.byref(descriptor))   # SE_FILE_OBJECT
     if failed:
         raise NoKey(WINDOWS_UNREADABLE % (path, ctypes.WinError(failed).strerror))
+    installers = os.environ.get(UNDER_HOST) == "1"
     try:
         me = _me(ctypes, wintypes, kernel32, advapi32)
         trusted = set(WINDOWS_TRUSTED) | {me}
@@ -332,7 +359,7 @@ def _judge(path, handle):
             sid = _sid_text(ctypes, wintypes, kernel32, advapi32, ace.value + 8)
             if sid not in trusted:
                 raise NoKey(WINDOWS_OTHERS % (path, sid))
-            if sid == me and owned_by != me and mask & _CHANGES:
+            if installers and sid == me and owned_by != me and mask & _CHANGES:
                 raise NoKey(WINDOWS_WRITABLE % path)
     finally:
         kernel32.LocalFree(descriptor)

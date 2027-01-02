@@ -5,13 +5,17 @@ What the owner lives through: TagPup updated on their PC, whose connected accoun
 whose sign-in providers file keeps its client secrets plain. Each connected account says it needs to be signed in
 again (a DPAPI blob is never given to AES), once, and the admin reconnects it; the providers file is read as it is,
 never rewritten on its own, and sealed at its next save. The desktop's key is made by TagPup on first need under
-%LOCALAPPDATA%, once, though two processes ask for it at once; a key cut short (not 32 bytes), one given to Users, or a
-folder where the key should be refuses the connection before it begins, with the sentence naming the fix.
+%LOCALAPPDATA%, once, though two processes ask for it at once (one that finds it short as the other writes it waits for
+it); a key cut short (not 32 bytes), one given to Users, or a folder where the key should be refuses the connection
+before it begins, with the sentence naming the fix. An elevated TagPup's key, owned by Administrators, is its own still.
 
 On a server the key is the installer's: Install-TagPup.ps1 makes <Tools>\\key with rights of its own (Administrators
 and SYSTEM full control, the service's account read, no Users), install_app.py --service makes the key in it once and
 keeps it on every run after, the ps1's reset of <Tools> passes the folder by and its own run puts a right given since
-back, and the host names the key to its server (TAGPUP_KEY). The ps1's part runs as its own functions, taken from the
+back, and the host names the key to its server (TAGPUP_KEY). A -NoService rehearsal's key is read by the account
+running the installer, whose window the host runs in, never granted to the service. A server whose host names no key
+(a host older than the key) is refused with the fix, never given the desktop's; a server's key that grants the server
+a write is refused. The ps1's part runs as its own functions, taken from the
 script, in a folder of this test's own: the whole installer's runs are tests/server_installer.py's.
 
 Windows only: the key's rights are Windows'. A test's key is its home's (tagpup.config.own_home_environment), never the
@@ -26,6 +30,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 import urllib.parse
@@ -52,7 +57,7 @@ POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32
 INSTALLER = os.path.join(ROOT, "scripts", "Install-TagPup.ps1")
 #: What the ps1's key folder is set by, taken from the script as it is: its functions, and the values they read.
 FUNCTIONS = ("Say", "Get-Name", "Stop-Install", "Invoke-Program", "New-Security", "Test-Ours", "Set-Tools",
-             "New-KeySecurity", "Set-KeyFolder")
+             "Get-KeyReader", "New-KeySecurity", "Set-KeyFolder")
 VALUES = ("$Owner = ", "$Trusted = ", "$Granted = ", "$KeyIn, $KeyName = ")
 
 
@@ -162,10 +167,28 @@ class TheDesktopsKey(OnTheOwnersPC):
         with open(self.key, "rb") as handle:
             self.assertEqual(keys[0], handle.read())
 
+    def test_one_that_finds_the_key_short_as_the_other_writes_it_waits_for_it(self):
+        self.assertIsNone(sealing.refusal())   # made, with TagPup's own rights
+        with open(self.key, "r+b") as handle:   # as the other process left it between its create and its write
+            whole = handle.read()
+            handle.truncate(0)
+        looked = []
+
+        def written(_seconds):   # the other process's write, done while this one waits for it
+            looked.append(True)
+            with open(self.key, "r+b") as handle:
+                handle.write(whole)
+        with mock.patch.object(sealing, "time", types.SimpleNamespace(monotonic=time.monotonic, time=time.time,
+                                                                       sleep=written)):
+            self.assertEqual(whole, sealing._key(), "waited for, never refused with 'remove it'")
+        self.assertEqual([True], looked)
+
     def test_a_key_cut_short_given_to_users_or_a_folder_refuses_with_its_fix(self):
         os.makedirs(os.path.dirname(self.key))
         with open(self.key, "wb") as handle:   # a make stopped part way, had it written at the key's name
             handle.write(os.urandom(16))
+        long_ago = time.time() - 3600   # ... an hour ago: no process is writing it
+        os.utime(self.key, (long_ago, long_ago))
         self.assertEqual(sealing.WINDOWS_NOT_32_BYTES % self.key, self.start_refused())
         os.remove(self.key)
         self.assertIsNone(sealing.refusal())   # made again
@@ -211,7 +234,8 @@ class TheServersKey(unittest.TestCase):
             self.folder, self.folder)
         run = "\n".join(["$ErrorActionPreference = 'Stop'", "Set-StrictMode -Version 3",
                          "$Tools = '%s'" % self.tools, "$AccountSid = '%s'" % self.service,
-                         "$Account = 'NT SERVICE\\TagPup'", "$put = @()"] + taken + list(steps) + [read])
+                         "$Account = 'NT SERVICE\\TagPup'", "$NoService = $false", "$put = @()"] + taken + list(steps)
+                        + [read])
         path = os.path.join(self.home.root, "set-key-folder.ps1")
         with open(path, "w", encoding="utf-8-sig") as handle:
             handle.write(run)
@@ -248,6 +272,7 @@ class TheServersKey(unittest.TestCase):
         given = host.environment(os.path.join(self.home.root, "app"), self.home.root, machine, self.tools,
                                  {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, container=False)
         self.assertEqual(self.key, given[sealing.KEY_VARIABLE], "the server reads the installer's key")
+        self.assertEqual((deploy.UNDER_HOST, "1"), (sealing.UNDER_HOST, given[sealing.UNDER_HOST]))
         contained = host.environment(os.path.join(self.home.root, "app"), self.home.root, machine, self.tools, {},
                                      container=True)
         self.assertNotIn(sealing.KEY_VARIABLE, contained, "a container's key is its compose secret")
@@ -300,6 +325,53 @@ class TheServersKey(unittest.TestCase):
         self.assertTrue(all(inherited for _, inherited in again[self.key][1].values()), again[self.key])
         with self.as_the_service():
             self.assertEqual(made, sealing._key(), "the key is never made anew or removed, and read again")
+
+    def test_a_rehearsals_key_is_read_by_the_account_running_the_installer_never_granted_to_the_service(self):
+        me = sealing._me(*sealing._windows())   # the account a -NoService run and its host's window run as
+        said, rights = self.set_by_the_installer("$NoService = $true", "Set-Tools", "Set-KeyFolder")
+        self.assertIn("key          %s  (made now" % self.folder, said)
+        entries = rights[self.folder][1]
+        self.assertNotIn(self.service, entries, "a rehearsal has no service")
+        self.assertIn(me, entries)
+        self.assertEqual({SYSTEM, ADMINISTRATORS, me}, set(entries))
+        self.assertEqual("made", sealing.put_installers_key(self.key))
+        with open(self.key, "rb") as handle:
+            made = handle.read()
+        # The rehearsal's server, as its host starts it: its own account, no stand-in.
+        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key, sealing.UNDER_HOST: "1"}):
+            self.assertIsNone(sealing.refusal())
+            self.assertEqual(made, sealing._key())
+        _, again = self.set_by_the_installer("$NoService = $true", "Set-KeyFolder")
+        self.assertEqual(rights[self.folder], again[self.folder], "run again, the same rights")
+
+    def test_a_server_whose_host_names_no_key_is_refused_with_the_fix_never_given_the_desktops(self):
+        local = os.path.join(self.home.root, "localappdata")
+        os.makedirs(local)
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": local, sealing.UNDER_HOST: "1"}):
+            os.environ.pop(sealing.KEY_VARIABLE, None)   # a host older than the key: it names none
+            self.assertEqual(sealing.WINDOWS_HOST_NAMES_NONE, sealing.refusal())
+            with self.assertRaises(sealing.NoKey):
+                sealing.seal(b"a token", sealing.CONNECTED_ACCOUNT, "1")
+        self.assertEqual([], os.listdir(local), "no second key made in the service's profile")
+
+    def test_a_key_owned_by_another_may_let_tagpup_change_it_on_the_desktop_never_on_a_server(self):
+        os.makedirs(self.folder)
+        with open(self.key, "wb") as handle:
+            handle.write(os.urandom(sealing.KEY_BYTES))
+        # Owned by this test's account, standing where an elevated make's Administrators stands; TagPup's account
+        # given full control, as `_make` gives it: LOCAL SERVICE stands in for it (icacls names only an account this
+        # PC knows, which NT SERVICE\TagPup is not until the service is registered).
+        test_account, tagpups = sealing._me(*sealing._windows()), "S-1-5-19"
+        icacls(self.key, "/inheritance:r", "/grant:r", "*%s:F" % SYSTEM, "*%s:F" % ADMINISTRATORS,
+               "*%s:F" % test_account, "*%s:F" % tagpups)
+        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}), \
+                mock.patch.object(sealing, "_me", lambda *_: tagpups), \
+                mock.patch.object(sealing, "WINDOWS_TRUSTED", sealing.WINDOWS_TRUSTED + (test_account,)):
+            with mock.patch.dict(os.environ, {sealing.UNDER_HOST: "0"}):
+                self.assertIsNone(sealing.refusal(), "an elevated TagPup's own key, its own still")
+            with mock.patch.dict(os.environ, {sealing.UNDER_HOST: "1"}):
+                self.assertEqual(sealing.WINDOWS_WRITABLE % self.key, sealing.refusal(),
+                                 "the installer's key the server may change")
 
     def test_a_key_left_short_is_made_again_and_a_folder_at_its_name_is_refused(self):
         os.makedirs(self.folder)
