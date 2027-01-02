@@ -29,7 +29,11 @@ every update. The run
      on every run at the version pinned below (or ffmpeg's zip downloaded already, -Ffmpeg, copied) and refused unless
      its zip's SHA-256 is the publisher's: gh and ffmpeg each unpacked into a folder made anew (<Tools>\gh,
      <Tools>\ffmpeg) unless the one there holds those bytes alone, uv.exe at <Tools>' root. Nothing is taken from where
-     a program was found, and no script from the network;
+     a program was found, and no script from the network. <Tools>\key, the folder of the key TagPup seals its secrets
+     by (tagpup.core.sealing), is made once with rights of its own: protected, Administrators and SYSTEM full control,
+     NT SERVICE\TagPup read (with -NoService the account running this, whose window the host runs in), no one else
+     (not Users, whom <Tools> grants read and run); given again on every run, the key in it reset to inherit them
+     alone, never removed;
   2. asks each by its full path: gh whether it is signed in, ffmpeg and ffprobe whether they run, uv its version;
   3. has uv install Python 3.11.9 into <Tools>\python (tagpup.deploy.environments.PYTHON), the one each version's
      environment is made with and the host runs on: the service's account reads it and cannot change it;
@@ -43,7 +47,8 @@ every update. The run
      what a run ended part way left there, is removed. The service only reads it;
   6. hands over to the dropped release's own scripts/install_app.py --service, which writes in <Tools> alone: the
      host's start.py and files, WinSW's exe and XML naming -Repo, -Channel, -Port, the home and the app folder (named
-     only). With -NoService (a desktop rehearsal) it also marks <Tools> so and writes the host's command for a window
+     only), and the key in <Tools>\key when none is there (32 random bytes; one there is kept, since every secret
+     sealed by it would no longer open). With -NoService (a desktop rehearsal) it also marks <Tools> so and writes the host's command for a window
      that is not elevated beside the XML; a service install removes both. It registers no service and grants no right.
      Then, but with -NoService, the service is registered through the service manager (Register-TheService, sc.exe;
      WinSW is never run elevated, it would write its log in <app>): as NT SERVICE\TagPup, never LocalSystem, WinSW's
@@ -110,7 +115,8 @@ param(
     # ffmpeg's pinned zip (below), downloaded already: checked against the same pin, instead of downloading it.
     [string]$Ffmpeg,
     # A desktop rehearsal: <Tools> marked -NoService, so the host runs in a window that is not elevated, its command
-    # written beside the service's XML. It makes no home, registers nothing and grants no right.
+    # written beside the service's XML. It makes no home and registers nothing; the one right it grants is the key's
+    # read, to the account running it (Get-KeyReader).
     [switch]$NoService,
     # On a domain controller alone, and required there: the group-managed service account the service runs as, as
     # Get-ADServiceAccount -Identity takes it (docs/SERVER_SECURITY.md, "On a domain controller").
@@ -170,6 +176,9 @@ $Sc = "$env:SystemRoot\System32\sc.exe"
 $Privilege = 'SeChangeNotifyPrivilege'
 # <Tools>' folders, as tagpup.deploy.host spells them (PROGRAMS, UV_PYTHON; the test holds them equal).
 $UvIn, $GhIn, $FfmpegIn, $PythonIn = '', 'gh', 'ffmpeg', 'python'
+# tagpup.deploy's KEY_FOLDER and KEY_NAME (tests/test_the_key_file_on_windows.py holds them equal): the folder in <Tools>
+# of the key the service seals its secrets by, which the host names to its server (TAGPUP_KEY), and the key's file.
+$KeyIn, $KeyName = 'key', 'tagpup-key'
 function Say([string]$line) { Write-Host $line }
 function Get-Key($object, [string]$name) {
     $property = $object.PSObject.Properties[$name]
@@ -541,9 +550,11 @@ function Set-Tools {
         Say "tools        $Tools  (made now, $Granted)"
         return
     }
-    if (Get-ChildItem -LiteralPath $Tools -Force | Select-Object -First 1) {
+    # Each thing in it but the key's folder, whose rights are its own (Set-KeyFolder): reset, it would inherit Users'
+    # read for a moment.
+    foreach ($each in @(Get-ChildItem -LiteralPath $Tools -Force | Where-Object { $_.Name -ne $KeyIn })) {
         foreach ($set in @(@('/setowner', "*$($Owner.Value)"), @('/reset'))) {
-            $done = Invoke-Program "$env:SystemRoot\System32\icacls.exe" (@("$Tools\*") + $set + @('/T', '/Q'))
+            $done = Invoke-Program "$env:SystemRoot\System32\icacls.exe" (@($each.FullName) + $set + @('/T', '/Q'))
             if ($done.Code -ne 0) { Stop-Install "the rights of $Tools could not be set: $($done.Out | Select-Object -Last 1)" }
         }
     }
@@ -552,6 +563,52 @@ function Set-Tools {
     Get-ChildItem -LiteralPath $Tools -Force | Where-Object { $_.Name -match '\.[0-9a-f]{32}\.(new|old)$' } |
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
     Say "tools        $Tools  (set again, $Granted)"
+}
+
+# Who reads the key, the account its server runs as: the service's; with -NoService (a rehearsal, no service) the
+# account running this, whose window the host is started in, not elevated (tagpup.deploy.account), its server that
+# account too. Its SID and its name said. Read at each use: a domain controller's gMSA replaces $AccountSid.
+function Get-KeyReader {
+    if ($NoService) {
+        $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+        return @($me.Value, (Get-Name $me))
+    }
+    return @($AccountSid, $Account)
+}
+# <Tools>\key: the folder of the key the service seals its secrets by (tagpup.core.sealing), which install_app.py
+# --service makes in it (step 6) and which inherits these rights: protected, $Trusted full control, the key's reader
+# (Get-KeyReader) read, no one else (Users, whom <Tools> grants read and run, not: the key opens every connected account's
+# token). Made once; on every run after, its rights given again and what is in it reset to inherit them alone (only an
+# administrator writes <Tools>, so what is in it is this installer's and install_app.py's); Set-Tools' reset of <Tools>
+# passes it by. Nothing in it is ever removed here: the connected accounts sealed by the key would each sign in again.
+function New-KeySecurity {
+    $set = New-Object Security.AccessControl.DirectorySecurity
+    $set.SetOwner($Owner)
+    $set.SetAccessRuleProtection($true, $false)
+    $all = [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit'
+    $reader = (Get-KeyReader)[0]
+    $grants = @($Trusted | ForEach-Object { , @($_, 'FullControl') })
+    if ($Trusted -notcontains $reader) { $grants += , @($reader, 'Read') }   # an unelevated rehearsal's: its $Owner
+    foreach ($each in $grants) {
+        $set.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule(
+            (New-Object Security.Principal.SecurityIdentifier($each[0])), $each[1], $all, 'None', 'Allow')))
+    }
+    return $set
+}
+function Set-KeyFolder {
+    $folder = Join-Path $Tools $KeyIn
+    $said = "$Granted, and $((Get-KeyReader)[1]) may read it; no Users"
+    if (-not (Test-Path -LiteralPath $folder)) {   # made with its rights, never a moment with <Tools>'
+        [IO.Directory]::CreateDirectory($folder, (New-KeySecurity)) | Out-Null
+        Say "key          $folder  (made now, ${said}: install_app.py makes $KeyName in it)"
+        return
+    }
+    [IO.Directory]::SetAccessControl($folder, (New-KeySecurity))
+    foreach ($each in @(Get-ChildItem -LiteralPath $folder -Force)) {
+        $done = Invoke-Program "$env:SystemRoot\System32\icacls.exe" @($each.FullName, '/reset', '/Q')
+        if ($done.Code -ne 0) { Stop-Install "the rights of $($each.FullName) could not be set: $($done.Out | Select-Object -Last 1)" }
+    }
+    Say "key          $folder  (set again, $said)"
 }
 
 # The rights the home and the app folder are made with (Set-Home): protected; $Trusted full control; the service's
@@ -1015,6 +1072,9 @@ try {
     if ((Step $Tools 'set it administrators-only, one run at a time')) {
         Lock-Tools
         Set-Tools
+    }
+    if ((Step (Join-Path $Tools $KeyIn) "make it once, granting $((Get-KeyReader)[1]) read, Administrators and SYSTEM, no one else; install_app.py makes $KeyName in it")) {
+        Set-KeyFolder
     }
     if (-not $NoService -and (Step $TagPupHome "make it and $To, each once, empty, granting $Account Modify, Administrators and SYSTEM, no one else")) {
         Set-Home $TagPupHome 'home'

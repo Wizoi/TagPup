@@ -19,10 +19,10 @@ sys.path.insert(0, ROOT)
 from tagpup.core import processes  # noqa: E402
 
 #: Share hosts a test or a document may name: the stand-ins, and words a path's or a regex's spelling shows as a host by
-#: accident (`\\?\UNC\...`, `\\.\Device`, a `{pictures}\Season` folder after a placeholder, `\\bbackInPage`).
+#: accident (`\\?\UNC\...`, `\\.\Device`, a `{pictures}\Season` folder after a placeholder, `\\bbackInPage`, `<Tools>\\key\\tagpup-key`).
 HOSTS = frozenset("""
     photoserver photoserver-test photo-server-in-the-hall nas harbour-nas server fileserver other localhost
-    unc device data deep downloads pictures season clients scripts tagpup tagpuptestcache bbackinpage homeserver host
+    unc device data deep downloads pictures season clients scripts tagpup tagpuptestcache bbackinpage homeserver host key
 """.split())
 
 #: Folders at the top of drive D: a test or a document may name.

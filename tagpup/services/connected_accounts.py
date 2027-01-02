@@ -27,8 +27,8 @@ scopes asked are read-only (SCOPES).
 
 A source asks `access_token` for a token to read with: refreshed when it is about to expire, the refreshed one kept; a
 refresh the service refuses as `invalid_grant` (revoked, expired, the password changed) marks the connection
-needs_sign_in and raises NotUsable with a sentence. Tokens are kept sealed (tagpup.core.sealing: the key file off
-Windows, Windows DPAPI for the current user until L8w), each for its connection's id, so the gather file copied
+needs_sign_in and raises NotUsable with a sentence. Tokens are kept sealed (tagpup.core.sealing: by the key file,
+on Windows and off it; a token an older TagPup sealed by DPAPI is one to sign in again), each for its connection's id, so the gather file copied
 elsewhere opens none and a token copied to another connection opens nothing there; a token that cannot be opened here
 is a connection to sign in again. With no key to seal with (sealing.refusal), a connection is refused before it
 begins, with the sentence why, and a token is never read or stored plain: a key gone meanwhile is sealing.NoKey, an
@@ -209,8 +209,8 @@ def _sealed(held, account_id):
 
 
 def _opened(sealed, account_id):
-    """What _sealed sealed for `account_id`; None when it cannot be opened here (another key, Windows user or PC, or
-    another connection's) or is not one. sealing.NoKey when there is no key to open with."""
+    """What _sealed sealed for `account_id`; None when it cannot be opened here (another key, an older TagPup's DPAPI,
+    or another connection's) or is not one. sealing.NoKey when there is no key to open with."""
     try:
         held = json.loads(sealing.unseal(sealed, sealing.CONNECTED_ACCOUNT, str(account_id)).decode("utf-8"))
     except (sealing.Unsealable, ValueError, TypeError):

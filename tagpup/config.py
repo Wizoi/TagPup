@@ -30,7 +30,7 @@ import threading
 import time
 from typing import NamedTuple, Optional
 
-from tagpup.core import machine, main_program, paths, processes
+from tagpup.core import machine, main_program, paths, processes, sealing
 
 CODE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -94,10 +94,13 @@ def own_home_environment(root):
     - UNDER_HOST "0": a home of its own is never a host's. A sandbox or a test's server started from the hosted server's
       environment would otherwise register the update check and stage into the real installed folder (the folder it
       runs from), judged by the sandbox's libraries. The host sets "1" in the server it starts, after this.
+    - TAGPUP_KEY, the key a secret is sealed by on Windows (tagpup.core.sealing.KEY_VARIABLE): the home's own, in its
+      `key` folder, so a test or a sandbox that seals never makes or reads the desktop's under %LOCALAPPDATA%.
 
     Both tests/own_home.py and scripts/sandbox.py use this, so a folder added to the one
     is the other's too."""
     return {"TAGPUP_HOME": root,
+            sealing.KEY_VARIABLE: os.path.join(root, sealing.KEY_FOLDER, sealing.KEY_NAME),
             "TAGPUP_SERVERS": os.path.join(root, "servers"),
             "TAGPUP_RESOURCES": os.path.join(root, "resources"),
             "TAGPUP_GPU_LOCK": os.path.join(root, "gpu"),
