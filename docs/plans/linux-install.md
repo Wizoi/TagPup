@@ -122,7 +122,10 @@ Decision for W1, P1, W2, L8w, J1, L1, L2, L4, L5, L6, L7, L8, L9, L10, L11, M1, 
   by `settings.change`): `deleted.keep_days` 30 and `deleted.cap_percent` 5, the cap judged per kept folder against its
   root's disk (the setting's help says so). The usage is summed from listings once a process (one function of
   `recycle_bin`, through `shares.listing` under `shares.bounded`, never under `db.lock_for`) and counted on; it can only
-  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum.
+  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum. A sum under way is
+  registered and taken out in that one function, `recycle_bin.deleted_bytes`, each sum its own by identity, so two
+  first sums of one kept folder at once (the bulk Delete's question beside a Delete in another tab) both answer, and a
+  file kept meanwhile is added to each (B2's review, 2027-01-01).
 - **Past the age, removed for good**: at each delete (under `file_changes.exclusively`, before the cap is judged) and
   daily as a `SAFETY` job beside snapshots (`jobs/recurring.py`), per library over its own roots. It removes only a
   day folder directly under a kept folder at a `<top>` inside one of the library's own roots, whose name parses, is in

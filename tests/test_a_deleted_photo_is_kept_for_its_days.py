@@ -462,6 +462,59 @@ class APhotoDeleted(unittest.TestCase):
             summed = recycle_bin.deleted_bytes(self.kept, device)
         self.assertEqual(real(self.kept, device) + 1000, summed)
 
+    def test_two_sums_of_the_bin_at_once_with_a_photo_kept_between_their_ends_both_answer(self):
+        # The bulk Delete's question in one tab and a Delete in another are both the process's first sum of the kept
+        # folder; the second ends first, then a photo is kept, then the first ends. Fails on the old code: the second
+        # took the first's count out of the sums under way (two equal lists, list.remove), so the first raised
+        # ValueError at its end -- the Delete failed with that text, the question answered 500 -- and a count stayed.
+        os.makedirs(self.kept)
+        self.day_folder(self.day(2), 2)
+        device = os.stat(self.root).st_dev
+        real = recycle_bin._summed
+        walking, walk_on, answers = threading.Event(), threading.Event(), {}
+
+        def the_first_held(folder, device):
+            total = real(folder, device)
+            if threading.current_thread() is first:
+                walking.set()
+                self.assertTrue(walk_on.wait(30))
+            return total
+
+        def ask():
+            try:
+                answers["first"] = recycle_bin.deleted_bytes(self.kept, device)
+            except Exception as error:   # noqa: BLE001 -- the test's own thread: what it raised is the answer asserted
+                answers["first"] = error
+        first = threading.Thread(target=ask)
+        with mock.patch.object(recycle_bin, "_summed", the_first_held):
+            first.start()
+            self.addCleanup(first.join, 30)
+            self.addCleanup(walk_on.set)
+            self.assertTrue(walking.wait(30))
+            second = recycle_bin.deleted_bytes(self.kept, device)
+            recycle_bin._counted(self.kept, 1000)
+            walk_on.set()
+            first.join(30)
+        self.assertFalse(first.is_alive())
+        held = real(self.kept, device)
+        self.assertEqual(held, second)
+        self.assertEqual(held + 1000, answers["first"])
+        self.assertEqual(held + 1000, recycle_bin.deleted_bytes(self.kept, device), "remembered so")
+        self.assertEqual({}, recycle_bin._arriving, "no sum is left under way")
+
+    def test_a_sum_under_way_is_registered_in_one_place(self):
+        # deleted_bytes alone puts a sum among those under way and takes it out; a delete's count only adds to them.
+        with open(recycle_bin.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        readers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                   for node in ast.walk(function) if isinstance(node, ast.Name) and node.id == "_arriving"}
+        self.assertEqual({"deleted_bytes", "_counted"}, readers)
+        writers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                   for node in ast.walk(function)
+                   if isinstance(node, ast.Attribute) and node.attr in ("append", "remove", "pop", "setdefault", "clear")
+                   and "_arriving" in ast.dump(node.value)}
+        self.assertEqual({"deleted_bytes"}, writers)
+
     def test_a_root_that_does_not_answer_is_skipped_and_counted_never_emptied(self):
         os.makedirs(self.kept)
         old = self.day_folder(self.day(40), 40)

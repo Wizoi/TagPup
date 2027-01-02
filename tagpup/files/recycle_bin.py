@@ -289,7 +289,8 @@ def deleted_bytes(folder, device):
     keeps and expires since. Only the server deletes a photo, so the count can only be high, which only asks sooner: a
     sum taken while a delete keeps a file there (the bulk Delete's question beside a Delete in another tab) adds that
     file's bytes after it (_arriving), whether the walk saw it or not, and one an expiry empties meanwhile is never
-    taken down by it."""
+    taken down by it. Two sums of one folder under way (that question and that Delete, both the process's first) each
+    take their own out at their end, by identity: the two hold equal bytes until a file is kept."""
     key = paths.key(folder)
     arrived = [0]
     with _used_lock:
@@ -303,7 +304,7 @@ def deleted_bytes(folder, device):
         total = 0
     finally:
         with _used_lock:      # one hold: a file kept between the sum's end and its store is in one or the other
-            _arriving[key].remove(arrived)
+            _arriving[key] = [other for other in _arriving[key] if other is not arrived]
             if not _arriving[key]:
                 del _arriving[key]
             if total is not None:
