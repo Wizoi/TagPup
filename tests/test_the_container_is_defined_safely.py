@@ -325,7 +325,12 @@ class TheImage(unittest.TestCase):
         for path in attestation.IMAGE:
             self.assertTrue(path.startswith(bake.ROOT + "/"), path)
         self.assertEqual(posixpath.join(bake.TOOLS, host.UV_PYTHON), "/opt/tagpup/tools/python")
-        self.assertIn("/opt/tagpup/tools:/opt/tagpup/tools/gh:/opt/tagpup/tools/ffmpeg:", self.dockerfile)
+        folders = []
+        for _name, folder in host.PROGRAMS:
+            if posixpath.join(bake.TOOLS, folder).rstrip("/") not in folders:
+                folders.append(posixpath.join(bake.TOOLS, folder).rstrip("/"))
+        self.assertIn("\nENV PATH=%s " % ":".join(folders + list(host.POSIX_PATH)), self.dockerfile.split("\nFROM ")[-1],
+                      "the final stage's, as host.environment spells it: a CLI by `docker exec` finds ffmpeg")
         self.assertEqual({"": "/opt/tagpup/tools", "gh": "/opt/tagpup/tools/gh", "ffmpeg": "/opt/tagpup/tools/ffmpeg"},
                          {folder: "/".join(filter(None, (bake.TOOLS, folder))) for _n, folder in host.PROGRAMS})
         entry = bake.entry("/opt/tagpup/tools/python/cpython/bin/python3", "example-owner/TagPup", tagpup_web.PORT)

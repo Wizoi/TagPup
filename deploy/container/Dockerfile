@@ -50,8 +50,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && mkdir -p /var/lib/tagpup/app /var/lib/tagpup/home /photos/Pictures \
     && chown 568:568 /var/lib/tagpup/app /var/lib/tagpup/home && chmod 0700 /var/lib/tagpup/app /var/lib/tagpup/home
 COPY --from=fetch /opt/tagpup /opt/tagpup
-# As host.environment spells it: a CLI run by `docker exec` writes no bytecode beside a version's files.
-ENV PYTHONDONTWRITEBYTECODE=1 HOME=/tmp LANG=C.UTF-8
+# As host.environment spells them: a CLI run by `docker exec` finds the tools (ffmpeg for an index, a sync, thumbs) and
+# writes no bytecode beside a version's files. The fetch stage's PATH does not cross FROM.
+ENV PATH=/opt/tagpup/tools:/opt/tagpup/tools/gh:/opt/tagpup/tools/ffmpeg:/usr/bin:/bin \
+    PYTHONDONTWRITEBYTECODE=1 HOME=/tmp LANG=C.UTF-8
 USER 568:568
 # The host hears SIGINT as WinSW's Ctrl+C (host.hear_the_stop); tini passes it on and reaps.
 STOPSIGNAL SIGINT
