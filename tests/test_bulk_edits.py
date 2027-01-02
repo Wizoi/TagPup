@@ -30,7 +30,7 @@ from waiting import wait_until  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
 from tagpup.core.result import Refused  # noqa: E402
-from tagpup.files import field_values, in_place, shares  # noqa: E402
+from tagpup.files import field_values, in_place, recycle_bin, shares  # noqa: E402
 from tagpup.services import activity, batches, bulk_edit, file_changes  # noqa: E402
 from tagpup.services import journal, selection  # noqa: E402
 from tagpup.store import db, file_journal, job_runs  # noqa: E402
@@ -41,6 +41,8 @@ ALL = {"source": {"kind": "all"}}
 GHOST = "%s:4000000:1" % socket.gethostname()   # a process that ended: no such id
 #: The library's own rewrite, before a test puts the table in its place.
 LIBRARYS_REWRITE = field_values._rewritten
+#: The one delete of a file, watched (ASelectionByPath.recycle), before any test watches it.
+DELETE_FILE = recycle_bin.delete_file
 
 
 class Crash(BaseException):
@@ -975,7 +977,8 @@ class ASelectionByPath(Bulk):
     """A folder opened in Organize names its photos by path, as its scan holds them: a delete of them is the library view's
     delete (the question, its token, the Bin, the chunks), the paths looked up on the server in the library's rows
     (selection.resolve through store.roots.photo_ids_at). The library holds a root, as the live ones do: its rows are
-    `@pictures/...` and the page sends this PC's absolute paths. The Recycle Bin is the test's (nothing reaches the owner's).
+    `@pictures/...` and the page sends this PC's absolute paths. TagPup's bin is the root's own, in the test's home; each
+    file handed to recycle_bin.delete_file is watched (`sent`), never stood in for.
     Scenario V7 (the selection a bulk edit reads)."""
 
     def setUp(self):
@@ -983,16 +986,17 @@ class ASelectionByPath(Bulk):
         rl.convert_to_root(self.vl.path, self.vl.pictures)
         self.sent = []
         self.on_recycle = None
-        patcher = mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=self.recycle)
+        recycle_bin.forget_deleted()
+        self.addCleanup(recycle_bin.forget_deleted)
+        patcher = mock.patch.object(recycle_bin, "delete_file", side_effect=self.recycle)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def recycle(self, path):
+    def recycle(self, path, for_good=False, keeping=None):
         self.sent.append(path)
         if self.on_recycle:
             self.on_recycle(len(self.sent))
-        os.remove(path)
-        return True
+        return DELETE_FILE(path, for_good=for_good, keeping=keeping)
 
     def native(self, photo_id):
         """The photo's path as the page has it (this PC's, absolute), not as its row holds it."""

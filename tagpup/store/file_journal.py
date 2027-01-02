@@ -62,8 +62,8 @@ CHUNK = 500
 #: holds), and once finished it is erased, all but its conflicts (finish). Spelt here, the lowest layer that tells it apart; tagpup.services.
 #: baking names it INDEX_OPERATION. The 'bake photos' changes of the backfill are not internal and stay as they are.
 INDEX_BAKE = "index bake"
-#: The operation of a photo sent to the Recycle Bin and forgotten (tagpup.services.photos.delete): one file, its row
-#: planned, `writing` once its Bin step begins, done in the transaction that removes the photo's rows
+#: The operation of a photo moved into TagPup's bin and forgotten (tagpup.services.photos.delete): one file, its row
+#: planned, `writing` once its move into the bin begins, done in the transaction that removes the photo's rows
 #: (store.photos.forget_photo's `also`). The crash record a Delete needs between its file and its rows, never an
 #: operation History lists or undoes (tagpup.services.journal.UNDO_CHECKS); settled by tagpup.services.photos.
 #: settle_delete (file_changes._finish), which looks at each file it left `writing`. `fields_after` holds {"for_good"}.

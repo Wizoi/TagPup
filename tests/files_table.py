@@ -25,7 +25,7 @@ sentence (a containers.Refusal: field_values.write raises Refused(WRITE_REFUSED)
 takes is kept as the oracle's rewrite writes it (oracle.written_values, the one rule of both).
 
 A file is also a real one on disk when the test made it so (tests/view_library.py make_jpeg), which the lock-free parts
-of a write (the stat, the Recycle Bin) look at. A write of one is made as the library's rewrite makes it: its new file,
+of a write (the stat, TagPup's bin) look at. A write of one is made as the library's rewrite makes it: its new file,
 a copy of the photo (the table holds the fields), written beside it at its scratch, then the real picture check
 (field_values._landed) moves it over the photo; a photo only in the table has no new file and nothing is moved. The
 check is given the photo's bytes outside its picture as the library's rewrite reads them (in_place.outside_picture), so a photo

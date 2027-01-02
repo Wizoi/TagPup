@@ -115,13 +115,19 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
 - **Kept, or asked.** Reuses `NotKept`, `for_good` and the page's "delete for good?" question: asked when the kept
   folder's total plus this delete would pass the cap, when the file is larger than the cap, when the rename would cross
   a filesystem (EXDEV) or is refused, and when the file is under no root (a Just-look file, the 301 unrooted rows).
-  Never a quiet purge of other kept files, never a copy.
+  Never a quiet purge of other kept files, never a copy. A library's roots for the bin are read in one place,
+  `photos._roots_of`: each line of its `library.roots` setting and the place on this machine of each root of its
+  `roots` table, since one live library holds a root row and 1,309 photos in its row form and no `library.roots` line
+  (B2's review, 2027-01-01).
 - **The cap and the age** are two library settings, beside `audit.cap_gb` (`core/validation.py:424`, a `deleted` row in
   `validation.SETTING_GROUPS`, a `LibrarySettings` property beside `audit_cap_gb` in `services/settings.py`; journaled
   by `settings.change`): `deleted.keep_days` 30 and `deleted.cap_percent` 5, the cap judged per kept folder against its
   root's disk (the setting's help says so). The usage is summed from listings once a process (one function of
   `recycle_bin`, through `shares.listing` under `shares.bounded`, never under `db.lock_for`) and counted on; it can only
-  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum.
+  overshoot, which only asks. The storage view's walk stays its own: neither reads the other's sum. A sum under way is
+  registered and taken out in that one function, `recycle_bin.deleted_bytes`, each sum its own by identity, so two
+  first sums of one kept folder at once (the bulk Delete's question beside a Delete in another tab) both answer, and a
+  file kept meanwhile is added to each (B2's review, 2027-01-01).
 - **Past the age, removed for good**: at each delete (under `file_changes.exclusively`, before the cap is judged) and
   daily as a `SAFETY` job beside snapshots (`jobs/recurring.py`), per library over its own roots. It removes only a
   day folder directly under a kept folder at a `<top>` inside one of the library's own roots, whose name parses, is in
@@ -129,7 +135,9 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
   link or junction, the same `st_dev` as the root; a root that does not answer is skipped, never "empty". Counts go
   to `job_runs`. A server clock set far ahead still expires early: said, not defended. Two libraries on one root
   location: no live instance (0), no rule written for it. A nested root's kept folder is never counted or expired by
-  the outer library.
+  the outer library. A kept file is removed in one place, `recycle_bin._unlink` (a file confirmed for good too), which
+  on Windows takes a read-only file's attribute off first; one it cannot remove (held open) is left and counted, and an
+  expiry that fails never fails the Delete that asked it (B2's review, 2027-01-01).
 - **Never a row, never served.** The walk's one skip (`images.py`, `split_listing`) leaves out the kept folder at any
   depth, and appliance folders (`@eaDir`, `#recycle`, `.zfs`); the watcher and the Folders tab ask the same rule; a
   root at or under a kept folder is refused; a path in a kept folder is refused wherever a photo's bytes are served,

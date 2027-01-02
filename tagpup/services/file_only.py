@@ -271,12 +271,13 @@ def _one_name_each(renames):
     return {old: new for old, new in renames.items() if paths.key(old) not in gone}
 
 
-def delete(photo_path, for_good=False, fresh=True):
-    """Send a photo to the Recycle Bin -- through this PC where its place has none (recycle_bin.delete_file, #694) -- and forget
-    nothing: it has no row. details: `removed` None; `through_this_pc`, `no_bin_reason`, `copy` and `for_good` as recycle_bin
-    says them."""
+def delete(photo_path, for_good, keeping):
+    """Delete a photo of a folder the library does not hold (Just look) and forget nothing: it has no row. Kept in
+    TagPup's bin by `keeping` (the library's recycle_bin.Keeping) as a held photo is when it is under one of the
+    library's roots (a folder ignored, or not synced yet); under none, asked, and deleted for good once confirmed.
+    details: `removed` None; `for_good`, `why_for_good` and `keep_days` as recycle_bin says them."""
     result = Result(attempted=1)
-    went = send(photo_path, for_good, result, fresh)
+    went = send(photo_path, for_good, result, keeping)
     if went is None:
         return result
     result.changed = 1
@@ -284,13 +285,14 @@ def delete(photo_path, for_good=False, fresh=True):
     return result
 
 
-def send(photo_path, for_good, result, fresh=True, keeping=None):
-    """recycle_bin.delete_file(photo_path, for_good, fresh, keeping) into `result`: what it did in its details (`through_this_pc`,
-    `no_bin_reason`, `copy`, `for_good`, `why_for_good`), and the dict; or None, `result` refused -- a file deleted for good
-    only once confirmed, unconfirmed (recycle_bin.NotKept: details `not_kept`, its name, and `bin_full`, 1 when only this PC's Bin is full) -- or failed. The one way a delete of one file is told."""
+def send(photo_path, for_good, result, keeping):
+    """recycle_bin.delete_file(photo_path, for_good, keeping) into `result`: what it did in its details (`for_good`,
+    `why_for_good`, `keep_days`), and the dict; or None, `result` refused -- a file deleted for good only once confirmed,
+    unconfirmed (recycle_bin.NotKept: details `not_kept`, its name, and `bin_full`, 1 when only TagPup's bin is full) --
+    or failed. The one way a delete of one file is told."""
     clip_makings.stop(photo_path)   # a making of its playable copy lets the file go first (clip_makings, stop)
     try:
-        went = recycle_bin.delete_file(photo_path, for_good=for_good, fresh=fresh, keeping=keeping)
+        went = recycle_bin.delete_file(photo_path, for_good=for_good, keeping=keeping)
     except recycle_bin.NotKept as e:
         result.refuse(str(e))
         result.details["not_kept"] = [os.path.basename(photo_path)]
@@ -299,6 +301,5 @@ def send(photo_path, for_good, result, fresh=True, keeping=None):
     except Exception as e:
         result.fail(photo_path, e)
         return None
-    result.details.update(through_this_pc=went["through_this_pc"], no_bin_reason=went["reason"], copy=went["copy"],
-                          for_good=went["for_good"], why_for_good=went["why_for_good"])
+    result.details.update(for_good=went["for_good"], why_for_good=went["why_for_good"], keep_days=went["keep_days"])
     return went

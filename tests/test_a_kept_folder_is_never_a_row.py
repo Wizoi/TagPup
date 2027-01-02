@@ -70,9 +70,6 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
             os.makedirs(root, exist_ok=True)
             result = library_settings.change(vl.library, {library_settings.ROOTS: root})
             self.assertTrue(result.ok, result.message())
-        patcher = mock.patch.object(recycle_bin, "KEPT", True)
-        patcher.start()
-        self.addCleanup(patcher.stop)
         recycle_bin.forget_deleted()
         self.addCleanup(recycle_bin.forget_deleted)
         self.held = {}
@@ -166,6 +163,39 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         self.assertIn("is in TagPup's bin", placed.message(), "never a root, set in the Roots dialog")
         self.assertEqual(rows, self.outer.rows("SELECT COUNT(*) FROM photos"), "no row made")
 
+    @unittest.skipUnless(os.name == "nt", "NTFS opens a folder under other spellings")
+    def test_on_windows_a_kept_folder_spelled_as_ntfs_also_opens_it_is_the_bin_all_the_same(self):
+        # B2's security review: the bin was judged by its parts as spelled, and NTFS opens the kept folder with a
+        # trailing dot or space and through its folder stream, so this PC's own browser was sent a deleted photo's
+        # bytes and the Folders tab listed the bin. Fails on the old code: in_bin answered False for each spelling.
+        day = os.listdir(self.kept[0])[0]
+        kept_photo = os.path.join(self.kept[0], day, "2026 Harbour", "IMG_0001.jpg")
+        self.assertTrue(os.path.isfile(kept_photo))
+        client = self.app.test_client()
+        for spelling in (paths.DELETED_FOLDER + ".", paths.DELETED_FOLDER + "::$INDEX_ALLOCATION"):
+            folder = os.path.join(self.root, spelling)
+            photo = os.path.join(folder, day, "2026 Harbour", "IMG_0001.jpg")
+            self.assertTrue(os.path.isfile(photo), "NTFS opens the kept photo as %r" % spelling)
+            self.assertTrue(paths.in_bin(photo), spelling)
+            with self.assertRaises(NotFound) as refused:
+                photo_actions.page_copy(photo)
+            self.assertEqual(paths.IN_THE_BIN, str(refused.exception))
+            reply = client.get("/outer/api/photo-file", query_string={"path": photo}, base_url=LOCAL)
+            self.assertEqual(404, reply.status_code, spelling)
+            self.assertNotIn(b"JFIF", reply.get_data())
+            for route in ("/outer/api/library/folder-children", "/outer/api/folder/scan"):
+                for asked in (folder, os.path.join(folder, day)):
+                    reply = client.get(route, query_string={"path": asked}, base_url=LOCAL)
+                    self.assertEqual(400, reply.status_code, (route, spelling, reply.get_data(as_text=True)))
+                    self.assertIn("is in TagPup's bin", reply.get_data(as_text=True))
+        # Trailing spaces and dots, which NTFS drops from the last part; its 8.3 name, by the form Windows gives one
+        # (this PC's volumes may make none to open).
+        for short in (paths.DELETED_FOLDER + " ", paths.DELETED_FOLDER + ". .", paths.DELETED_FOLDER + ":x",
+                      "TAGPUP~1", "tagpup~12", "TA3F0B~1"):
+            self.assertTrue(paths.in_bin(os.path.join(self.root, short, day, "IMG_0001.jpg")), short)
+        for other in ("TAIWAN~1", "TAGPUP", "TA3F0B", "Harbour.", ".tagpup-deleted-not", "2026 Harbour~1"):
+            self.assertFalse(paths.in_bin(os.path.join(self.root, other, "IMG_0001.jpg")), other)
+
     def test_a_gathering_pointed_at_a_kept_folder_is_refused_and_no_row_is_made_in_one_by_any_way_in(self):
         # The owner's slip through a gathering (its page opened with a kept day folder, or Choose the folder), in a
         # library whose root was added with its subfolders: the guests' photos were imported into the bin, and went
@@ -254,6 +284,10 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
         data = self.outer.library.folder
         for name, content in (("damaged.db", b"not a library " * 64), ("empty.db", b"")):
             with self.subTest(name):
+                # Asked before the file was there: the question the page holds when the owner presses OK.
+                asked = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
+                                    base_url=LOCAL)
+                self.assertEqual(200, asked.status_code, asked.get_json())
                 stray = os.path.join(data, name)
                 with open(stray, "wb") as out:
                     out.write(content)
@@ -261,9 +295,10 @@ class TwoLibrariesOnOneFolder(unittest.TestCase):
                 single = photo_actions.delete(self.outer.library, photo, field_values.opened())
                 self.assertFalse(single.ok)
                 self.assertIn(said, single.message())
-                asked = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
+                again = client.post("/outer/api/library/selection/delete-check", json={"selection": {"ids": [photo_id]}},
                                     base_url=LOCAL)
-                self.assertEqual(200, asked.status_code, asked.get_json())
+                self.assertEqual(400, again.status_code, again.get_json())
+                self.assertIn(said, again.get_json()["error"], "the question itself names the file")
                 bulk = client.post("/outer/api/library/bulk-edit", base_url=LOCAL, json={
                     "op": "delete", "selection": {"ids": [photo_id]}, "params": {"token": asked.get_json()["token"]}})
                 self.assertEqual(400, bulk.status_code, bulk.get_json())

@@ -48,7 +48,6 @@ _REPARSE = 0x400
 
 UNDER_WAY = "A look is under way: this is the one before it."
 NONE_YET = "A look is under way: ask again in a moment."
-UNDER_ONEDRIVE = "Under OneDrive (%s): not looked at, since a look would download its files."
 
 
 class Home(NamedTuple):
@@ -94,7 +93,6 @@ FOLDERS = (
     Folder("links", "Pictures of public links", lambda home: [link_tokens.pictures_folder(home.data)]),
     Folder("traces", "Face resolution traces", lambda home: [library.face_trace_file for library in home.libraries]),
     Folder("models", "Models", lambda home: photo_models.model_files()),
-    Folder("recycle", "Copies waiting to be recycled", lambda home: [recycle_bin.mirror_root()]),
     Folder("deleted", "Deleted photos kept for their days", _kept_by_disk, per_disk=True),
 )
 
@@ -122,7 +120,7 @@ def look(home, again=False):
             return _shown(last)
         started = time.monotonic()
         disks = {}   # one look a volume, so the rows of a disk give one free space
-        rows = [row for folder in FOLDERS for row in _rows(home, folder, disks) if row is not None]
+        rows = [row for folder in FOLDERS for row in _rows(home, folder, disks)]
         ended = time.monotonic()
         _kept[key] = {"_walk": next(_walks), "_ended": ended, "at": dates.recorded(time.time()),
                       "seconds": round(ended - started, 3), "folders": rows}
@@ -156,22 +154,14 @@ def _rows(home, folder, disks):
 
 
 def _row(home, folder, disks):
-    """The row of `folder` (a Folder); None for the recycle copies while their folder is not there."""
+    """The row of `folder` (a Folder)."""
     where = [os.path.normpath(path) for path in folder.where(home)]
     row = {"key": folder.key, "words": folder.words, "paths": where, "there": False, "bytes": 0, "files": 0,
            "oldest": None, "cut": False, "refused": 0, "elsewhere": 0, "at_least": False, "error": None, "said": None}
     row.update(_disk(where[0] if where else home.data, disks))
-    if folder.key == "recycle":
-        synced = recycle_bin.cloud_synced(where[0])
-        if synced:
-            if not _listed(where[0]):
-                return None
-            return {**row, "there": True, "said": UNDER_ONEDRIVE % synced}
     tally = _Tally(folder.lines)
     for path in where:
         tally.top(path)
-    if folder.key == "recycle" and not tally.there:
-        return None
     row.update(there=tally.there, bytes=tally.bytes, files=tally.files, cut=tally.cut, refused=tally.refused,
                elsewhere=tally.elsewhere, at_least=tally.cut or tally.refused > 0, error=tally.error,
                oldest=dates.recorded(tally.oldest) if tally.oldest is not None else None)
@@ -182,21 +172,12 @@ def _row(home, folder, disks):
     return row
 
 
-def _listed(path):
-    """Is `path` in its folder's listing? Which downloads nothing, under OneDrive too."""
-    try:
-        found = shares.listing(os.path.dirname(path))
-    except OSError:
-        return False
-    return found is not shares.UNANSWERED and any(paths.key(entry.path) == paths.key(path) for entry in found)
-
-
 def _disk(path, disks):
     """{"free", "total"} in bytes of the disk `path` is on (or would be), asked once a volume; None each when it cannot be
     asked."""
     volume = paths.key(os.path.splitdrive(path)[0] or path)
     if volume not in disks:
-        nearest = recycle_bin.nearest_existing(path)
+        nearest = shares.nearest_existing(path)
         try:
             usage = shutil.disk_usage(nearest)
             disks[volume] = {"free": usage.free, "total": usage.total}

@@ -1,7 +1,7 @@
-"""A photo deleted on a Linux server is kept in TagPup's bin for its days, then removed for good (scenario F22;
-docs/plans/linux-install.md, "The TagPup bin").
+"""A photo deleted is kept in TagPup's bin for its days, then removed for good, on a Linux server and on Windows alike
+(scenario F22; docs/plans/linux-install.md, "The TagPup bin"; owner, Q5: "One path for all recycling").
 
-The owner deletes photos in the grid, quickly, on a server with no Recycle Bin. Each is renamed -- never copied -- into
+The owner deletes photos in the grid, quickly. Each is renamed -- never copied -- into
 the kept folder at the top of its root, <root>/.tagpup-deleted/<the UTC day>/<its path below the root>, and its rows go;
 a second photo of one name deleted that day is kept beside the first as "name (2).jpg", and a name another delete took
 between the look and the move is passed over. A photo larger than the library's share of its disk
@@ -12,9 +12,9 @@ folder holds it once. What is kept past deleted.keep_days is removed at each del
 whose name is a day that far past AND whose own modified time is as old; a young folder of an old name, a name that is
 no day, a day folder that is a junction and a junction planted inside a day folder are never followed, the junction
 removed and what it points at kept; a root that does not answer is skipped and counted, never taken as empty. A kept
-folder that is not TagPup's own refuses the delete. The Linux parts (0700, another user's folder, a symlink) are
-tests/test_on_linux_the_kept_folder_is_ours.py; this runs the kept arm (recycle_bin.KEPT) on any machine, a junction
-standing for a link, as a symlink needs a right this PC's user lacks.
+folder that is not TagPup's own refuses the delete. On Windows the kept folder is hidden, as the Recycle Bin's own
+folder is. The Linux parts (0700, another user's folder, a symlink) are tests/test_on_linux_the_kept_folder_is_ours.py;
+this runs on any machine, a junction standing for a link, as a symlink needs a right this PC's user lacks.
 
 Fails on the old code: recycle_bin had no kept arm. And on the kept arm's first cut: _free_name asked os.path.exists,
 so a link planted at the kept name with nothing behind it was taken as free and the move refused it for ever
@@ -25,12 +25,15 @@ summed or expired where the kept arm runs there; and a delete killed between the
 twice by the settle's send (test_killed_between_the_moves_link_and_its_unlink_...); and a delete found its top by
 each folder's own filesystem walking up while the daily job and the storage view looked at the mount table's points,
 so a photo on a bind mount under its root was kept where neither looked, and a root reached through a link matched
-no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...).
+no point of the table (test_a_photo_on_a_mount_under_the_root_..., test_a_root_reached_through_a_link_...). And
+before the Windows Recycle Bin was removed (unit B2), a delete on Windows went to it and kept nothing here.
 """
+import ast
 import datetime
 import os
 import shutil
 import socket
+import stat
 import sys
 import threading
 import time
@@ -41,6 +44,7 @@ from unittest import mock
 import _winapi
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import roots_library  # noqa: E402
 import web_client  # noqa: E402
 from view_library import ViewLibrary, make_jpeg  # noqa: E402
 
@@ -77,7 +81,7 @@ def aged(path, days):
     os.utime(path, (NOW - days * DAY, NOW - days * DAY))
 
 
-class APhotoDeletedOffWindows(unittest.TestCase):
+class APhotoDeleted(unittest.TestCase):
     def setUp(self):
         self.app, self.home = web_client.app_for(self)
         self.vl = ViewLibrary(self, "library", home=self.home)
@@ -91,9 +95,9 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         # The bin's clock only: NOW, well inside a UTC day.
         clock = types.SimpleNamespace(time=lambda: NOW, gmtime=time.gmtime, strftime=time.strftime,
                                       monotonic=time.monotonic)
-        for patcher in (mock.patch.object(recycle_bin, "KEPT", True), mock.patch.object(recycle_bin, "time", clock)):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(recycle_bin, "time", clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         recycle_bin.forget_deleted()
         self.addCleanup(recycle_bin.forget_deleted)
 
@@ -126,6 +130,8 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         kept = os.path.join(self.today, "2026 Harbour", "IMG_0001.jpg")
         self.assertEqual(inode, os.stat(kept).st_ino, "renamed, never copied")
         self.assertEqual([os.path.relpath(kept, self.kept)], self.kept_files())
+        if os.name == "nt":
+            self.assertTrue(os.stat(self.kept).st_file_attributes & stat.FILE_ATTRIBUTE_HIDDEN, "hidden on Windows")
 
     def test_rapid_deletes_of_one_name_on_one_day_are_each_kept(self):
         first_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
@@ -267,6 +273,43 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertFalse(os.path.exists(elsewhere))
         self.assertFalse(os.path.exists(self.kept))
 
+    def test_a_photo_of_a_root_the_roots_setting_does_not_list_is_kept_by_the_roots_row_its_path_is_stored_by(self):
+        # One live library holds a root row and 1,309 photos in its row form, and no library.roots line: the Settings
+        # page's Root folders box cleared after the root was set. Its deletes were all asked "for good" (B2's review).
+        photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        self.assertTrue(library_settings.change(self.library, {library_settings.ROOTS: ""}).ok)
+        converted = roots_library.convert_to_root(self.library.path, self.root, "harbour")
+        self.assertIsNone(converted.refused)
+        self.assertEqual(1, converted.changed)
+        self.assertTrue(library_settings.change(self.library, {library_settings.ROOTS: ""}).ok)
+        self.assertEqual([], library_settings.read(self.library).roots, "the live library's shape")
+        self.assertEqual("@harbour/2026 Harbour/IMG_0001.jpg", self.vl.rows("SELECT path FROM photos")[0][0])
+        result = self.delete(path)
+        self.assertTrue(result.ok, result.message())
+        self.assertEqual((False, 30), (result.details["for_good"], result.details["keep_days"]))
+        self.assertFalse(self.held(photo_id))
+        self.assertEqual([os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0001.jpg")],
+                         self.kept_files(), "kept at the top of its root, as any delete")
+
+    def test_a_librarys_roots_for_the_bin_are_read_in_one_place(self):
+        # Two readers of a library's roots for the bin answered two ways: keeping_of asked the setting alone. Every
+        # Keeping is made by keeping_of, and photos reads a roots attribute in _roots_of alone.
+        made = []
+        for folder, _dirs, files in os.walk(os.path.dirname(os.path.dirname(recycle_bin.__file__))):
+            for name in files:
+                if name.endswith(".py") and name != "recycle_bin.py":
+                    with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                        made += [name] * handle.read().count("recycle_bin.Keeping(")
+        self.assertEqual(["photos.py"], made)
+        with open(photo_actions.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        readers = set()
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef):
+                if any(isinstance(node, ast.Attribute) and node.attr == "roots" for node in ast.walk(function)):
+                    readers.add(function.name)
+        self.assertEqual({"_roots_of"}, readers)
+
     def test_a_kept_folder_that_is_a_link_refuses_the_delete_and_nothing_moves(self):
         photo_id, path = self.photo("2026 Harbour", "IMG_0001.jpg")
         elsewhere = os.path.join(self.home.root, "planted")
@@ -325,6 +368,152 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertFalse(os.path.exists(old))
         self.assertEqual([os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0005.jpg")],
                          self.kept_files())
+
+    def test_a_read_only_photo_kept_is_removed_past_its_days_and_the_next_delete_is_kept(self):
+        # A photo copied from a CD or a camera card is read-only; the rename into the bin takes it, and Windows refuses
+        # its unlink (WinError 5). Fails on the old code: the Delete 40 days on raised PermissionError, nothing moved,
+        # and the daily job counted the kept folder away for ever.
+        _first, path = self.photo("2026 Harbour", "IMG_0001.jpg")
+        os.chmod(path, stat.S_IREAD)
+        self.assertTrue(self.delete(path).ok)
+        kept = os.path.join(self.today, "2026 Harbour", "IMG_0001.jpg")
+        self.addCleanup(lambda: os.path.exists(kept) and os.chmod(kept, stat.S_IWRITE))
+        self.assertTrue(os.path.isfile(kept))
+        aged(self.today, 0)
+        later = NOW + 40 * DAY
+        recycle_bin.time.time = lambda: later
+        second_id, again = self.photo("2026 Harbour", "IMG_0002.jpg")
+        result = self.delete(again)
+        self.assertTrue(result.ok, result.message())
+        self.assertFalse(result.details["for_good"])
+        self.assertFalse(self.held(second_id))
+        self.assertFalse(os.path.lexists(self.today), "the read-only kept photo's day went past its days")
+        later_day = time.strftime(recycle_bin.DAY_FORMAT, time.gmtime(later))
+        self.assertEqual([os.path.join(later_day, "2026 Harbour", "IMG_0002.jpg")], self.kept_files())
+
+    def test_a_kept_photo_held_open_past_its_days_is_left_and_counted_and_the_delete_still_kept(self):
+        # Another program holding a kept file open (WinError 32) leaves that file, never fails the Delete that expires
+        # first. Fails on the old code: the Delete raised the PermissionError, nothing moved.
+        os.makedirs(self.kept)
+        old = self.day_folder(self.day(40), 40, ("IMG_0001.jpg", "IMG_0002.jpg"))
+        held_open = os.path.join(old, "2026 Harbour", "IMG_0001.jpg")
+        handle = open(held_open, "rb")
+        self.addCleanup(handle.close)
+        photo_id, path = self.photo("2026 Harbour", "IMG_0005.jpg")
+        result = self.delete(path)
+        self.assertTrue(result.ok, result.message())
+        self.assertFalse(self.held(photo_id))
+        self.assertEqual([os.path.join(self.day(40), "2026 Harbour", "IMG_0001.jpg"),
+                          os.path.join(os.path.basename(self.today), "2026 Harbour", "IMG_0005.jpg")],
+                         self.kept_files(), "the file held open is left, the other of its day removed")
+        expired = photo_actions.expire_deleted(self.library)
+        self.assertEqual((0, 0), (expired.changed, expired.details["away"]))
+        self.assertLess(0, expired.details["left"], "left and counted, the next expiry tries it again")
+        handle.close()
+        expired = photo_actions.expire_deleted(self.library)
+        self.assertEqual((1, 0), (expired.changed, expired.details["left"]))
+        self.assertFalse(os.path.lexists(old))
+
+    def test_the_bin_removes_a_file_in_one_place(self):
+        # The remover that clears a read-only file's attribute is the one every removal of the bin goes through.
+        with open(recycle_bin.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        callers = set()
+        for function in ast.walk(tree):
+            if isinstance(function, ast.FunctionDef):
+                for node in ast.walk(function):
+                    if (isinstance(node, ast.Attribute) and node.attr in ("unlink", "remove")
+                            and isinstance(node.value, ast.Name) and node.value.id == "os"):
+                        callers.add(function.name)
+        self.assertEqual({"_unlink"}, callers)
+
+    def test_the_bins_sum_taken_while_a_day_is_expired_counts_what_is_left(self):
+        # The bulk Delete's question sums a kept folder outside the lock of changes, so the daily job, or a Delete in
+        # another tab, may remove a day mid-walk. Fails on the old code: the day gone was taken for the kept folder
+        # gone, and 0 bytes remembered for the life of the process, the cap never asked at.
+        os.makedirs(self.kept)
+        gone = self.day_folder(self.day(40), 40)
+        left = self.day_folder(self.day(2), 2, ("IMG_0002.jpg", "IMG_0003.jpg"))
+        sizes = sum(os.path.getsize(os.path.join(left, "2026 Harbour", name)) for name in ("IMG_0002.jpg", "IMG_0003.jpg"))
+        real = shares.listing
+
+        def expired_meanwhile(folder):
+            listed = real(folder)
+            if paths.key(folder) == paths.key(self.kept) and os.path.isdir(gone):
+                shutil.rmtree(gone)
+            return listed
+        with mock.patch.object(shares, "listing", expired_meanwhile):
+            self.assertEqual(sizes, recycle_bin.deleted_bytes(self.kept, os.stat(self.root).st_dev))
+        self.assertEqual(sizes, recycle_bin.deleted_bytes(self.kept, os.stat(self.root).st_dev), "remembered so")
+
+    def test_a_photo_kept_while_the_bin_is_summed_is_counted_after_the_sum(self):
+        # A Delete in another tab keeps a photo while the question's sum walks: the sum may have passed its folder.
+        # Fails on the old code: the Delete's count found nothing summed yet, and the sum stored was the one before it.
+        os.makedirs(self.kept)
+        self.day_folder(self.day(2), 2)
+        real = recycle_bin._summed
+
+        def kept_meanwhile(folder, device):
+            total = real(folder, device)
+            recycle_bin._counted(folder, 1000)
+            return total
+        device = os.stat(self.root).st_dev
+        with mock.patch.object(recycle_bin, "_summed", kept_meanwhile):
+            summed = recycle_bin.deleted_bytes(self.kept, device)
+        self.assertEqual(real(self.kept, device) + 1000, summed)
+
+    def test_two_sums_of_the_bin_at_once_with_a_photo_kept_between_their_ends_both_answer(self):
+        # The bulk Delete's question in one tab and a Delete in another are both the process's first sum of the kept
+        # folder; the second ends first, then a photo is kept, then the first ends. Fails on the old code: the second
+        # took the first's count out of the sums under way (two equal lists, list.remove), so the first raised
+        # ValueError at its end -- the Delete failed with that text, the question answered 500 -- and a count stayed.
+        os.makedirs(self.kept)
+        self.day_folder(self.day(2), 2)
+        device = os.stat(self.root).st_dev
+        real = recycle_bin._summed
+        walking, walk_on, answers = threading.Event(), threading.Event(), {}
+
+        def the_first_held(folder, device):
+            total = real(folder, device)
+            if threading.current_thread() is first:
+                walking.set()
+                self.assertTrue(walk_on.wait(30))
+            return total
+
+        def ask():
+            try:
+                answers["first"] = recycle_bin.deleted_bytes(self.kept, device)
+            except Exception as error:   # noqa: BLE001 -- the test's own thread: what it raised is the answer asserted
+                answers["first"] = error
+        first = threading.Thread(target=ask)
+        with mock.patch.object(recycle_bin, "_summed", the_first_held):
+            first.start()
+            self.addCleanup(first.join, 30)
+            self.addCleanup(walk_on.set)
+            self.assertTrue(walking.wait(30))
+            second = recycle_bin.deleted_bytes(self.kept, device)
+            recycle_bin._counted(self.kept, 1000)
+            walk_on.set()
+            first.join(30)
+        self.assertFalse(first.is_alive())
+        held = real(self.kept, device)
+        self.assertEqual(held, second)
+        self.assertEqual(held + 1000, answers["first"])
+        self.assertEqual(held + 1000, recycle_bin.deleted_bytes(self.kept, device), "remembered so")
+        self.assertEqual({}, recycle_bin._arriving, "no sum is left under way")
+
+    def test_a_sum_under_way_is_registered_in_one_place(self):
+        # deleted_bytes alone puts a sum among those under way and takes it out; a delete's count only adds to them.
+        with open(recycle_bin.__file__, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        readers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                   for node in ast.walk(function) if isinstance(node, ast.Name) and node.id == "_arriving"}
+        self.assertEqual({"deleted_bytes", "_counted"}, readers)
+        writers = {function.name for function in ast.walk(tree) if isinstance(function, ast.FunctionDef)
+                   for node in ast.walk(function)
+                   if isinstance(node, ast.Attribute) and node.attr in ("append", "remove", "pop", "setdefault", "clear")
+                   and "_arriving" in ast.dump(node.value)}
+        self.assertEqual({"deleted_bytes"}, writers)
 
     def test_a_root_that_does_not_answer_is_skipped_and_counted_never_emptied(self):
         os.makedirs(self.kept)
@@ -393,16 +582,6 @@ class APhotoDeletedOffWindows(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(at_mount, os.path.basename(self.today), "IMG_0002.jpg")))
         found, _away = recycle_bin.deleted_folders([linked])
         self.assertEqual([paths.key(at_mount)], [paths.key(kept.folder) for kept in found])
-
-
-class OnWindows(unittest.TestCase):
-    def test_nothing_is_kept_and_the_daily_job_does_nothing(self):
-        _app, home = web_client.app_for(self)
-        vl = ViewLibrary(self, "library", home=home)
-        with mock.patch.object(recycle_bin, "KEPT", False):
-            self.assertIsNone(photo_actions.keeping_of(vl.library))
-            self.assertEqual(0, photo_actions.expire_deleted(vl.library).changed)
-        self.assertEqual(os.name != "nt", recycle_bin.KEPT)
 
 
 if __name__ == "__main__":

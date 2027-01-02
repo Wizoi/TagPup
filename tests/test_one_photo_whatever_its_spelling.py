@@ -37,6 +37,7 @@ import page_writes  # noqa: E402
 import photo_rows  # noqa: E402
 from face_rows import add_face, add_vector, configured_model, FACE_MODEL, VECTORS_WITH_PATHS  # noqa: E402
 from handler_harness import Library  # noqa: E402
+from tagpup.services import settings as library_settings  # noqa: E402
 from test_face_clustering_rules import FaceClusteringTestBase, identity_vector  # noqa: E402
 
 from tagpup.core import paths  # noqa: E402
@@ -241,11 +242,11 @@ class TheRoutes(HandlerCase):
         photo = self.make_file("IMG_0001.jpg")
         self.seed(photo, faces=["Rowan Thackeray", None])
 
-        def recycle(path):
-            os.remove(path)
-            return True
-        with patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=recycle):
-            self.assertTrue(self.call("POST", "/api/photo/delete", {"path": forward(photo)})["success"])
+        # The library rooted at its folder, as the owner sets it: the photo is kept in TagPup's bin there.
+        library_settings.stamp(self.lib.library)        # opened first, as the app opens a library
+        rooted = library_settings.change(self.lib.library, {library_settings.ROOTS: self.folder})
+        self.assertTrue(rooted.ok, rooted.message())
+        self.assertTrue(self.call("POST", "/api/photo/delete", {"path": forward(photo)})["success"])
         self.assertEqual([0, 0, 0], [self.count("SELECT COUNT(*) FROM " + table)
                                      for table in ("photos", "faces", "embeddings")])
 

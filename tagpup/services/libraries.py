@@ -16,7 +16,7 @@ import time
 from tagpup.core import paths, validation
 from tagpup.core.library import Library, picker_name
 from tagpup.core.result import Result
-from tagpup.files import images, recycle_bin, shares
+from tagpup.files import images, shares
 from tagpup.services import job_runs, settings
 from tagpup.services import roots as roots_service
 from tagpup.store import added_folders, db, file_journal, photos, roots_convert, schema, taxonomy
@@ -344,16 +344,10 @@ def membership(library, folder, ignored=()):
     ignored folders left out),
     "folders_not_held", "first_not_held" (the first such folder, or None),
     "suggest_looks" (Suggest would only look here, keeping what it finds in memory: suggest_how's answer, by the same
-    rule, suggest_looks, over the same unheld folders),
-    "permanent_delete" (the place has no Recycle Bin: since #694 a photo deleted there is not deleted for good but goes
-    through this PC's Recycle Bin, tagpup.files.recycle_bin.delete_file; the name is kept) and "permanent_reason" (why, as a phrase:
-    "on a network share", "on a removable drive", "on a substituted (SUBST) drive", "on a drive without a
-    Recycle Bin"; None otherwise; tagpup.files.recycle_bin.no_bin_reason), "ignored" (the folder is one of `ignored` or
-    under one), and "root", "over_root", "root_said", "root_warns": which of the library's roots holds it (tagpup.services.roots.placer;
+    rule, suggest_looks, over the same unheld folders), "ignored" (the folder is one of `ignored` or under one), and "root", "over_root", "root_said", "root_warns": which of the library's roots holds it (tagpup.services.roots.placer;
     the page prints `root_said` as it comes, as a warning when `root_warns`)}. One walk of the folder, no file read. Only `library` is opened: the page
     asking is in one library, which does not open, read or name another (2026-10-02)."""
     folder = paths.stored(folder)
-    reason = recycle_bin.no_bin_reason(folder)
     unlisted = []
     on_disk = [entry.path for entry in images.photo_entries(folder, unlisted)]
     # What the folder holds directly, counted from this walk, so its mark lists nothing again (#4083); None when the walk
@@ -376,8 +370,6 @@ def membership(library, folder, ignored=()):
         "suggest_looks": suggest_looks(unheld),
         "ignored": _under_any(folder, ignored),
         **roots_service.placer(library)(folder),
-        "permanent_delete": reason is not None,
-        "permanent_reason": reason,
     }
 
 

@@ -939,9 +939,9 @@ def library_selection_tally():
 
 @routes.post("/api/library/selection/delete-check")
 def library_selection_delete_check():
-    """Where a Delete of a selection would send its files (#674, tagpup.services.selection.where_deleted): how many photos,
-    and how many of them are in folders with no Recycle Bin and would be deleted for good -- what the question before a Delete
-    says. Nothing is deleted."""
+    """What a Delete of a selection would do with its files (#674, tagpup.services.selection.where_deleted): how many photos,
+    and which of them TagPup's bin would not keep and would be deleted for good -- what the question before a Delete says.
+    Nothing is deleted."""
     library = state.require()
     body = request.get_json(silent=True)
     try:
@@ -1334,7 +1334,7 @@ def photo_delete():
         with state.fields(library) as fields:
             result = photo_actions.delete(library, photo_path, fields, body.get("for_good") is True)
         if result.refused:
-            # A file its drive's Recycle Bin would not keep: named (`not_kept`), for the page to ask, then send `for_good`.
+            # A file TagPup's bin would not keep: named (`not_kept`), for the page to ask, then send `for_good`.
             not_kept = result.details.get("not_kept")
             return (responses.refused(result, not_kept=not_kept, bin_full=result.details.get("bin_full", 0)) if not_kept
                     else responses.refused(result))
@@ -1344,22 +1344,17 @@ def photo_delete():
     except Exception as e:
         logger.error("Error deleting image %s: %s", photo_path, e)
         return responses.error(500, str(e))
-    # What happened, never what was meant: a file on a network share has no Recycle Bin of its own, and went through this PC (#694).
-    through = bool(result.details.get("through_this_pc"))
+    # What happened, never what was meant: kept in TagPup's bin for its days, or deleted for good as confirmed.
     name = picker_name(os.path.basename(library.path))
-    reason = result.details.get("no_bin_reason")
-    copy = result.details.get("copy")
     for_good = bool(result.details.get("for_good"))
-    where = ("It was %s, which has no Recycle Bin: a copy went to this PC's Recycle Bin and the original was deleted. Restored, the "
-             "copy goes to %s, not back to where it was." % (reason, os.path.dirname(copy or "") or "the Downloads folder")
-             if through else "Deleted for good, as you confirmed: %s." % result.details.get("why_for_good")
-             if for_good else "Moved to the Recycle Bin.")
-    reply = {"success": True, "through_this_pc": through, "no_bin_reason": reason, "restores_to": copy, "for_good": for_good,
-             **_where(result)}
+    keep_days = result.details.get("keep_days")
+    where = ("Deleted for good, as you confirmed: %s." % result.details.get("why_for_good") if for_good
+             else "Kept in TagPup's bin for %d days." % keep_days)
+    reply = {"success": True, "for_good": for_good, "keep_days": keep_days, **_where(result)}
     if result.details.get(file_only.FILE_ONLY):
         # A photo of a folder the library does not hold: the file only.
         reply["message"] = "%s Nothing in %s changed: it does not hold this folder." % (where, name)
-    elif through or for_good:
+    else:
         reply["message"] = where
     return jsonify(reply)
 

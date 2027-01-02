@@ -1,6 +1,6 @@
 """On a Linux server every module of the product imports (docs/plans/linux-install.md, L1; scenario F27).
 
-A Windows-only import at a module's top (winreg in tagpup.files.recycle_bin, which tagpup.files.shares imports) stopped
+A Windows-only import at a module's top (winreg, once in tagpup.files.recycle_bin, which tagpup.files.shares imports) stopped
 every page, job and entry point before its first line ran: each Windows call is made behind the function that needs
 it. This walks the whole package, as the server, the CLI and the jobs reach it, and names each module that does not
 import with its error. Runs on GitHub's Linux job only; on Windows it skips.

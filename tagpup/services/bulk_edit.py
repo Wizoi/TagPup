@@ -13,10 +13,9 @@ An EDIT is what is done to every photo of a selection (at most batches.MAX_BATCH
   ONE journaled change "time shift" of the held photos, the others to their files only). What it moves is narrowed by `run`
   before the batch (_shiftable): its photos and its clips (owner, 2026-12-16: a clip's Date Taken moves as its panel's
   save moves it), and only those `camera` took;
-* `delete`: send each photo's file to the Recycle Bin and forget its row, faces and thumbnail, as the folder view's Delete
+* `delete`: keep each photo's file in TagPup's bin and forget its row, faces and thumbnail, as the folder view's Delete
   does it (tagpup.services.photos.delete_in_chunks, the one owner: the whole selection's Delete journaled as ONE INTERNAL
-  crash record, file_journal.DELETE, that a settle finishes and History never lists; a photo whose place has no Recycle
-  Bin goes through this PC's, #694), `{"token": text}` -- the token of the photos the question named
+  crash record, file_journal.DELETE, that a settle finishes and History never lists), `{"token": text}` -- the token of the photos the question named
   (selection.where_deleted: the request is refused when the selection no longer resolves to exactly them, #691).
 
 `prepare` reads and checks one up front and refuses with a sentence, before a photo is touched. `run` does it to the photos,
@@ -48,7 +47,7 @@ from dataclasses import dataclass, field
 
 from tagpup.core import paths, validation, vocabulary
 from tagpup.core.result import Conflict, Refused
-from tagpup.files import images, recycle_bin
+from tagpup.files import images
 from tagpup.services import batches, file_changes, file_only, photo_writes, selection, tagging
 from tagpup.services import people as people_service
 from tagpup.services import photos as photo_actions
@@ -233,7 +232,7 @@ class Outcome:
     errors: list = field(default_factory=list)
     #: Why the whole write was refused (a share holding a recorded-damaged photo did not answer, the roots changed), or None.
     refused: str = None
-    #: Of `changed`, the files deleted for good, confirmed (a delete's Edit.for_good): the page says so, never "Recycle Bin".
+    #: Of `changed`, the files deleted for good, confirmed (a delete's Edit.for_good): the page says so, never "kept".
     for_good: int = 0
     #: The write's own sentence when it stopped before its end -- asked to (Cancel, an update) or a photo's file did not answer
     #: (file_changes: details "stopped" or "cancelled") -- else None; the page says it in place of an error a photo.
@@ -314,38 +313,13 @@ def _shift(library, edit, present, out, fields):
     return out
 
 
-def _cannot_keep(present, sizes, confirmed):
-    """{photo id: why} of the photos that go through this PC, when this PC cannot keep their copies; {} when it can. `sizes`,
-    {paths.key(path): bytes}, is what file_changes.file_stamps found; a file whose size it did not find is judged by the
-    delete's own read of it. A photo of `confirmed` (edit.for_good_ids) is left to its own delete: it still goes to the Bin
-    while the Bin has room for it, and is deleted for good after that (for_good is leave, never force)."""
-    bins, through, largest = {}, [], 0
-    for photo_id, path in present:
-        if photo_id in confirmed:
-            continue
-        folder = paths.key(os.path.dirname(path))
-        if folder not in bins:
-            bins[folder] = recycle_bin.no_bin_reason(path)
-        if bins[folder]:
-            size = sizes.get(paths.key(path))
-            # A clip over recycle_bin.MOST_CLIP_BYTES makes no copy: it is deleted for good where it is, or refused.
-            if size is None or recycle_bin.too_large_to_copy(path, size):
-                continue
-            through.append((photo_id, size))
-            largest = max(largest, size)
-    if not through:
-        return {}
-    why = recycle_bin.can_copy_here(sum(size for _id, size in through), largest)
-    return {photo_id: why for photo_id, _size in through} if why else {}
-
-
 #: What a delete's start says when the selection no longer resolves to the photos its question named (#691).
 CHANGED = ("The selection changed since you were asked (photos came into it or left it): nothing was deleted. Ask again: "
            "click Delete once more.")
 
-#: What it says when the photos are the same but not the files that would be deleted for good: a drive's Recycle Bin set
-#: otherwise, or a file's size changed, since the question.
-FOR_GOOD_CHANGED = ("The files that would be deleted for good are not the ones you were warned of (how full a Recycle Bin "
+#: What it says when the photos are the same but not the files that would be deleted for good: TagPup's bin filled or its
+#: setting changed, or a file's size changed, since the question.
+FOR_GOOD_CHANGED = ("The files that would be deleted for good are not the ones you were warned of (how full TagPup's bin "
                     "is, its setting, or a file's size changed since you were asked): nothing was deleted. Ask again: click "
                     "Delete once more.")
 
@@ -353,7 +327,7 @@ FOR_GOOD_CHANGED = ("The files that would be deleted for good are not the ones y
 def refuse_if_changed(edit, photo_ids, token_of, deleted_for_good):
     """A delete is started only on exactly the photos its question named: Conflict (CHANGED), nothing begun, when `photo_ids`
     (the selection resolved at the start) is not the set whose token the question carried -- nor, when the start confirmed a
-    delete for good, the files `deleted_for_good(photo_ids)` says it would delete for good now (a Bin set smaller since), which
+    delete for good, the files `deleted_for_good(photo_ids)` says it would delete for good now (the bin filled since), which
     are then the edit's for_good_ids; the photos the same and those files not, Conflict (FOR_GOOD_CHANGED). `token_of` and
     `deleted_for_good` are tagpup.services.selection's, the one hash of both and the one answer of which files a Bin would not
     keep."""
@@ -367,37 +341,28 @@ def refuse_if_changed(edit, photo_ids, token_of, deleted_for_good):
 
 
 def _delete(library, edit, present, out, fields):
-    """Delete the photos `present` ([(id, path)], reachable) as Organize's Delete does each (photos.delete: the file to the
-    Recycle Bin -- through this PC's where its place has none, #694 -- then its row, faces and thumbnail), under the one lock of
-    changes of photo files, so that no write of one of them runs while it goes. A file gone already is counted missing and its
-    row kept (sync reports it); one refused, or not moved (any step of going through this PC that failed), is an error, the
-    original and its row kept. Before it copies anything through this PC, it asks once, for the whole delete, whether this PC can
-    keep the copies of the photos not confirmed for good (recycle_bin.can_copy_here: the Bin filled since the question, #703);
-    if not, those photos are errors with the sentence and nothing of them is touched; the others go on. One confirmed for good
-    goes through this PC while this PC's Bin keeps its copy, and for good after that (recycle_bin.recycle_through_this_pc). A clip goes as a photo does, up to recycle_bin.MOST_CLIP_BYTES;
-    a larger one is deleted for good when it was among the files confirmed (edit.for_good_ids), its size counted in no copy.
+    """Delete the photos `present` ([(id, path)], reachable) as Organize's Delete does each (photos.delete: the file kept in
+    TagPup's bin, then its row, faces and thumbnail), under the one lock of changes of photo files, so that no write of one
+    of them runs while it goes. A file gone already is counted missing and its row kept (sync reports it); one refused, or
+    not moved, is an error, the original and its row kept. One confirmed for good (edit.for_good_ids) is kept while the bin
+    has room for it, and deleted for good after that; one the bin would not keep and not confirmed is an error, untouched.
     The photos that go are ONE change, carried out a chunk at a time, each with the look this start took of it
     (photos.delete_in_chunks: a stop between chunks, the rest not deleted, or, an update's, deleted at the next start)."""
     with file_changes.exclusively():
         photo_actions.settle_before_delete(library, fields)
-        # Where each file is, and its size, by one bounded stat of each (file_changes.file_stamps): one on a share that did
+        # Where each file is by one bounded stat of each (file_changes.file_stamps): one on a share that did
         # not answer is its error, one gone missing.
         stamps = file_changes.file_stamps([path for _id, path in present])
         states = {paths.key(path): state for path, state, _stamp in stamps}
-        sizes = {paths.key(path): stamp[1] for path, _state, stamp in stamps if stamp is not None}
         # Each Delete's own look: this one; a file there that could not be read has none, and is its own error (delete_planned).
         looks = {paths.key(path): stamp for path, _state, stamp in stamps if stamp is not None}
         there = [(photo_id, path) for photo_id, path in present if states[paths.key(path)] == file_changes.PRESENT]
         out.errors.extend((photo_id, os.path.basename(path)[:MOST_TEXT], file_changes.AWAY_WHY)
                           for photo_id, path in present if states[paths.key(path)] == file_changes.AWAY)
         out.skipped_missing += sum(1 for _id, path in present if states[paths.key(path)] == file_changes.GONE)
-        refused = _cannot_keep(there, sizes, edit.for_good_ids)
-        out.errors.extend((photo_id, os.path.basename(path)[:MOST_TEXT], refused[photo_id][:MOST_TEXT])
-                          for photo_id, path in there if photo_id in refused)
-        going = [(photo_id, path, photo_id in edit.for_good_ids, looks.get(paths.key(path)))
-                 for photo_id, path in there if photo_id not in refused]
+        going = [(photo_id, path, photo_id in edit.for_good_ids, looks.get(paths.key(path))) for photo_id, path in there]
         if going:
-            # Deleted for good only if it was among the files confirmed: one grown past its Bin since is refused.
+            # Deleted for good only if it was among the files confirmed: one grown past the bin's cap since is refused.
             photo_actions.delete_in_chunks(library, going, lambda row, result: _deleted(out, row, result))
     return out
 

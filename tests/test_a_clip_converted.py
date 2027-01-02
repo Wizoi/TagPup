@@ -96,15 +96,14 @@ def make_clip(path, title=None, created=None):
 
 
 class AnOldClipInTheLibrary(ALibraryHoldingAClip):
-    """The library of ALibraryHoldingAClip, where a conversion that reaches for a Recycle Bin fails the test: its original
+    """The library of ALibraryHoldingAClip, where a conversion that reaches for TagPup's bin fails the test: its original
     is deleted for good."""
 
     def setUp(self):
         super().setUp()
-        for name in ("delete_file", "send_to_recycle_bin"):
-            patcher = mock.patch.object(recycle_bin, name, side_effect=AssertionError("a conversion used the Recycle Bin"))
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(recycle_bin, "delete_file", side_effect=AssertionError("a conversion used TagPup's bin"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def clip(self, name, title=TITLE):
         """A clip `name` in the folder, made and recorded as the indexer reads it: (its path, its id)."""

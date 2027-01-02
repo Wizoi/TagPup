@@ -31,6 +31,7 @@ It owns the mounts under a root too (`mounts_under`, Linux): a mount that shows 
 was seen under a root before and is not mounted now, is "not confirmed", never a folder emptied.
 """
 import collections
+import ctypes
 import errno
 import logging
 import os
@@ -40,7 +41,7 @@ import time
 
 from tagpup.core import dates, mounts, paths
 from tagpup.core.result import SHARE_AWAY, Result, Unavailable
-from tagpup.files import lock_owners, recycle_bin
+from tagpup.files import lock_owners
 
 logger = logging.getLogger(__name__)
 
@@ -75,11 +76,72 @@ def on_a_share(path):
     return str(path).startswith(("\\\\", "//"))
 
 
+#: GetDriveType's answer for a network drive.
+DRIVE_REMOTE = 4
+
+#: {drive letter: (when asked, whether it is a mapped network drive)}: a drive's type does not change from one card to the
+#: next, and asking Windows costs about 0.6 ms (GetVolumePathName), which 200 cards in a batch would pay 200 times.
+_drive_kinds = {}
+DRIVE_KIND_FRESH = 30.0
+
+
+def _without_prefix(path):
+    """`path` without the \\\\?\\ (or \\\\.\\) prefix: \\\\?\\UNC\\server\\share is \\\\server\\share."""
+    for prefix in ("\\\\?\\", "\\\\.\\"):
+        if path.startswith(prefix):
+            rest = path[len(prefix):]
+            return "\\\\" + rest[4:] if rest[:4].upper() == "UNC\\" else rest
+    return path
+
+
+def _mount_point(path):
+    """The root of the volume `path` is on: "C:\\", or the folder a volume is mounted in."""
+    buffer = ctypes.create_unicode_buffer(32768)
+    if not ctypes.windll.kernel32.GetVolumePathNameW(path, buffer, 32768):
+        raise OSError("no volume for %s" % path)
+    return buffer.value
+
+
+def _drive_type(mount):
+    return ctypes.windll.kernel32.GetDriveTypeW(mount)
+
+
+def _on_a_mapped_drive(path):
+    """Is `path` on a mapped network drive (GetDriveType says remote)? A UNC path is on_a_share's to tell by its
+    spelling. A drive's type, no read of the path, remembered per drive letter for DRIVE_KIND_FRESH seconds; False when
+    Windows cannot say (and off Windows, which has no drive letters)."""
+    try:
+        spelled = _without_prefix(paths.stored(path))
+        drive = os.path.splitdrive(spelled)[0]
+        if spelled.startswith("\\\\") or not drive:
+            return False
+        key = drive.upper()
+        now = time.monotonic()
+        held = _drive_kinds.get(key)
+        if held is not None and now - held[0] < DRIVE_KIND_FRESH:
+            return held[1]
+        remote = _drive_type(_mount_point(spelled)) == DRIVE_REMOTE
+        _drive_kinds[key] = (now, remote)
+        return remote
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
 def on_a_network_drive(path):
     """Is `path` on a network share: spelled as one (on_a_share), or on a mapped network drive (a drive letter that
-    GetDriveType says is remote; tagpup.files.recycle_bin.on_a_network_drive)? Either can stop answering, and a
-    look at either is made on a thread that is waited for (bounded)."""
-    return on_a_share(path) or recycle_bin.on_a_network_drive(path)
+    GetDriveType says is remote, _on_a_mapped_drive)? Either can stop answering, and a look at either is made on a
+    thread that is waited for (bounded)."""
+    return on_a_share(path) or _on_a_mapped_drive(path)
+
+
+def nearest_existing(folder):
+    """`folder`, or the nearest folder above it that is there."""
+    while folder and not os.path.isdir(folder):
+        above = os.path.dirname(folder)
+        if above == folder:
+            break
+        folder = above
+    return folder
 
 
 def forget():

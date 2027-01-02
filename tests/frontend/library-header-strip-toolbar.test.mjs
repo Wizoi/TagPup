@@ -19,7 +19,7 @@ afterEach(() => {
 const el = (ctx, id) => ctx.document.getElementById(id);
 const stripSentence = (ctx) => ctx.document.querySelector(".batch-strip-sentence").textContent;
 /** A Delete's question and reply as the real routes make them (tests/test_batch_strip_replies.py: three photos of one
- * folder, to the Recycle Bin and, the Bin full, for good); a test changes only what its scenario is about. */
+ * folder, kept in TagPup's bin and, the bin full, for good); a test changes only what its scenario is about. */
 const served = JSON.parse(fs.readFileSync(new URL("./fixtures/batches.json", import.meta.url), "utf8"));
 const TOKEN = served.delete_check.token;
 const FOR_GOOD_TOKEN = served.delete_check_for_good.token;
@@ -564,31 +564,17 @@ describe("#674: Delete of a view's selection", () => {
     assert.ok(!button.classList.contains("hidden"), "a folder, a photo selected");
   });
 
-  test("3 photos across folders: asked where they go, then the question names them and the Recycle Bin, then one request by id", async (t) => {
+  test("3 photos across folders: asked where they go, then the question names them and TagPup's bin, then one request by id", async (t) => {
     const ctx = await view(t);
     for (const id of [2, 5, 9]) pick(ctx, id);
     await remove(ctx);
     assert.deepEqual(plain(calls(ctx, "/selection/delete-check")[0].body), { selection: { ids: [2, 5, 9] } });
-    assert.deepEqual(ctx.questions, ["Delete 3 photos? The files go to the Recycle Bin, where they can be restored. Their rows leave the library, with their faces. It takes less than a minute; TagPup is busy until it is done, and saving a photo elsewhere waits for the photos being deleted at that moment. It cannot be undone in TagPup."]);
+    assert.deepEqual(ctx.questions, ["Delete 3 photos? The files are kept in TagPup's bin for 30 days. Their rows leave the library, with their faces. It takes less than a minute; TagPup is busy until it is done, and saving a photo elsewhere waits for the photos being deleted at that moment. It cannot be undone in TagPup."]);
     const [start] = calls(ctx, "/api/library/bulk-edit");
     assert.deepEqual(plain(start.body), { op: "delete", selection: { ids: [2, 5, 9] }, params: { token: TOKEN } },
       "the token of the photos the question named");
     assert.ok(!calls(ctx, "/api/photo/delete").length, "never the one-photo route, once a photo");
-    assert.match(stripSentence(ctx), /^Deleted 3 photos to the Recycle Bin;/);
-  });
-
-  test("some on a share with no Recycle Bin: the question says they go through this PC, how much, and where they restore to (#694)", async (t) => {
-    const ctx = await view(t, 40, { where: { ...BIN, folders: 2, through_this_pc: 1, reasons: [{ reason: "on a network share", photos: 1 }], copy_bytes: 3 * 1024 * 1024 + 1 } });
-    for (const id of [2, 5, 9]) pick(ctx, id);
-    await remove(ctx);
-    assert.match(ctx.questions[0], /^Delete 3 photos\? 1 of them is where there is no Recycle Bin \(1 on a network share\): it is copied to this PC \(4 MB\), the copy goes to this PC's Recycle Bin, and then the original is deleted\. Restored from the Recycle Bin, a copy goes to C:\\Users\\wren\\Downloads\\TagPup deleted from shares, not back to where it was\. The other 2 go to the Recycle Bin\./);
-    assert.doesNotMatch(ctx.questions[0], /PERMANENTLY|permanently/);
-    assert.match(ctx.questions[0], /It takes at least about 1 minute \(copies from a share/, "a floor, not a promise, for copies from a share (#705)");
-    assert.deepEqual(plain(calls(ctx, "/api/library/bulk-edit")[0].body.params), { token: TOKEN });
-    const all = await view(t, 40, { where: { ...BIN, total: 1, through_this_pc: 1, reasons: [{ reason: "on a removable drive", photos: 1 }], copy_bytes: 1000 } });
-    pick(all, 4);
-    await remove(all);
-    assert.match(all.questions[0], /^Delete 1 photo\? It is where there is no Recycle Bin \(1 on a removable drive\): it is copied to this PC \(1 MB\)/);
+    assert.match(stripSentence(ctx), /^Deleted 3 photos to TagPup's bin;/);
   });
 
   test("clips in the selection are said as videos: the question and what was done (#2645)", async (t) => {
@@ -598,24 +584,15 @@ describe("#674: Delete of a view's selection", () => {
     ctx.bulk.edit = { ...served.deleted, total: 2, requested: 2, changed: 2 };
     for (const id of [5, 9]) pick(ctx, id);
     await remove(ctx);
-    assert.match(ctx.questions[0], /^Delete 2 videos\? The files go to the Recycle Bin/);
-    assert.match(stripSentence(ctx), /^Deleted 2 videos to the Recycle Bin;/);
+    assert.match(ctx.questions[0], /^Delete 2 videos\? The files are kept in TagPup's bin/);
+    assert.match(stripSentence(ctx), /^Deleted 2 videos to TagPup's bin;/);
 
     const mixed = await view(t, 40, clips);
     mixed.bulk.edit = { ...served.deleted, changed: 2, error_count: 1, errors: [{ id: 2, name: "IMG_2.jpg", why: "the file is in use" }] };
     for (const id of [2, 5, 9]) pick(mixed, id);
     await remove(mixed);
     assert.match(mixed.questions[0], /^Delete 1 photo, 2 videos\?/);
-    assert.match(stripSentence(mixed), /^Deleted 2 photos and videos to the Recycle Bin;/, "a count of a mixed selection that is not its own");
-  });
-
-  test("no room on this PC for the copies: said, nothing asked, nothing started (#694)", async (t) => {
-    const ctx = await view(t, 40, { where: { ...BIN, through_this_pc: 3, copy_bytes: 9e12, no_room: "There is not room on this PC for the copies: 8,583,068 MB needed. Nothing was deleted." } });
-    for (const id of [2, 5, 9]) pick(ctx, id);
-    await remove(ctx);
-    assert.equal(ctx.questions.length, 0);
-    assert.match(ctx.alerts[0], /not room on this PC/);
-    assert.equal(calls(ctx, "/api/library/bulk-edit").length, 0);
+    assert.match(stripSentence(mixed), /^Deleted 2 photos and videos to TagPup's bin;/, "a count of a mixed selection that is not its own");
   });
 
   test("the question refused deletes nothing; rapid clicks ask once and send one request", async (t) => {
@@ -692,7 +669,7 @@ describe("#674: Delete of a view's selection", () => {
     await ctx.settle(100);
     assert.equal(ctx.state.library.total, 37);
     assert.deepEqual(ctx.selectedIds(), [], "the deleted are no longer selected");
-    assert.equal(stripSentence(ctx), "Deleted 3 photos to the Recycle Bin; 0 errors.");
+    assert.equal(stripSentence(ctx), "Deleted 3 photos to TagPup's bin; 0 errors.");
   });
 
   test("the photo open in the details panel was deleted: the panel closes onto the grid when the edit is done", async (t) => {
@@ -712,69 +689,54 @@ describe("#674: Delete of a view's selection", () => {
     assert.equal(ctx.photosAsked.filter((id) => id === 5).length, 1, "the deleted photo is not asked for again");
   });
 
-  // Files on a drive whose Recycle Bin would not keep them (DECISIONS 2026-11-08, 'FOR GOOD'): the delete-check counts them and
-  // names the first five (selection.where_deleted); the page warns, naming them, and starts with for_good only on OK.
+  // Files TagPup's bin would not keep, larger than its cap or under none of the library's roots (DECISIONS 2026-11-08, 'FOR
+  // GOOD'): the delete-check counts them and names the first five (selection.where_deleted); the page warns, naming them, and
+  // starts with for_good only on OK.
   const FOR_GOOD = (count, names) => ({ ...served.delete_check_for_good, bin_full: 0, for_good: { count, names } });
 
-  test("some its drive's Bin would not keep: a second question names them, and OK alone starts the delete for good", async (t) => {
+  test("some TagPup's bin would not keep: a second question names them, and OK alone starts the delete for good", async (t) => {
     const ctx = await view(t, 40, { where: FOR_GOOD(1, ["Harbour_Swim_Long.mp4"]) });
     ctx.bulk.edit = { ...served.deleted_for_good, for_good: 1 };
     for (const id of [2, 5, 9]) pick(ctx, id);
     await remove(ctx);
     assert.equal(ctx.questions.length, 2, "the delete was asked, then the warning");
     assert.match(ctx.questions[0], /^Delete 3 photos\?/);
-    assert.match(ctx.questions[1], /^This file would be deleted for good, not moved to the Recycle Bin/);
+    assert.match(ctx.questions[1], /^This file would be deleted for good, not kept in TagPup's bin/);
     assert.ok(ctx.questions[1].includes("  Harbour_Swim_Long.mp4"), "the warning names the file");
-    assert.match(ctx.questions[1], /or a video too large for TagPup to copy to one\)/,
-      "a video over 2 GiB is told as a reason: no copy of it is made through this PC (cut C)");
+    assert.match(ctx.questions[1], /\(larger than the bin keeps, or in none of the library's root folders\)/, "why, in the owner's words");
     assert.match(ctx.questions[1], /Cancel deletes nothing\.$/);
     const [start] = calls(ctx, "/api/library/bulk-edit");
     assert.deepEqual(plain(start.body.params), { token: FOR_GOOD_TOKEN, for_good: true },
       "the token of the question that warned, and the owner's OK");
-    assert.match(stripSentence(ctx), /^Deleted 3 photos to the Recycle Bin, 1 of them for good;/);
+    assert.match(stripSentence(ctx), /^Deleted 3 photos to TagPup's bin, 1 of them for good;/);
   });
 
-  test("this PC's Recycle Bin is full: both questions say so, and OK starts the delete for good with the question's token", async (t) => {
-    // Owner, 2026-11-12: the share's files whose copies the full Bin would not keep are asked of, not refused (`bin_full`).
+  test("TagPup's bin is full: both questions say so, and OK starts the delete for good with the question's token", async (t) => {
+    // Owner, 2026-11-12: the files the full bin would not keep are asked of, not refused (`bin_full`).
     const ctx = await view(t, 40, { where: { ...FOR_GOOD(3, ["Pier_A.jpg", "Pier_B.jpg", "Pier_C.jpg"]), bin_full: 2 } });
     ctx.bulk.edit = { ...served.deleted_for_good };
     for (const id of [2, 5, 9]) pick(ctx, id);
     await remove(ctx);
     assert.equal(ctx.questions.length, 2);
-    assert.match(ctx.questions[0], /a Recycle Bin that would keep it is full/);
-    assert.match(ctx.questions[1], /^The Recycle Bin is full: delete permanently instead\?/);
-    assert.match(ctx.questions[1], /2 of these 3 files are headed for a Recycle Bin that is full/);
-    assert.match(ctx.questions[1], /The other 1 would not be kept by any Recycle Bin/);
+    assert.match(ctx.questions[0], /TagPup's bin is full, or full by the time it comes to it/);
+    assert.match(ctx.questions[1], /^TagPup's bin is full: delete permanently instead\?/);
+    assert.match(ctx.questions[1], /2 of these 3 files are headed for TagPup's bin, which holds as much as its setting lets it/);
+    assert.match(ctx.questions[1], /The other 1 would not be kept by it either/);
     assert.ok(ctx.questions[1].includes("  Pier_B.jpg"));
     assert.match(ctx.questions[1], /OK deletes them permanently; Cancel deletes nothing\.$/);
     assert.deepEqual(plain(calls(ctx, "/api/library/bulk-edit")[0].body.params), { token: FOR_GOOD_TOKEN, for_good: true });
   });
 
-  test("a Bin with room for some: the first question says how many are deleted for good and that the rest go to the Bin", async (t) => {
+  test("a bin with room for some: the first question says how many are deleted for good and that the rest are kept in it", async (t) => {
     // The server weighs the files one after another, as the start deletes them (selection.where_deleted): 3 fit, 2 do not.
     const ctx = await view(t, 40, { where: { ...FOR_GOOD(2, ["Shore_D.jpg", "Shore_E.jpg"]), total: 5, bin_full: 2 } });
     ctx.bulk.edit = { ...served.deleted_for_good, total: 5, requested: 5, changed: 5, for_good: 2 };
     for (const id of [2, 5, 9, 11, 14]) pick(ctx, id);
     await remove(ctx);
     assert.match(ctx.questions[0], /^Delete 5 photos\?/);
-    assert.match(ctx.questions[0], /2 of them are deleted for good, not moved to a Recycle Bin/);
+    assert.match(ctx.questions[0], /2 of them are deleted for good, not kept in TagPup's bin/);
     assert.match(ctx.questions[0], /full by the time it comes to it/);
-    assert.match(ctx.questions[0], /The other 3 go to the Recycle Bin, where they can be restored\./);
-  });
-
-  test("a clip over 2 GiB: the first question already says it is deleted for good, not that it goes to a Recycle Bin or is copied", async (t) => {
-    const ctx = await view(t, 40, { where: { ...FOR_GOOD(1, ["Harbour_Swim_Long.mp4"]), through_this_pc: 1, copy_bytes: 4 * 1024 * 1024 } });
-    for (const id of [2, 5, 9]) pick(ctx, id);
-    await remove(ctx);
-    assert.match(ctx.questions[0], /1 of them is deleted for good, not moved to a Recycle Bin and not copied to this PC/);
-    assert.match(ctx.questions[0], /a video over 2 GiB/);
-    assert.match(ctx.questions[0], /you are asked next, by name/);
-    assert.doesNotMatch(ctx.questions[0], /The other 2 go to the Recycle Bin/, "the share's one is copied, the clip is neither");
-    const alone = await view(t, 40, { where: FOR_GOOD(1, ["Harbour_Swim_Long.mp4"]) });
-    alone.bulk.edit = { ...served.deleted_for_good, total: 1, requested: 1, changed: 1, for_good: 1 };
-    pick(alone, 2);
-    await remove(alone);
-    assert.match(alone.questions[0], /^Delete 3 photos\? 1 of them is deleted for good.* The other 2 go to the Recycle Bin, where they can be restored\./);
+    assert.match(ctx.questions[0], /The other 3 are kept in TagPup's bin for 30 days\./);
   });
 
   test("the file the warning named was not removed (its delete failed): the strip says none went for good, from the reply", async (t) => {
@@ -784,7 +746,7 @@ describe("#674: Delete of a view's selection", () => {
     for (const id of [2, 5, 9]) pick(ctx, id);
     await remove(ctx);
     assert.deepEqual(plain(calls(ctx, "/api/library/bulk-edit")[0].body.params), { token: FOR_GOOD_TOKEN, for_good: true });
-    assert.match(stripSentence(ctx), /^Deleted 2 photos to the Recycle Bin;/, "a write says what it changed, not what it asked");
+    assert.match(stripSentence(ctx), /^Deleted 2 photos to TagPup's bin;/, "a write says what it changed, not what it asked");
     assert.doesNotMatch(stripSentence(ctx), /for good/);
   });
 
@@ -950,34 +912,6 @@ describe("#691-#693: a Delete deletes exactly what its question named", () => {
     const [first, second] = calls(ctx, "/api/library/bulk-edit");
     assert.equal(plain(first.body.params).token, "token-1");
     assert.equal(plain(second.body.params).token, "token-2", "the new answer's token, not the first");
-  });
-});
-
-describe("#704, #705: the question's paths and pace for photos that go through this PC", () => {
-  const range = (n, from = 1) => Array.from({ length: n }, (_, i) => from + i);
-  async function ask(t, where, n = 3) {
-    const ctx = await loadViewPage(t, { search: "?view=all", ids: range(40) });
-    speedUp(ctx);
-    ctx.server.on("/api/library/selection/delete-check", () => where);
-    ctx.questions = [];
-    ctx.dialogs.answer = ({ kind, message }) => { if (kind !== "ask") return true; ctx.questions.push(message); return false; };
-    for (const id of range(n, 2)) click(ctx.window, ctx.cardById(id).querySelector(".thumbnail-checkbox"));
-    click(ctx.window, el(ctx, "btn-delete-selection"));
-    await ctx.settle(80);
-    return ctx.questions[0];
-  }
-  const WHERE = { ...served.delete_check, reasons: [{ reason: "on a network share", photos: 3 }] };
-
-  test("photos with paths too long to copy are counted in the question as left", async (t) => {
-    const asked = await ask(t, { ...WHERE, total: 3, through_this_pc: 3, copy_bytes: 3000, too_long: 2 });
-    assert.match(asked, /2 of them have a path too long to copy there \(260 characters or more\) and are left where they are, each an error\./);
-  });
-
-  test("the pace of copies through this PC is its own, and a floor: 'at least'", async (t) => {
-    const local = await ask(t, { ...WHERE, total: 3000, through_this_pc: 0, reasons: [], copy_bytes: 0 });
-    assert.match(local, /It takes about 3 minutes;/);
-    const share = await ask(t, { ...WHERE, total: 3000, through_this_pc: 3000, reasons: [{ reason: "on a network share", photos: 3000 }], copy_bytes: 3000 * 3.4 * 1024 * 1024 });
-    assert.match(share, /It takes at least about 4 minutes \(copies from a share take as long as the share does\)/, "3,000 at 15 a second, and 10 GB at 200 MB a second");
   });
 });
 

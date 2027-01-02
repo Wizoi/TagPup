@@ -16,7 +16,7 @@
 // turn is not offered (the rotate buttons are hidden) and its caption not edited: the caption's pencil stays in view, said
 // disabled, its tooltip saying why (HELD_TIPS; owner, 2026-12-11: no banner over a clip for a field it does not have). A
 // record naming no writes at all holds every field, and a sentence over the panel names them. The delete (`data-deletes`) is no write of a field: a
-// clip is deleted as a photo is (recycle_bin, up to its MOST_CLIP_BYTES, a larger one for good once confirmed), and the
+// clip is deleted as a photo is (recycle_bin: kept in TagPup's bin, or for good once confirmed), and the
 // button is inert only while the file is missing.
 import { buildElement } from './common/dom.js';
 import { placeMark } from './card-corners.js';
@@ -71,8 +71,7 @@ function heldSentence(held) {
  */
 /**
  * A delete of the panel's photo is out (`on`) or answered: its Delete (`data-deletes`) is inert from the click to the
- * reply, for a photo as for a clip, whose copy through this PC can take minutes; a second click would start a second copy into
- * the same `.partial`. Answered (`on` false), the Delete is offered as applyPhotoStale offers it for `photo`, the record shown now.
+ * reply, for a photo as for a clip: a second click would send a second delete of the same file. Answered (`on` false), the Delete is offered as applyPhotoStale offers it for `photo`, the record shown now.
  */
 export function holdDeletes(on, photo) {
     state.deleting = on;

@@ -21,7 +21,6 @@ connection; a root this machine does not place raises paths.RootsError (the web 
 """
 import collections
 import hashlib
-import os
 
 from tagpup.core import paths, vocabulary
 from tagpup.core.result import Refused
@@ -195,180 +194,86 @@ MOST_FOR_GOOD_NAMED = 5
 
 
 def where_deleted(library, selection):
-    """Where a Delete of `selection` would send its files, for the question asked before it (#674): {"total" (photos), "token"
-    (token_of the photos: the start of the delete must carry it, and is refused when the selection no longer resolves to
-    them, #691), "folders", "through_this_pc" (photos in folders with no Recycle Bin -- a network share, a mapped or SUBST drive,
-    a removable one -- which are copied to this PC and the copies recycled there, #694), "reasons": [{"reason", "photos"}],
-    "copy_bytes" (what those copies take, by the index's sizes; a clip over recycle_bin.MOST_CLIP_BYTES makes none and is
-    counted in neither: it goes for good), "restores_to" (the folder the copies are put in, and so where
-    Windows restores them: <Downloads>\\TagPup deleted from shares), "too_long" (how many of them would have a copy's path of
-    260 characters or more, and are left, #704), "no_room" (None, or the sentence when they cannot be copied here at all:
-    Downloads synced to OneDrive, no room on its drive with 1 GB to spare, or a Recycle Bin Windows cannot tell of, #703, #706:
-    nothing is to be asked then), "for_good": {"count", "names"} (the clips over recycle_bin.MOST_CLIP_BYTES, on any drive, the
-    files on a drive whose Recycle Bin would not keep them -- larger than it keeps, or a Bin set to delete at once,
-    recycle_bin.keeps_up_to --, and the files, or the copies of the files with no Bin of their own, a Recycle Bin would not
-    keep when their turn comes (_not_binned: full, set to delete at once, or smaller than one), which are then not counted
-    through this PC; all deleted for good only when the start says `for_good`, its token then of that; the file names of the
-    first MOST_FOR_GOOD_NAMED; the token covers every one of them), "bin_full" (how many of them are for good only because a
-    Recycle Bin is full: the page asks "The Recycle Bin is full: delete permanently instead?"; owner, 2026-11-12)}; the reasons
-    as recycle_bin says them ("on a network share"), and "missing" (how many it names that the library holds no row of -- a
-    path of a file copied in and not indexed yet, an id nobody has: never deleted, and the question says so).
-    Asked once a folder, never once a photo (a Select all of photo_index is 2,672 folders, about 2 s); a UNC path and a mapped
-    drive are told by their spelling and the drive's type, without reading the share. Refused, as `resolve` refuses it, over
-    batches.MAX_BATCH."""
+    """What a Delete of `selection` would do with its files, for the question asked before it (#674): {"total" (photos),
+    "token" (token_of the photos and of those for good: the start of the delete must carry it, and is refused when the
+    selection no longer resolves to them, #691), "folders", "for_good": {"count", "names"} (the files TagPup's bin would not
+    keep, _for_good's, deleted for good only when the start says `for_good`, its token then of them; the file names of the
+    first MOST_FOR_GOOD_NAMED), "bin_full" (how many of them only because the bin would be full by their turn: the page
+    asks "TagPup's bin is full: delete them for good?"), "keep_days" (the days the bin keeps the others), and "missing"
+    (how many it names that the library holds no row of -- a path of a file copied in and not indexed yet, an id nobody
+    has: never deleted, and the question says so)}. Asked once a folder, never once a photo, but where the bin would not
+    take a kept folder's files all at once. Refused, as `resolve` refuses it, over batches.MAX_BATCH."""
     resolved = resolve(library, selection)
+    keeping = photo_actions.keeping_of(library)
     conn = library_view.opened(library)
     try:
-        counted, sizes, named = _weighed(conn, resolved.ids)
-        why_none = {folder_id: recycle_bin.no_bin_reason(path) for folder_id, (path, _name) in named.items()}
-        binless = {folder_id for folder_id, reason in why_none.items() if reason}
-        for_good, stored = _for_good(conn, resolved.ids, sizes, named, binless)
-        not_binned = _not_binned(conn, resolved.ids, counted, sizes, named, binless, for_good)
+        for_good, stored, full, folders = _for_good(conn, resolved.ids, keeping)
     finally:
         conn.close()
-    through, copy_bytes, _largest = _through(counted, sizes, binless)
-    reasons = collections.Counter()
-    for folder_id in binless:
-        # Those whose copy a Recycle Bin would not keep go for good, once confirmed, not through this PC.
-        gone, gone_bytes = not_binned.not_copied.get(folder_id, (0, 0))
-        left = counted[folder_id] - (sizes.get(folder_id) or (0, 0, 0))[2] - gone
-        if left > 0:
-            reasons[why_none[folder_id]] += left
-        through, copy_bytes = through - gone, copy_bytes - gone_bytes
-    for_good, stored = for_good | not_binned.ids, stored + not_binned.stored
-    copied = [photo_id for photo_id in resolved.ids if photo_id not in for_good]
-    too_long = _too_long(library, copied, binless, named) if through else 0
     names = sorted(paths.row_name(each) for each in stored)[:MOST_FOR_GOOD_NAMED]
-    return {"total": len(resolved.ids), "token": token_of(resolved.ids, for_good), "folders": len(counted),
-            "through_this_pc": through, "for_good": {"count": len(for_good), "names": names},
-            "reasons": [{"reason": reason, "photos": photos} for reason, photos in reasons.most_common()],
-            "copy_bytes": copy_bytes, "restores_to": recycle_bin.mirror_root(), "too_long": too_long,
-            "no_room": not_binned.no_room, "bin_full": not_binned.full, "missing": resolved.missing}
+    return {"total": len(resolved.ids), "token": token_of(resolved.ids, for_good), "folders": folders,
+            "for_good": {"count": len(for_good), "names": names}, "bin_full": full, "keep_days": keeping.keep_days,
+            "missing": resolved.missing}
 
 
-def _through(counted, sizes, binless):
-    """(how many photos of the folders `binless` go through this PC, the bytes of their copies, the largest), by the index's
-    sizes (`counted` and `sizes` _weighed's): a clip over recycle_bin.MOST_CLIP_BYTES makes no copy and is counted in none."""
-    through = copy_bytes = largest = 0
-    for folder_id in binless:
-        total, biggest, clips_over = sizes.get(folder_id) or (0, 0, 0)
-        through += max(counted[folder_id] - clips_over, 0)
-        copy_bytes += total
-        largest = max(largest, biggest)
-    return through, copy_bytes, largest
-
-
-#: What the Recycle Bins do with a Delete's files that would go to one (_not_binned): `ids`, those a Bin would not keep when
-#: their turn comes (deleted for good once confirmed); `stored`, the stored paths of the first MOST_FOR_GOOD_NAMED of them by
-#: path; `full`, how many only because a Bin is full (recycle_bin.BIN_FULL); `no_room`, the sentence when no copy can be made
-#: here at all, or None; `not_copied`, {folder id of `binless`: (its files among `ids`, their bytes)}.
-NotBinned = collections.namedtuple("NotBinned", "ids stored full no_room not_copied")
-
-
-def _not_binned(conn, photo_ids, counted, sizes, named, binless, for_good):
-    """NotBinned of a Delete of `photo_ids`, in the order its start deletes them, each Recycle Bin asked of Windows now. A file
-    of a folder with a Bin of its own goes to the Bin of its volume; one of `binless` through this PC, its copy to the Bin of
-    the copies' volume, which may be the same Bin (a clip over recycle_bin.MOST_CLIP_BYTES makes none; `for_good`, _for_good's,
-    go to no Bin). Each Bin's files are weighed all at once first (recycle_bin.copies_not_kept: one query, and no more when they
-    all fit); when they do not, one after another in the start's order by the index's sizes (recycle_bin.kept_in_turn), as the
-    start's delete of each weighs it: the Bin keeps each while it has room, and the others are these. So the question tells,
-    and its token covers, what the start does. A copies' Bin Windows cannot tell of is `no_room`; a drive's own is left out
-    (the delete of each of its files asks again, and refuses it untouched)."""
-    bins = {}       # {volume key: [a folder to ask its Bin by, [folder ids]]}
-    no_room = None
-    through, copy_bytes, _largest = _through(counted, sizes, binless)
-    if through:
-        no_room = recycle_bin.cannot_make_copies(copy_bytes)
-        if not no_room:
-            root = recycle_bin.mirror_root()
-            try:
-                bins.setdefault(recycle_bin.bin_volume(root), [root, []])[1].extend(binless)
-            except (OSError, AttributeError, ValueError) as e:
-                no_room = recycle_bin.cannot_tell(e)
-    for folder_id, (path, _name) in named.items():
-        if folder_id in binless:
-            continue
-        try:
-            bins.setdefault(recycle_bin.bin_volume(path), [path, []])[1].append(folder_id)
-        except (OSError, AttributeError, ValueError):
-            continue
-    ids, not_copied, stored, full = set(), {}, [], 0
-    for folder, folder_ids in bins.values():
-        weighed = [sizes.get(folder_id) or (0, 0, 0) for folder_id in folder_ids]
-        try:
-            if recycle_bin.copies_not_kept(sum(each[0] for each in weighed), max(each[1] for each in weighed), folder,
-                                           fresh=True) is None:
-                continue
-            files = store_folders.sizes_in(conn, folder_ids, recycle_bin.MOST_CLIP_BYTES, photo_ids)
-            order = [photo_id for photo_id in photo_ids if photo_id in files and photo_id not in for_good]
-            turns = recycle_bin.kept_in_turn([files[photo_id][0] for photo_id in order], folder)
-        except (OSError, AttributeError, ValueError) as e:
-            if binless.intersection(folder_ids):
-                no_room = recycle_bin.cannot_tell(e)
-            continue
-        for photo_id, refused in zip(order, turns):
-            if refused is None:
-                continue
-            size, path, folder_id = files[photo_id]
-            ids.add(photo_id)
-            stored.append(path)
-            full += refused == recycle_bin.BIN_FULL
-            if folder_id in binless:
-                count, byte_count = not_copied.get(folder_id, (0, 0))
-                not_copied[folder_id] = (count + 1, byte_count + size)
-    return NotBinned(ids, sorted(stored)[:MOST_FOR_GOOD_NAMED], full, no_room, not_copied)
-
-
-def _weighed(conn, photo_ids):
-    """({folder id: photos of `photo_ids` in it}, {folder id: (their bytes, the largest)}, {folder id: (path, name)}): what
-    where_deleted and deleted_for_good ask of each folder."""
+def _for_good(conn, photo_ids, keeping):
+    """({the ids of `photo_ids` a Delete deletes for good once confirmed}, the stored paths of the first MOST_FOR_GOOD_NAMED
+    of each kind, how many only because the bin is full, how many folders), in the order its start deletes them, by the
+    index's sizes, as recycle_bin weighs each file it is given (recycle_bin.deleted_places, `keeping` the library's): the
+    files of a folder under none of the library's roots, those larger than their kept folder's cap, and those the kept
+    folder -- what it holds, with what the Delete keeps before them -- would pass its cap for. A folder whose disk cannot be
+    asked is left out (the delete of each of its files asks again, and refuses it untouched). One grouped read of the
+    folders; the files' sizes read only for a kept folder that would not take them all."""
     counted = store_folders.counts(conn, photo_ids, None, ())
-    sizes = store_folders.bytes_by_folder(conn, recycle_bin.MOST_CLIP_BYTES, photo_ids, None, ())
-    return counted, sizes, store_folders.described(conn, counted)
-
-
-def _for_good(conn, photo_ids, sizes, named, binless):
-    """({the ids of `photo_ids` a Delete deletes for good once confirmed: the clips over recycle_bin.MOST_CLIP_BYTES, on any
-    drive, and the files on a drive whose Recycle Bin would not keep them -- larger than it keeps, or a Bin set to delete at
-    once, recycle_bin.keeps_up_to --, by the index's sizes}, the stored paths of the first MOST_FOR_GOOD_NAMED of each kind and
-    Bin). A folder of `binless` goes through this PC instead of a Bin of its own; one whose Bin Windows cannot tell of is left
-    out of the second (the delete of each of its files asks again, and refuses it untouched). Each drive's Bin is asked once
-    (recycle_bin.keeps_up_to_by_folder)."""
-    not_kept = collections.defaultdict(list)        # {what a Bin keeps: [folder ids with a file over it]}
-    looked = {folder_id: path for folder_id, (path, _name) in named.items() if folder_id not in binless}
-    keeps = recycle_bin.keeps_up_to_by_folder(looked.values())
-    for folder_id, path in looked.items():
-        kept = keeps[path]
-        if kept is None:
+    sizes = store_folders.bytes_by_folder(conn, photo_ids)
+    named = store_folders.described(conn, counted)
+    places = recycle_bin.deleted_places(keeping, [path for path, _name in named.values()])
+    found, stored, full = set(), [], 0
+    unrooted, by_place = [], collections.defaultdict(list)
+    for folder_id, (path, _name) in named.items():
+        if paths.key(path) not in places:
             continue
-        if not recycle_bin.would_keep((sizes.get(folder_id) or (0, 0, 0))[1], kept):
-            not_kept[kept].append(folder_id)
-    found, stored = set(), []
-    holding = [folder_id for folder_id, (_total, _largest, clips) in sizes.items() if clips]
-    if holding:
-        found, stored = store_folders.clips_over(conn, holding, recycle_bin.MOST_CLIP_BYTES, MOST_FOR_GOOD_NAMED, photo_ids,
-                                                 None, ())
-        found = set(found)
-    for kept, folder_ids in not_kept.items():
-        ids, first = store_folders.larger_than(conn, folder_ids, kept, recycle_bin.MOST_CLIP_BYTES, MOST_FOR_GOOD_NAMED,
-                                               photo_ids, None, ())
+        place = places[paths.key(path)]
+        if place is None:
+            unrooted.append(folder_id)
+        else:
+            by_place[place].append(folder_id)
+    if unrooted:
+        ids, first = store_folders.files_in(conn, unrooted, None, MOST_FOR_GOOD_NAMED, photo_ids)
         found.update(ids)
         stored.extend(first)
-    return found, stored
+    for place, folder_ids in by_place.items():
+        larger = [folder_id for folder_id in folder_ids if sizes[folder_id][1] > place.cap]
+        if larger:
+            ids, first = store_folders.files_in(conn, larger, place.cap, MOST_FOR_GOOD_NAMED, photo_ids)
+            found.update(ids)
+            stored.extend(first)
+        if place.used + sum(sizes[folder_id][0] for folder_id in folder_ids) <= place.cap:
+            continue
+        files = store_folders.sizes_in(conn, folder_ids, photo_ids)
+        used, over = place.used, []
+        for photo_id in photo_ids:
+            if photo_id not in files or photo_id in found:
+                continue
+            size, path = files[photo_id]
+            if used + size > place.cap:
+                found.add(photo_id)
+                over.append(path)
+                full += 1
+            else:
+                used += size
+        stored.extend(sorted(over)[:MOST_FOR_GOOD_NAMED])
+    return found, stored, full, len(counted)
 
 
 def deleted_for_good(library, photo_ids):
-    """The ids of `photo_ids` a Delete would delete for good now (_for_good, _not_binned), asked again at its start: a start
-    confirmed for good goes on only when these are the files its question named (token_of), and deletes for good none but these.
-    The Bins' sizes are asked of Windows again, as the question asked them: a Bin emptied since the question is seen (and the
-    start refused, to be asked again), never deleted into for good from a size remembered; each file of the run is then weighed
-    by this reading and what the run sent since (recycle_bin.delete_file's `fresh`)."""
+    """The ids of `photo_ids` a Delete would delete for good now (_for_good), asked again at its start: a start confirmed for
+    good goes on only when these are the files its question named (token_of), and deletes for good none but these. A file
+    among them that the bin keeps after all (what the delete expired first made room) is kept: `for_good` is leave, never
+    force."""
     conn = library_view.opened(library)
     try:
-        counted, sizes, named = _weighed(conn, photo_ids)
-        binless = {folder_id for folder_id, (path, _name) in named.items() if recycle_bin.no_bin_reason(path)}
-        found = _for_good(conn, photo_ids, sizes, named, binless)[0]
-        return found | _not_binned(conn, photo_ids, counted, sizes, named, binless, found).ids
+        return _for_good(conn, photo_ids, photo_actions.keeping_of(library))[0]
     finally:
         conn.close()
 
@@ -381,16 +286,6 @@ def paths_of(library, photo_ids):
         return store.paths_of(conn, photo_ids)
     finally:
         conn.close()
-
-
-def _too_long(library, photo_ids, binless, named):
-    """How many photos of `photo_ids` in the folders `binless` would have a copy's path too long for the Recycle Bin (#704): their
-    paths read (ids and paths only), only when some go through this PC."""
-    folders = {paths.key(named[folder_id][0]) for folder_id in binless}
-    found = paths_of(library, photo_ids)
-    root = recycle_bin.mirror_root()
-    return sum(1 for path in found.values()
-               if paths.key(os.path.dirname(path)) in folders and recycle_bin.too_long(recycle_bin.mirror_of(path, root)))
 
 
 def shifted(library, photo_ids, camera=None):

@@ -469,11 +469,10 @@ export const DELETE_REPLIES = JSON.parse(fs.readFileSync(path.join(HERE, "fixtur
 
 /**
  * A Delete's reply as the real route made it (POST /api/photo/delete; fixtures/delete_replies.json, written by
- * tests/test_delete_a_photo.py JustLookDelete): `binned`, a photo of a folder the library holds, to the Recycle Bin (no
- * `message`: the page says Ready); `binned_file_only`, one of a folder it does not hold, the file only, said in `message`;
- * `through_this_pc`, one on a share with no Bin, copied to this PC's; `not_kept`, one this PC's full Bin would not keep
- * (400, named in `not_kept`, `bin_full` 1; 0 when its drive's own Bin would not keep it), nothing deleted; `for_good`,
- * that one again, confirmed; `refused`, a file that is not a photo (400). `top` over what it says (its `message`,
+ * tests/test_delete_a_photo.py): `binned`, a photo of a folder the library holds, kept in TagPup's bin (`message`
+ * "Kept in TagPup's bin for 30 days.", `keep_days` 30); `binned_file_only`, one of a folder it does not hold, under a
+ * root, the file only, said in `message`; `not_kept`, one the bin's cap would not keep (400, named in `not_kept`,
+ * `bin_full` 1), nothing deleted; `for_good`, that one again, confirmed; `refused`, a file that is not a photo (400). `top` over what it says (its `message`,
  * `error`, `not_kept`, `bin_full`). A delete that raised is the 500 every route makes ({success: false, error}).
  */
 export function deletedAs(name, top = {}) {

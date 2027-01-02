@@ -16,7 +16,7 @@ these are is the library's own answer, per photo, at the time of the write -- ne
 the page sends. In a folder the library holds part of, in one request, the held photos
 write as always and the others to their files only, and the reply says how many each.
 
-Real ExifTool and real Pillow, on photos made here; the Recycle Bin is stood in for. A save and a tag write are made as
+Real ExifTool and real Pillow, on photos made here; a delete is kept in TagPup's bin of the test's own root. A save and a tag write are made as
 the page makes them, to POST /api/photos/write, and a time shift to POST /api/library/bulk-edit op `shift`
 (tests/page_writes.py), and succeed as the page reads the reply.
 """
@@ -109,6 +109,14 @@ class Base(unittest.TestCase):
 
     def post(self, route, body):
         return self.client.post("/library/api" + route, json=body)
+
+    def root_the_share(self):
+        """The library rooted at the home's Pictures and Share folders, as the owner sets them (Admin > Library): a photo
+        of Lighthouse, a folder it does not hold, is then under a root, and its delete is kept in TagPup's bin."""
+        roots = "\n".join([os.path.join(self.home.root, "Pictures"), os.path.join(self.home.root, "Share")])
+        rooted = settings_service.change(self.library, {settings_service.ROOTS: roots})
+        self.assertTrue(rooted.ok, rooted.message())
+        self.before = library_dump.dump(self.library.path)
 
     def save(self, photo, title=None, tags=None, date_taken=None):
         """The panel's save of `photo` from the record opening its folder gives it now (page_writes.save)."""
@@ -217,19 +225,20 @@ class AnEditWritesTheFileOnly(Base):
         self.assertEqual(["someone elses.jpg"], os.listdir(thumbs))
         self.assert_library_unchanged()
 
-    def test_a_delete_goes_to_the_recycle_bin_and_says_nothing_else_changed(self):
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            reply = self.post("/photo/delete", {"path": self.loose[0]})
+    def test_a_delete_is_kept_in_tagpups_bin_and_says_nothing_else_changed(self):
+        self.root_the_share()
+        reply = self.post("/photo/delete", {"path": self.loose[0]})
         self.assertEqual(200, reply.status_code, reply.data)
         body = reply.get_json()
         self.assertEqual((1, 0), (body["file_only"], body["with_rows"]))
-        self.assertIn("Recycle Bin", body["message"])
+        self.assertIn("Kept in TagPup's bin for 30 days.", body["message"])
         self.assertIn("Nothing in library changed", body["message"])
         self.assertFalse(os.path.exists(self.loose[0]))
         self.assert_library_unchanged()
 
     def test_a_failed_delete_deletes_nothing_and_says_so(self):
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", return_value=False):
+        self.root_the_share()
+        with mock.patch.object(names, "move", side_effect=OSError(5, "Access is denied")):
             reply = self.post("/photo/delete", {"path": self.loose[0]})
         self.assertEqual(500, reply.status_code, reply.data)
         self.assertTrue(os.path.exists(self.loose[0]))
@@ -384,8 +393,8 @@ class AFileOfNoFormatTheLibraryReads(Base):
         self.assert_library_unchanged()
 
     def test_it_may_still_be_deleted(self):
-        with mock.patch("tagpup.files.recycle_bin.send_to_recycle_bin", side_effect=lambda p: os.remove(p) or True):
-            reply = self.post("/photo/delete", {"path": self.zeros})
+        self.root_the_share()
+        reply = self.post("/photo/delete", {"path": self.zeros})
         self.assertEqual(200, reply.status_code, reply.data)
         self.assertFalse(os.path.exists(self.zeros))
         self.assert_library_unchanged()
