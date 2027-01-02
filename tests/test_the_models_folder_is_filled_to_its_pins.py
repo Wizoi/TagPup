@@ -4,8 +4,8 @@ torch read them offline.
 
 The admin's first `up` on a NAS with no face files starts TagPup with the faces said missing; the three files dropped
 and `up` run again copies them; every `up` after re-hashes the folder offline and asks the Hub nothing; a fill cut
-part-way, a planted file, a download that never ends or is not its pin, a drop its group could write and two fills at
-once each end as the plan's "How it fails" says.
+part-way, a planted file, a download that never ends or is not its pin, a busy Hub or an answer cut part-way, a drop
+its group could write, two fills at once and a folder no fill has held each end as the plan's "How it fails" says.
 
 The pins are a fictional model's (the real files are gigabytes), set in photo_models as the fill reads them; the Hub is
 a fake answering by URL (no test reaches the network), and nothing is loaded (tests/test_no_test_loads_a_model.py).
@@ -13,8 +13,10 @@ Windows keeps no group or other permission bits, so the drop's are the test's ow
 """
 import contextlib
 import hashlib
+import http.client
 import io
 import os
+import stat
 import sys
 import tempfile
 import threading
@@ -58,11 +60,15 @@ class Endless(io.RawIOBase):
 
 
 class Cut(io.BytesIO):
-    """An answer cut part-way."""
+    """An answer cut part-way, after its first 8 bytes, by `error`."""
+
+    def __init__(self, data, error=None):
+        super().__init__(data)
+        self.error = error or ConnectionResetError("the connection was reset")
 
     def read(self, size=-1):
         if self.tell():
-            raise ConnectionResetError("the connection was reset")
+            raise self.error
         return super().read(8)
 
 
@@ -196,8 +202,7 @@ class AModelsFolderIsFilledToItsPins(unittest.TestCase):
         self.assertFilled()
 
     def test_a_download_that_is_not_its_pin_is_removed_and_stops_the_start(self):
-        for answer in (Endless, lambda: io.BytesIO(b"y" * len(HUB_FILES["tokenizer.json"])),
-                       lambda: Cut(HUB_FILES["tokenizer.json"]), urllib.error.HTTPError("u", 404, "Not Found", {}, None)):
+        for answer in (Endless, lambda: io.BytesIO(b"y" * len(HUB_FILES["tokenizer.json"]))):
             with self.subTest(answer=answer):
                 self.hub.answers = {"tokenizer.json": answer}
                 code, said = self.fill()
@@ -207,6 +212,60 @@ class AModelsFolderIsFilledToItsPins(unittest.TestCase):
                 self.assertEqual([], [path for path in self.files() if path.endswith(models_folder.PART)])
                 if answer is Endless:
                     self.assertIn("more than its %d bytes" % len(HUB_FILES["tokenizer.json"]), said)
+
+    def test_a_busy_hub_or_an_answer_cut_part_way_starts_tagpup_with_the_file_said_missing(self):
+        data = HUB_FILES["tokenizer.json"]
+        for answer, words in ((urllib.error.HTTPError("u", 503, "Service Unavailable", {}, None), "the Hub answered 503"),
+                              (urllib.error.HTTPError("u", 429, "Too Many Requests", {}, None), "the Hub answered 429"),
+                              (urllib.error.HTTPError("u", 404, "Not Found", {}, None), "the Hub answered 404"),
+                              (lambda: Cut(data), "cut part-way (the connection was reset)"),
+                              (lambda: Cut(data, TimeoutError("The read operation timed out")), "cut part-way (The read"),
+                              (lambda: Cut(data, http.client.IncompleteRead(data[:8], len(data) - 8)), "cut part-way"),
+                              (http.client.RemoteDisconnected("Remote end closed connection"), "could not be reached")):
+            with self.subTest(words=words):
+                self.hub.answers = {"tokenizer.json": answer}
+                self.hub.asked.clear()
+                code, said = self.fill()
+                self.assertEqual(0, code, said)
+                self.assertIn("missing tokenizer.json, special_tokens_map.json; ", said)
+                self.assertIn(words, said)
+                self.assertNotIn("not its pinned file", said)
+                self.assertNotIn("TagPup is not started", said)
+                self.assertEqual(1, len([url for url in self.hub.asked if "special_tokens_map" in url or
+                                         "tokenizer" in url]), "the rest of the model is not asked after it")
+                self.assertFalse(os.path.exists(os.path.join(self.snapshot, "tokenizer.json")))
+                self.assertEqual([], [path for path in self.files() if path.endswith(models_folder.PART)])
+        self.hub.answers = {}
+        code, said = self.fill()   # the next `up`, the Hub answering
+        self.assertEqual(0, code, said)
+        self.assertFilled()
+
+    def test_a_folder_no_fill_has_held_is_refused_and_left_as_it_was(self):
+        kept = [os.path.join(self.folder, "Pictures", "a.jpg"), os.path.join(self.folder, "notes.txt")]
+        for path in kept:
+            put(path, b"the owner's")
+        code, said = self.fill()
+        self.assertEqual(1, code, said)
+        self.assertIn("holds 2 entries and no fill has held it", said)
+        self.assertEqual([], self.hub.asked)
+        self.assertEqual(sorted(kept), sorted(self.files()), "nothing removed, no lock left")
+        for path in kept:
+            os.remove(path)
+        os.rmdir(os.path.join(self.folder, "Pictures"))
+        code, said = self.fill()   # an empty folder, a new volume's
+        self.assertEqual(0, code, said)
+        self.assertFilled()
+
+    def test_the_lock_is_the_fills_uid_alone_so_no_other_can_hold_it(self):
+        set_modes = []
+        chmod = os.chmod
+        with mock.patch.object(models_folder.os, "chmod",
+                               side_effect=lambda path, mode: (set_modes.append((path, mode)), chmod(path, mode))):
+            self.assertEqual(0, self.fill()[0])
+        lock = os.path.join(self.folder, models_folder.LOCK)
+        self.assertEqual([0o600], [mode for path, mode in set_modes if path == lock])
+        if os.name == "posix":   # Windows keeps no group or other bits to read
+            self.assertEqual(0o600, stat.S_IMODE(os.stat(lock).st_mode))
 
     def test_offline_a_filled_folder_is_held_and_an_empty_one_starts_with_its_files_said_missing(self):
         self.hub.offline = True

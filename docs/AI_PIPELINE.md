@@ -22,10 +22,12 @@ In TagPup's container the weights are in a models folder the server cannot write
 `python -m tagpup.ml.models_folder <folder> <drop>` (docs/plans/model-files-read-only.md): the photo model's files
 downloaded at the pinned commit only when missing, the face models' copied from the admin's drop folder (AdaFace held to
 its pin, the detectors as dropped, each detector's SHA-256 said), what no pin names removed, and a file that is not its
-pin removed with the fill ending 1, so TagPup is not started. A file only missing ends it 0: Suggest and an index then
+pin removed with the fill ending 1, so TagPup is not started. A file only missing (no route, an HTTP error such as a
+busy Hub's 503, an answer cut part-way, no face files dropped) ends it 0: Suggest and an index then
 say the missing model with the drop folder, `docker compose up -d` and `docker compose logs models`, and the server,
 told HF_HUB_OFFLINE, never asks the Hub. No load in `tagpup/` runs what a file holds but the detector's
-`torch.jit.load` (`tests/test_rules_have_one_owner.py`, #6858).
+`torch.jit.load` (`tests/test_rules_have_one_owner.py`, #6858). A folder that holds entries and no fill's `.fill.lock`
+is refused untouched (the fill ends 1), and the lock file is the fill's uid's alone (0600).
 
 All six libraries are on these two models (counted 2026-12-09). The weights of SCRFD and AdaFace are for non-commercial
 research, accepted by the owner for this personal library (section 7, "Licences").

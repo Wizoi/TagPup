@@ -7,15 +7,18 @@ caches Hugging Face and torch keep under HOMES. A one-shot step of the compose f
     python -m tagpup.ml.models_folder <folder> <drop>
 
 What a file must be is photo_models' (MODELS' "revision" and "files", RECOGNISER_PIN); this module only holds a folder
-to it, in seven steps (fill):
-1. an exclusive lock on LOCK in the folder for the whole run: a second fill waits for the first;
+to it, in seven steps (fill), on a folder that is empty or that a fill has held (it holds LOCK): any other is
+refused, said, untouched, and the fill ends 1, so a wrong first argument never empties a folder;
+1. an exclusive lock on LOCK in the folder for the whole run, the file the fill's uid's alone (LOCK_MODE) so no other uid
+   can open it to hold the lock: a second fill waits for the first;
 2. every entry that is not a pinned file, a kept folder, a `refs/main`, the lock or one of photo_models.face_weights()'
    names in the checkpoints folder (a PART of an interrupted fill, a `.bin` beside the safetensors, a link, an extra
    folder) is removed, said;
 3. each pinned file present is hashed: one that is not its pin is removed, said, and the fill ends 1;
 4. each pinned photo-model file missing is downloaded at the pinned commit (never `main`) to its PART name, stopped
-   past its pinned size, hashed, and only then renamed to its pinned name; a download that is not the pin is removed
-   and ends the fill 1; no route to the Hub leaves it missing, said, and the fill ends 0;
+   past its pinned size, hashed, and only then renamed to its pinned name; a complete answer that is not the pin (or
+   one past its size) is removed and ends the fill 1; no route to the Hub, an HTTP error or an answer cut part-way
+   leaves it and the model's files after it missing, said, and the fill ends 0;
 5. `refs/main` of each repository is written, through its PART name, whenever it is not the pinned commit's 40
    characters exactly;
 6. from the drop, only face_weights()' names: AdaFace's file held to its pin (not copied, and the fill ends 1, when it
@@ -34,6 +37,7 @@ here, and tagpup.ml.scrfd_adaface and tagpup.ml.clip say them.
 """
 import argparse
 import hashlib
+import http.client
 import os
 import stat
 import sys
@@ -54,7 +58,7 @@ CHUNK = 1 << 20
 #: The seconds a fill waits for another's lock (a first fill downloads 4.6 GB), and for a silent Hub.
 LOCK_WAIT = 4 * 3600
 TIMEOUT = 60
-FILE_MODE, FOLDER_MODE = 0o444, 0o755
+FILE_MODE, FOLDER_MODE, LOCK_MODE = 0o444, 0o755, 0o600
 #: How a container's admin puts the face models, and the two commands: the one that fills the folder, the one that
 #: reads what it said.
 DROP = "the face-models folder beside the compose file (or the folder TAGPUP_FACE_MODELS names)"
@@ -63,7 +67,9 @@ LOG = "docker compose logs models"
 
 
 class Unreached(Exception):
-    """The Hub did not answer: no route, a name that does not resolve, a connection refused."""
+    """The Hub did not give the file, in words: no route, a name that does not resolve, a connection refused, an HTTP
+    error (a busy Hub's 503 or 429 included), an answer cut part-way (a reset, a read that timed out, a short chunked
+    answer). The file is only missing: the next fill asks again."""
 
 
 def homes(folder):
@@ -263,13 +269,14 @@ class _Fill:
             self.say("%s: %s, its %d files the pinned ones of %s." % (
                 what, "filled, downloaded %s" % ", ".join(fetched) if fetched else "held", len(model["files"]), at))
         elif unreached is not None:
-            self.say("%s: missing %s; the Hub could not be reached (%s). Suggest and the index say so until it is "
-                     "filled. %s" % (what, ", ".join(left), unreached, how_to_fill()))
+            self.say("%s: missing %s; %s. Suggest and the index say so until it is filled. %s" % (
+                what, ", ".join(left), unreached, how_to_fill()))
         else:
             self.say("%s: missing %s of %s. %s" % (what, ", ".join(left), at, how_to_fill()))
 
     def download(self, model, name, path):
-        """Step 4 for one file: True once it has its pinned name; False, said, when it is not its pin."""
+        """Step 4 for one file: True once it has its pinned name; False, said, when a complete answer is not its pin;
+        Unreached when the Hub did not give it."""
         sha256, size = model["files"][name]
         url = "%s/%s/resolve/%s/%s" % (HUB, model["repository"], model["revision"], name)
         part = path + PART
@@ -277,15 +284,14 @@ class _Fill:
             try:
                 answer = self.fetch(url)
             except urllib.error.HTTPError as e:
-                got = "the Hub answered %s" % e.code
-            except (urllib.error.URLError, OSError) as e:
-                raise Unreached(getattr(e, "reason", e)) from e
-            else:
-                try:
-                    with answer:
-                        got = _write(answer, part, size)
-                except OSError as e:
-                    got = "cut part-way (%s)" % e
+                raise Unreached("the Hub answered %s" % e.code) from e
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+                raise Unreached("the Hub could not be reached (%s)" % getattr(e, "reason", e)) from e
+            try:
+                with answer:
+                    got = _write(answer, part, size)
+            except (OSError, http.client.HTTPException) as e:
+                raise Unreached("the Hub's answer was cut part-way (%s)" % (str(e) or type(e).__name__)) from e
             if got == (sha256, size):
                 _landed(part, path)
                 return True
@@ -387,9 +393,16 @@ class _Fill:
 
 def fill(folder, drop, fetch=None, say=_said, mode_of=None, wait=LOCK_WAIT):
     """Fill the models folder `folder` from the drop folder `drop` and the Hub, in the module's seven steps: 0 when every
-    file there is its pin (some may be missing, said), 1 when one was not. `fetch(url)`: the Hub's answer, a stream
-    (_fetch when not given); `say`: a sentence's reader; `mode_of(path)`: its permission bits (os.stat's when not
-    given)."""
+    file there is its pin (some may be missing, said), 1 when one was not, or when `folder` holds entries and no fill
+    has held it (refused, untouched). `fetch(url)`: the Hub's answer, a stream (_fetch when not given); `say`: a
+    sentence's reader; `mode_of(path)`: its permission bits (os.stat's when not given)."""
+    if os.path.isdir(folder) and not os.path.lexists(os.path.join(folder, LOCK)):
+        with os.scandir(folder) as entries:
+            held = sum(1 for _entry in entries)
+        if held:
+            say("The folder %s holds %d entries and no fill has held it (it has no %s): it is not a models folder, "
+                "and nothing in it was removed. Give the models folder, or an empty one." % (folder, held, LOCK))
+            return 1
     os.makedirs(folder, exist_ok=True)
     lock = byte_lock.Lock(os.path.join(folder, LOCK))
     if not lock.acquire():
@@ -398,6 +411,7 @@ def fill(folder, drop, fetch=None, say=_said, mode_of=None, wait=LOCK_WAIT):
             say("The other fill still holds the models folder after %d minutes: stopped." % (wait // 60))
             return 1
     try:
+        os.chmod(lock.path, LOCK_MODE)
         return _Fill(folder, drop, fetch or _fetch, say, mode_of or _mode_of).run()
     finally:
         lock.release()
