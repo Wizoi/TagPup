@@ -157,6 +157,45 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
         self.assertEqual((200, 2), (reply.status_code, reply.get_json()["removed"]))
         self.assertEqual([], self.kept_files())
 
+    def test_an_empty_whose_disk_stops_answering_part_way_says_what_it_removed(self):
+        # The share drops during an Empty of a day holding two folders: the one folder emptied before it stopped is
+        # said, counted in its run and taken off the kept folder's sum; the other is still kept. So is an expiry's.
+        self.deleted("IMG_0001.jpg", folder="2026 Harbour/A")
+        self.deleted("IMG_0001.jpg", folder="2026 Harbour/B")
+        listing, listed, remove, looked = self.listed(), shares.listing, recycle_bin.remove_deleted, []
+
+        def stops_at_the_second(folder):
+            if looked and os.path.basename(folder) in ("A", "B"):     # removing: the second folder does not answer
+                looked.append(folder)
+                if len(looked) == 3:
+                    return shares.UNANSWERED
+            return listed(folder)
+
+        def removing(files):
+            looked.append("removing")
+            return remove(files)
+
+        with mock.patch.object(shares, "listing", stops_at_the_second), \
+                mock.patch.object(recycle_bin, "remove_deleted", removing):
+            result = photo_actions.empty_deleted(self.library, recurring.EMPTIED, seen=listing["seen"])
+        self.assertEqual((2, 1, 1), (result.attempted, result.changed, result.details["left"]), result.message())
+        self.assertEqual(listing["files"][0]["size"], result.details["bytes"])
+        self.assertEqual(1, len(self.kept_files()), "one gone, one kept")
+        self.assertEqual([("done", 1)], self.emptied_runs(), "the run counts what went, never what was tried")
+        device = os.stat(self.kept).st_dev
+        self.assertEqual(sum(f["size"] for f in self.listed()["files"]), recycle_bin.deleted_bytes(self.kept, device),
+                         "the kept folder's sum is taken down by what went")
+
+        self.deleted("IMG_0002.jpg", folder="2026 Harbour/A")      # the expiry, stopped the same way, says so too
+        looked[:] = ["removing"]
+        keeping = photo_actions.keeping_of(self.library)
+        later = NOW + 40 * DAY
+        os.utime(os.path.join(self.kept, self.day), (NOW, NOW))
+        with mock.patch.object(shares, "listing", stops_at_the_second), file_changes.exclusively():
+            expired = recycle_bin.expire(keeping, later)
+        self.assertEqual((0, 1, 0, 1), (expired.days, expired.files, expired.left, expired.away), expired)
+        self.assertEqual(1, len(self.kept_files()))
+
     # ---- two at once -----------------------------------------------------------------------------------------------
 
     def test_two_empty_alls_at_once_remove_each_file_once_and_the_second_removes_nothing(self):

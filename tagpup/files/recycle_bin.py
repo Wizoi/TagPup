@@ -349,26 +349,27 @@ def _day_of(name):
 Expired = collections.namedtuple("Expired", "days files bytes left away")
 
 
-def _remove_tree(folder, device, chosen=None):
+def _remove_tree(folder, device, chosen, counts):
     """Remove `folder` and all below it, bottom up, by listings -- or, `chosen` given (the paths.key of files), those
     files alone and the folders they leave empty, `folder` with them: a link or junction is removed itself, never
     followed (and, `chosen` given, never removed, as no listing of the bin names one); a folder on another filesystem is
     left (and so is `folder`), and so is an entry that will not go (a file another program holds open, WinError 32):
     counted, and the rest removed all the same, the next expiry trying it again; a file `chosen` does not name is left
     and not counted. The bin's one remover of what it keeps: the expiry's (_expire_kept) and an Empty's
-    (remove_deleted). (files removed, their bytes, entries left)."""
-    files = size = left = 0
+    (remove_deleted). It adds to `counts` ([files removed, their bytes, entries left]) as it goes, so a listing that
+    fails or does not answer part-way, which it raises as OSError, leaves there what it had removed by then: a write
+    says what it changed, never only what it attempted."""
     listed = shares.listing(folder)
     if listed is shares.UNANSWERED:
         raise OSError("its disk did not answer")
+    left = counts[2]
     for entry in listed:
         st = _lstat(entry)
         if _plain_folder(st):
             if st.st_dev == device:
-                more = _remove_tree(entry.path, device, chosen)
-                files, size, left = files + more[0], size + more[1], left + more[2]
+                _remove_tree(entry.path, device, chosen, counts)
             elif chosen is None:
-                left += 1
+                counts[2] += 1
             continue
         if chosen is not None and paths.key(entry.path) not in chosen:
             continue
@@ -378,40 +379,48 @@ def _remove_tree(folder, device, chosen=None):
                 continue
             _unlink(entry.path)           # a file, or a link (never what it points at)
         except OSError:
-            left += 1
+            counts[2] += 1
             continue
-        files += 1
-        size += st.st_size if stat.S_ISREG(st.st_mode) else 0
-    if not left:
+        counts[0] += 1
+        counts[1] += st.st_size if stat.S_ISREG(st.st_mode) else 0
+    if counts[2] == left:                 # nothing left below `folder`
         try:
             os.rmdir(folder)
         except OSError:
             if chosen is None:
-                left += 1                 # chosen: a folder still holding what was not chosen stays, as it should
-    return files, size, left
+                counts[2] += 1            # chosen: a folder still holding what was not chosen stays, as it should
 
 
-def _expire_kept(kept, keep_days, now):
+def _expire_kept(kept, keep_days, now, counts):
     """Remove for good each day folder directly in `kept` (a Kept) past `keep_days`: its name a day (DAY_FORMAT) whose
-    end is `keep_days` days before `now` or more, AND its own modified time as old; a plain folder of TagPup's own
-    (_ours, lstat) on the kept folder's filesystem. Anything else in it is left. (days, files, bytes, left)."""
-    cutoff = now - keep_days * _DAY_SECONDS
-    days = files = size = left = 0
+    end is `keep_days` days before `now` or more, AND its own modified time as old; a plain folder of TagPup's own (_ours, lstat) on the kept folder's
+    filesystem. Anything else in it is left. It adds to `counts` ([days, files, bytes, left]) as it goes, so a listing
+    that fails or does not answer part-way (OSError) leaves there what went before it (_remove_tree), and the kept
+    folder's sum is taken down by what went, whenever it stops."""
+    try:
+        _expire_days(kept, keep_days, now, counts)
+    finally:
+        _counted(kept.folder, -counts[2])
+
+
+def _expire_days(kept, keep_days, now, counts):
     listed = shares.listing(kept.folder)
     if listed is shares.UNANSWERED:
         raise OSError("its disk did not answer")
+    cutoff = now - keep_days * _DAY_SECONDS
     for entry in listed:
-        day = _day_of(entry.name)
-        if day is None or day + _DAY_SECONDS > cutoff:
+        when = _day_of(entry.name)
+        if when is None or when + _DAY_SECONDS > cutoff:
             continue
         st = _lstat(entry)
         if not _ours(st) or st.st_dev != kept.device or st.st_mtime > cutoff:
             continue
-        removed = _remove_tree(entry.path, kept.device)
-        days += not removed[2]
-        files, size, left = files + removed[0], size + removed[1], left + removed[2]
-    _counted(kept.folder, -size)
-    return days, files, size, left
+        day = [0, 0, 0]
+        try:
+            _remove_tree(entry.path, kept.device, None, day)
+        finally:
+            counts[1], counts[2], counts[3] = counts[1] + day[0], counts[2] + day[1], counts[3] + day[2]
+        counts[0] += not day[2]
 
 
 def expire(keeping, now=None):
@@ -423,11 +432,11 @@ def expire(keeping, now=None):
     days = files = size = left = 0
     missed = len(away)
     for kept in found:
+        counts = [0, 0, 0, 0]
         try:
-            counts = _expire_kept(kept, keeping.keep_days, now)
+            _expire_kept(kept, keeping.keep_days, now, counts)
         except OSError:
-            missed += 1
-            continue
+            missed += 1                   # what it removed before it stopped is counted all the same
         days, files, size, left = days + counts[0], files + counts[1], size + counts[2], left + counts[3]
     return Expired(days, files, size, left, missed)
 
@@ -506,18 +515,18 @@ def remove_deleted(files):
     file_changes.exclusively), by the bin's one remover (_remove_tree), a day folder at a time, choosing those files
     alone: a file kept beside them since, a link, anything no listing gave is left; the folders they leave empty go, the
     day's with them. Each file is gone or still kept, whenever it stops: the next listing says which. The kept folders'
-    sums are counted down by what went. (files removed, their bytes, files left: held open, or their disk stopped
-    answering)."""
+    sums are counted down by what went, a day whose disk stopped answering part-way too. (files removed, their bytes,
+    files left: held open, or their disk stopped answering)."""
     days = {}
     for each in files:
         days.setdefault((each.kept, each.day), []).append(each)
     removed = size = left = 0
     for (kept, day), chosen in days.items():
+        counts = [0, 0, 0]
         try:
-            counts = _remove_tree(os.path.join(kept.folder, day), kept.device, {paths.key(each.native) for each in chosen})
+            _remove_tree(os.path.join(kept.folder, day), kept.device, {paths.key(each.native) for each in chosen}, counts)
         except OSError:
-            left += len(chosen)
-            continue
+            counts[2] = len(chosen) - counts[0]   # what it had not removed when it stopped is still kept
         removed, size, left = removed + counts[0], size + counts[1], left + counts[2]
         _counted(kept.folder, -counts[1])
     return removed, size, left
@@ -602,7 +611,7 @@ def _delete_kept(source, size, for_good, keeping):
         if not _ours(os.lstat(kept.folder)):
             raise OSError(NOT_OURS % kept.folder)
         try:
-            _expire_kept(kept, keeping.keep_days, now)
+            _expire_kept(kept, keeping.keep_days, now, [0, 0, 0, 0])
         except OSError:
             pass
     cap = _cap(top, keeping)
