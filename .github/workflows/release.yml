@@ -96,19 +96,18 @@ jobs:
           uv pip sync --python .venv/Scripts/python.exe --require-hashes --index-strategy unsafe-best-match locks/cpu.txt
 
       # The one ffmpeg build locks/ffmpeg.json pins (BtbN's win64-gpl), from the release of this repository that mirrors
-      # it, refused unless its SHA-256 is this one: this job writes the zip, so nothing runs in it that is not pinned in
-      # the step's own text (tests/test_a_release_is_built_from_a_commit.py), and the pin is the file's
-      # (tests/test_github_tests_what_a_server_installs.py holds the two equal). No installer runs; the build's bin/
-      # goes on the PATH, for the zip's --check.
+      # it, refused unless its SHA-256 is the file's: this job writes the zip, so nothing runs in it that is not pinned by
+      # the commit it checked out, in a step's own text or in that file (tests/test_a_release_is_built_from_a_commit.py;
+      # tests/test_github_tests_what_a_server_installs.py holds every reader of ffmpeg to the file). No installer runs;
+      # the build's bin/ goes on the PATH, for the zip's --check.
       - name: ffmpeg, the build locks/ffmpeg.json pins, which the zip's --check asks for
         env:
           REPO: ${{ github.repository }}
-          FFMPEG_SHA256: ba936c68e91db64e31774f1f01d91d205dbeb9f9832efd32d587ff6d71af009c
         run: |
           read -r mirror asset sha256 entry <<< "$(python -c "import json; p = json.load(open('locks/ffmpeg.json')); b = p['win64-gpl']; print(p['mirror'], b['asset'], b['sha256'], b['ffmpeg'])")"
           zip="$RUNNER_TEMP/$asset"
           curl -sSfL -o "$zip" "https://github.com/$REPO/releases/download/$mirror/$asset"
-          echo "$FFMPEG_SHA256  $zip" | sha256sum -c -
+          echo "$sha256  $zip" | sha256sum -c -
           python -m zipfile -e "$zip" "$RUNNER_TEMP"   # the Windows runner image has no unzip
           bin="$RUNNER_TEMP/$(dirname "$entry")"
           echo "$bin" >> "$GITHUB_PATH"

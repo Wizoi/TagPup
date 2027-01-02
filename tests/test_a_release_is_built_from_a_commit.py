@@ -9,7 +9,8 @@ names the commit as install_app.commit_of reads it. A commit whose zip lacks a p
 the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a run started by hand
 on main, of the commit it is given, releases, and only such a run is in the releasing group, every run value
 reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
-nothing is installed but by its SHA-256 (no package manager), nothing is taken from the tests run, and no step
+nothing is installed but by its SHA-256 (no package manager; the step's own literal, or the pin of
+locks/ffmpeg.json, the commit's, for the ffmpeg build), nothing is taken from the tests run, and no step
 marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
 spells, after the attest step and before the release is made (I83). The prune deletes only an old prerelease named as a
 version, never the latest.
@@ -249,6 +250,13 @@ class TheReleaseWorkflow(unittest.TestCase):
             if re.search(r"\b(curl|wget|Invoke-WebRequest)\b", script):
                 self.assertIn("sha256sum -c", script, "a download is refused unless its SHA-256 is the pinned one")
                 pinned = [value for name, value in step.get("env", {}).items() if name.endswith("_SHA256")]
+                if "json.load(open('locks/ffmpeg.json'))" in script:
+                    # The ffmpeg build's pin is the checked-out commit's locks/ffmpeg.json, as every other reader's
+                    # (tests/test_github_tests_what_a_server_installs.py): no second copy of it in the step.
+                    self.assertEqual([], pinned, step.get("name"))
+                    self.assertIn("b['sha256']", script)
+                    self.assertRegex(script, r'echo "\$sha256  \$zip" \| sha256sum -c -')
+                    continue
                 self.assertEqual(1, len(pinned), step.get("name"))
                 self.assertRegex(pinned[0], r"^[0-9a-f]{64}$")
 

@@ -277,14 +277,11 @@ class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
             self.assertIn("json.load(open('locks/ffmpeg.json'))", run, workflow)
             self.assertIn("p['%s']" % build, run, (workflow, job))
             self.assertIn('"https://github.com/$REPO/releases/download/$mirror/$asset"', run, "%s: the mirror" % workflow)
-            self.assertRegex(run, r'echo "\$(sha256|FFMPEG_SHA256)  \$(zip|archive)" \| sha256sum -c -', workflow)
+            self.assertRegex(run, r'echo "\$sha256  \$(zip|archive)" \| sha256sum -c -', workflow)
             self.assertEqual("${{ github.repository }}", env.get("REPO"), workflow)
             self.assertNotRegex(run, r"[0-9a-f]{64}|\b\d+\.\d+(\.\d+)?\b", "%s: no version nor SHA-256 but the file's" % workflow)
-            # release.yml writes the zip: its one download is pinned in the step's own text too
-            # (tests/test_a_release_is_built_from_a_commit.py), and that pin is the file's.
-            literals = {name: value for name, value in env.items() if name.endswith("_SHA256")}
-            self.assertEqual({"FFMPEG_SHA256": windows["sha256"]} if workflow.endswith("release.yml") else {}, literals,
-                             workflow)
+            self.assertEqual({}, {name: value for name, value in env.items() if name.endswith("_SHA256")},
+                             "%s: the file's pin alone, no copy of it" % workflow)
 
     def test_a_release_is_refused_a_pinned_build_that_was_not_asked_what_tagpup_asks(self):
         """A pin renewed with a build lacking something, every local run skipping the check: release.yml runs the
