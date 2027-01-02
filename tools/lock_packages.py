@@ -8,8 +8,9 @@ tests.yml sets up) on Windows x64 or Linux x86_64, whatever machine runs this:
     locks/cu121.txt       the runtime list, torch from PyTorch's CUDA 12.1 index: what a server installs (always the
                           CUDA build, plan server-install-and-updates, Q4)
     locks/test.txt        the test list over locks/cpu.txt's pins: GitHub's runs install it after locks/cpu.txt
-    locks/linux-cpu.txt   the runtime list for Linux, at locks/cpu.txt's versions
-    locks/linux-test.txt  the test list for Linux, over locks/linux-cpu.txt's pins and at locks/test.txt's versions
+    locks/linux-cpu.txt   the runtime list for Linux, at locks/cpu.txt's versions but APART_ON_LINUX's
+    locks/linux-test.txt  the test list for Linux, over locks/linux-cpu.txt's pins and at locks/test.txt's versions but
+                          APART_ON_LINUX's
 
 A Linux lock holds no package that only Windows needs (pywin32, colorama): uv leaves out what the platform's markers
 exclude. There is no Linux CUDA lock: no server installs one.
@@ -26,6 +27,7 @@ after the command goes to every `uv pip compile` too. Then run tests/test_github
 uv is the one on PATH, or the one the UV variable names. The machine's .venv is not touched.
 """
 import os
+import re
 import shutil
 import sys
 
@@ -50,17 +52,48 @@ LOCKS = {
     "locks/linux-cpu.txt": ("requirements.txt", CPU_INDEX, ("locks/cpu.txt",), LINUX),
     "locks/linux-test.txt": ("requirements-test.txt", CPU_INDEX, ("locks/linux-cpu.txt", "locks/test.txt"), LINUX),
 }
+#: What a Linux lock does not keep of the Windows locks' pins, each held to its version here instead ("": the one torch
+#: asks for). torch past 2.5.1, the last release with CVE-2025-32434 (a weights_only=True load runs code; fixed in
+#: 2.6.0), which Windows cannot leave: PyTorch's CUDA 12.1 index ends at 2.5.1. torchvision is torch's pair, sympy what
+#: torch drags (2.15.0 asks for a newer one than 2.5.1's pin).
+#: A torch named here is proven first against 2.5.1's, CPU, on one fixed picture: the photo model's photo and text
+#: vectors and the face models' boxes, landmarks and vectors (2.15.0, 2027-01-01: each cosine 1 - 1e-11 or nearer, the
+#: boxes and landmarks equal, the token ids equal). A torch that changes the vectors changes every photo's. 2.16.0 fails
+#: it: it has no torch.jit.load, which loads the face detector (tagpup.ml.scrfd_adaface).
+APART_ON_LINUX = {"torch": "==2.15.0", "torchvision": "==0.29.2", "sympy": ""}
+#: A pinned line of a lock uv wrote: its name and version.
+PINNED = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._\-]*)==(\S+)")
 
 
 def compile_command(uv, lock, extra=()):
-    """The `uv pip compile` that writes `lock`, from the repository's root."""
+    """The `uv pip compile` that writes `lock`, from the repository's root. A kept lock of another platform's pins come
+    on its standard input (constraints_in)."""
     source, index, keeps, platform = LOCKS[lock]
     command = [uv, "pip", "compile", source, "-o", lock, "--generate-hashes", "--emit-index-url", "--no-build",
                "--extra-index-url", index, *INDEX_STRATEGY, *platform,
                "--custom-compile-command", ".venv/Scripts/python.exe tools/lock_packages.py"]
     for kept in keeps:
-        command += ["-c", kept]
+        if LOCKS[kept][3] == platform:
+            command += ["-c", kept]
+    if constraints_in(lock) is not None:
+        command += ["-c", "-"]
     return command + list(extra)
+
+
+def constraints_in(lock):
+    """The constraints `lock` takes on uv's standard input, or None: a Linux lock keeps each pin of a Windows lock it
+    keeps but APART_ON_LINUX's, and those held to APART_ON_LINUX's versions. Through the input, not a file: uv names a
+    constraints file in the lock it writes, and one this made would name a folder of the machine that ran it."""
+    _, _, keeps, platform = LOCKS[lock]
+    other = [kept for kept in keeps if LOCKS[kept][3] != platform]
+    if not other:
+        return None
+    lines = []
+    for kept in other:
+        with open(os.path.join(ROOT, kept), encoding="utf-8") as handle:
+            pins = [PINNED.match(line) for line in handle]
+        lines += ["%s==%s" % pin.groups() for pin in pins if pin and pin.group(1) not in APART_ON_LINUX]
+    return "\n".join(lines + [name + version for name, version in APART_ON_LINUX.items() if version]) + "\n"
 
 
 def main(argv):
@@ -71,7 +104,7 @@ def main(argv):
     os.makedirs(os.path.join(ROOT, "locks"), exist_ok=True)
     for lock in LOCKS:
         print("locking", lock)
-        if processes.run(compile_command(uv, lock, argv), cwd=ROOT).returncode:
+        if processes.run(compile_command(uv, lock, argv), cwd=ROOT, input=constraints_in(lock), text=True).returncode:
             print("uv could not lock", lock, "- the locks before it are written, this one and those after are not")
             return 1
     return 0

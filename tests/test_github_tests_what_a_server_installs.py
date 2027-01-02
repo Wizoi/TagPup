@@ -7,7 +7,8 @@ and nothing only
 tests/, tools/ or scripts/ import is; what those three import is named on one of the two lists, not left to arrive as
 another package's dependency (tools/lock_packages.py makes the locks). A developer's setup.ps1 installs them the same
 way: its dry run is held to GitHub's commands. A release carries every lock in locks/: each is one of these, and the
-Linux locks hold the Windows locks' versions and no package only Windows needs.
+Linux locks hold the Windows locks' versions but torch's (past CVE-2025-32434, which Windows's CUDA index never
+reaches) and no package only Windows needs.
 
 I95: every reader of ffmpeg -- the server's installer, its tests' harness, tests.yml and release.yml -- takes the one
 build locks/ffmpeg.json pins (a BtbN month-end autobuild, from the release that mirrors it), none another, and the pin
@@ -27,6 +28,7 @@ import unittest
 import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -218,12 +220,22 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
 
 
 class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
-    def test_the_linux_locks_hold_the_windows_locks_versions(self):
+    def test_the_linux_locks_hold_the_windows_locks_versions_but_torchs_past_its_cve(self):
+        """Every version a Windows lock shares, but the tool's APART_ON_LINUX: torch past 2.5.1 (CVE-2025-32434, a
+        weights_only=True load running code; PyTorch's CUDA 12.1 index, a Windows server's, ends at 2.5.1), its
+        torchvision and the sympy it drags, each at the version the tool names, torch and torchvision the CPU build."""
+        apart = lock_packages.APART_ON_LINUX
         for linux, windows in (("locks/linux-cpu.txt", "locks/cpu.txt"), ("locks/linux-test.txt", "locks/test.txt")):
             here, _ = read_lock(linux)
             there, _ = read_lock(windows)
-            self.assertEqual({n: there[n][0] for n in here if n in there},
-                             {n: here[n][0] for n in here if n in there}, linux)
+            shared = [n for n in here if n in there and n not in apart]
+            self.assertEqual({n: there[n][0] for n in shared}, {n: here[n][0] for n in shared}, linux)
+            self.assertEqual([], [n for n in apart if n not in here], linux)
+            self.assertEqual([], [n for n, version in apart.items()
+                                  if not Requirement(n + version).specifier.contains(here[n][0])], linux)
+            torch, torchvision = Version(here["torch"][0]), Version(here["torchvision"][0])
+            self.assertGreaterEqual(Version(torch.public), Version("2.6"), linux)
+            self.assertEqual(("cpu", "cpu"), (torch.local, torchvision.local), linux)
 
     def test_the_linux_locks_hold_no_package_only_windows_needs(self):
         for lock in ("locks/linux-cpu.txt", "locks/linux-test.txt"):
