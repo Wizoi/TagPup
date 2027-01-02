@@ -341,7 +341,8 @@ def run_job():
 
 #: What Status is told of the update check, picked by name from its state (tagpup.deploy.updater.state): what the file
 #: may come to hold besides reaches no page unlisted.
-UPDATE_FACTS = ("checked", "running", "found", "taking", "staged", "waits_for", "failure", "failures", "held", "said")
+UPDATE_FACTS = ("checked", "running", "found", "taking", "passed_over", "staged", "waits_for", "failure", "failures",
+                "held", "said")
 #: What a server that does not check for updates says of them, and to a write asked of it.
 BY_HAND = "Updates are installed by hand on this machine."
 

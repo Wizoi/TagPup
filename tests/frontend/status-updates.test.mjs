@@ -71,6 +71,20 @@ test("a staged release, what it waits for and a failure are the server's words, 
   assert.equal(body(document).querySelector("dd .error").textContent.includes("3 checks in a row"), true, "said after three");
 });
 
+test("the newest passed over for an older release says why, and the fix, in the server's words", async (t) => {
+  const { document } = await open(t, server(REPLIES.taken_first));
+  const text = body(document).textContent;
+  assert.match(text, /Taken first20261224-090000-bbbbbbbb, before 20261228-090000-cccccccc: it needs a newer image: .*\(pull the new image\)/);
+  assert.doesNotMatch(text, /which every library opens/, "the libraries' reason given for the image's");
+});
+
+test("a state written before the reason was kept says no Taken first rather than null", async (t) => {
+  const { document } = await open(t, server({ ...REPLIES.taken_first, passed_over: null }));
+  const text = body(document).textContent;
+  assert.match(text, /Newest release20261228-090000-cccccccc/);
+  assert.doesNotMatch(text, /Taken first|null/);
+});
+
 test("a first check that failed does not say no release is published, and held no next check is promised", async (t) => {
   const failed = { ...REPLIES.failing, found: null, taking: null, failures: 1, said: false };
   let reply = failed;

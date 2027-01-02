@@ -44,7 +44,7 @@ from tagpup import config
 from tagpup.core import byte_lock, library, processes
 from tagpup.core.result import Refused, Unavailable
 from tagpup.deploy import (INSTALL_LOCK, MACHINE_FILE, PARTIAL, VERSION_NAME, ZIP, MachineError, attestation,
-                           is_loopback, newer)
+                           is_loopback, lock_name, newer)
 from tagpup.deploy.attestation import BUNDLE, GH_SECONDS, MARK, SIGNER_WORKFLOW, SOURCE_REF, bundle_of  # noqa: F401
 from tagpup.services import https_json
 from tagpup.store import schema
@@ -193,6 +193,16 @@ def beside(release, machine, get=https_json.download):
     if not (isinstance(numbers, dict) and all(isinstance(numbers.get(k), int) for k in ("latest", "baseline"))):
         raise ReleaseRefused("the %s beside release %s names no schema" % (MANIFEST, release.tag))
     return manifest
+
+
+def lock_named(manifest, variant):
+    """The SHA-256 a release's release.json (`manifest`: the one beside its zip, or the checked one inside it) names for
+    the lock of `variant` (deploy.lock_name), as scripts/build_release.py writes it under `locks`; None when it names
+    none, `locks` not an object or its value not a string: no lock's hash, so an environment is refused by it
+    (environments.environment) and a container takes no release by it (the updater)."""
+    locks = manifest.get("locks")
+    named = locks.get(lock_name(variant)) if isinstance(locks, dict) else None
+    return named if isinstance(named, str) else None
 
 
 def fetch(release, folder, machine, get=https_json.download):

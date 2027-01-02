@@ -111,7 +111,7 @@ def bake(repo, tag, downloads):
 
     lock = deploy.lock_name(VARIANT)
     built = environments.environment(ENVS, os.path.join(code, deploy.LOCKS, lock),
-                                     sha256=(manifest.get("locks") or {}).get(lock))
+                                     sha256=release.lock_named(manifest, VARIANT))
     env = os.path.dirname(os.path.dirname(attestation.IMAGE.python))
     os.symlink(os.path.relpath(built, os.path.dirname(env)), env)
     if os.path.realpath(attestation.IMAGE.lock) != os.path.realpath(os.path.join(built, environments.LOCK_COPY)):

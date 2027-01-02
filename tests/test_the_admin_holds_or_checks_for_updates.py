@@ -20,13 +20,13 @@ import test_the_remote_door as doors  # noqa: E402
 
 from tagpup import launcher  # noqa: E402
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.deploy import updater  # noqa: E402
+from tagpup.deploy import attestation, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.web import activity_routes, auth, security  # noqa: E402
 
 UPDATES, CHECK, HOLD = "/api/activity/updates", "/api/activity/updates/check", "/api/activity/updates/hold"
-V1, V2 = "20261220-120000-aaaaaaaa", "20261224-090000-bbbbbbbb"
+V1, V2, V3 = "20261220-120000-aaaaaaaa", "20261224-090000-bbbbbbbb", "20261228-090000-cccccccc"
 LOCAL = "http://localhost:8090"
 #: How long a test waits for the stand-in check's thread, at most (seconds): it ends as soon as it is let go.
 ENDS_WITHIN = 10
@@ -37,6 +37,17 @@ REPLIES = page_fixtures.path_of("update_replies.json")
 def write_state(installed, **state):
     """state.json as the check writes it, by its own writer (launcher.write_json, whole or not at all)."""
     launcher.write_json(os.path.join(installed, updater.UPDATES, updater.STATE), state)
+
+
+def taken_first(home):
+    """The state of a check in a container that took V2 first because V3 needs a newer image, its `passed_over` in the
+    words of the check's own judge (attestation.needs_a_newer_image, of an image whose lock the release names not)."""
+    lock = os.path.join(home, "image-lock.txt")
+    with open(lock, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write("flask==3.0.0\n")
+    why = attestation.needs_a_newer_image(None, attestation.Image(None, None, None, lock), hashed=True)
+    return dict(checked="2026-12-27T10:00:00", running=V1, found=V3, taking=V2, passed_over=why, staged=V2,
+                waits_for=updater.WAITS_FOR_SWITCH, failure=None, failures=0)
 
 
 class AServerThatUpdatesItself(doors.RemoteDoor):
@@ -199,6 +210,8 @@ class RepliesForThePage(AServerThatUpdatesItself):
         write_state(self.installed, **dict(staged, staged=None, waits_for=None, failures=updater.SAY_AFTER,
                                            failure="the release source did not answer: timed out"))
         replies["failing"] = self.asked()
+        write_state(self.installed, **taken_first(self.home.root))
+        replies["taken_first"] = self.asked()
         write_state(self.installed, **staged)
         self.gate.clear()
         replies["check_started"] = self.post(CHECK).get_json()

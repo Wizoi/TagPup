@@ -128,14 +128,17 @@ def signer_of(image):
     return named["repo"], named["signer"]
 
 
-def needs_a_newer_image(lock, image):
-    """Why a release whose lock of the variant is the bytes `lock` cannot run on the image's environment, or None."""
+def needs_a_newer_image(lock, image, hashed=False):
+    """Why a release whose lock of the variant is the bytes `lock` cannot run on the image's environment, or None.
+    `hashed`: `lock` is the lock's SHA-256 in hex, as the release.json beside a release's zip names it (the updater asks
+    before it downloads the zip; the install asks again of the lock inside it)."""
     try:
         with open(image.lock, "rb") as handle:
-            if handle.read() == lock:
-                return None
+            held = handle.read()
     except OSError as e:
         return "the lock of the image's Python environment (%s) could not be read (%s)" % (image.lock, type(e).__name__)
+    if (hashlib.sha256(held).hexdigest() if hashed else held) == lock:
+        return None
     return "it needs a newer image: its lock is not the one the image's Python environment was built from (%s)" % (
         NEWER_IMAGE)
 
