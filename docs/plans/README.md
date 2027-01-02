@@ -121,6 +121,7 @@ named in the plan's own status line. This table is the one place to read what is
 | [six-lows-2026-12-22.md](six-lows-2026-12-22.md) | approved 2026-12-22, building | L1-L4 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
 | [linux-install.md](linux-install.md) | planned 2026-12-30, re-checked and go 2027-01-01 | W1, P1, J1, W2, L8w, L1, L2, L4-L11, M1, S1, B1-B3 |
+| [model-files-read-only.md](model-files-read-only.md) | planned 2027-01-01, owner go "Yes, 6858" | MF, MM, ML |
 | [server-install-and-updates.md](server-install-and-updates.md) | prep decided 2026-12-27 (owner), building on the desktop; nothing moves | D1, U1-U6; at the move: U7, U8, the MCP on its port |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
