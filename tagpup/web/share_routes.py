@@ -84,9 +84,9 @@ def as_logged(path):
 
 
 def asker():
-    """The asker's address as the sign-in limits read it (auth.client_address), else the socket's: a public link's and
-    a drop link's (tagpup.web.drop_routes)."""
-    return auth.client_address(request.environ) or request.remote_addr
+    """The asker's address as the sign-in limits read it (auth.client_address: its proxy's word for it, else the
+    socket's): a public link's and a drop link's (tagpup.web.drop_routes)."""
+    return auth.client_address(request.environ)
 
 
 def _plain(status, sentence):

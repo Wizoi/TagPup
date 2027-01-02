@@ -37,7 +37,7 @@ from waitress import wasyncore
 from werkzeug.wsgi import ClosingIterator
 
 from tagpup import config as tagpup_config
-from tagpup.core import actor
+from tagpup.core import actor, serving
 from tagpup.core.result import Unavailable
 from tagpup.logs import REQUESTS
 from tagpup.services import accounts, usage
@@ -621,7 +621,8 @@ def bind(port):
     request from a browser that tries it first (tests/test_local_server_socket.py) --
     and nothing off this machine can connect at all. A machine without an IPv6 loopback
     gets 127.0.0.1 alone; a port another holds on either address is refused. Nothing widens it: who is away comes
-    through a proxy on this PC, to the remote door's ports.
+    through a proxy on this PC, to the remote door's ports. The one exception is a container's remote doors, which
+    bind_all binds on TagPup's own address in its own network (serving.CONTAINER_ADDRESS), never here.
     """
     for _attempt in range(5 if port == 0 else 1):
         v4 = _listening(socket.AF_INET, "127.0.0.1", port)
@@ -641,16 +642,46 @@ def bind(port):
     raise OSError("could not find a port free on both 127.0.0.1 and ::1")
 
 
+class NotInItsNetwork(RuntimeError):
+    """In a container, TagPup's own address (serving.CONTAINER_ADDRESS) is not this machine's: the server starts
+    nothing. Not an OSError, so no start reads it as ports another server holds and waits for them."""
+
+
+#: The errors that mean an address is not this machine's (EADDRNOTAVAIL, and Windows' own number for it).
+_NOT_HERE = {errno.EADDRNOTAVAIL, getattr(errno, "WSAEADDRNOTAVAIL", -1), 10049}
+
+
+def _in_its_network(port):
+    """The one listening socket of a container's remote door on `port`: TagPup's own address in its own network
+    (serving.CONTAINER_ADDRESS), IPv4 alone. A machine that does not have it fails closed (NotInItsNetwork); a port
+    another holds there is refused as on loopback (an OSError), so the hand-over's new server waits for the old one's
+    as it does for this PC's door's."""
+    try:
+        return [_listening(socket.AF_INET, serving.CONTAINER_ADDRESS, port)]
+    except OSError as e:
+        if e.errno in _NOT_HERE or getattr(e, "winerror", None) in _NOT_HERE:
+            raise NotInItsNetwork(
+                "TagPup is started as in a container, but this machine does not have TagPup's address %s: start the "
+                "container from TagPup's compose file, which gives it that address (docs/CONTAINER.md)."
+                % serving.CONTAINER_ADDRESS) from e
+        raise
+
+
 def bind_all(ports, remote=()):
-    """The listening sockets for every port of `ports`, in order, then for every port of `remote`, the remote door's,
-    on this PC's loopback like the rest (the proxy that forwards to it is on this PC): all of them, or none --
+    """The listening sockets for every port of `ports`, in order, then for every port of `remote`, the remote doors',
+    on this PC's loopback like the rest (the proxy that forwards to them is on this PC): all of them, or none --
     a port another holds closes the ones already bound, and raises. What a launcher binds
     before it does anything else, so two launches at once do not both start a server
-    (tagpup.launcher)."""
+    (tagpup.launcher). Nothing widens it but a container (serving.in_a_container): there the remote doors listen on
+    TagPup's own address in its own network alone (_in_its_network), where their sidecars reach them, and this PC's door
+    stays on its loopback, which no sidecar shares."""
+    container = serving.in_a_container()
     sockets = []
     try:
-        for port in [*ports, *remote]:
+        for port in ports:
             sockets += bind(port)
+        for port in remote:
+            sockets += _in_its_network(port) if container else bind(port)
     except BaseException:
         for sock in sockets:
             sock.close()
@@ -667,9 +698,11 @@ def serve(apps, ready=None, threads=THREADS, sockets=None):
     if sockets is None:
         sockets = bind_all([port for port, app in apps.items() if app.config["DOOR"] == security.LOCAL_DOOR],
                            remote=[port for port, app in apps.items() if app.config["DOOR"] == security.REMOTE_DOOR])
-    logger.info("Serving %s, on this PC only", ", ".join("TagPup (%s door) on port %d" % (
+    logger.info("Serving %s, %s", ", ".join("TagPup (%s door) on port %d" % (
         accounts.PUBLIC_DOOR if app.config.get("PUBLIC") else app.config["DOOR"], port)
-                                            for port, app in apps.items()))
+                                            for port, app in apps.items()),
+                "the remote doors on TagPup's address in its container's network, %s" % serving.CONTAINER_ADDRESS
+                if serving.in_a_container() else "on this PC only")
     # An interrupt ends the serve -- Ctrl+C, or the update's switch (tagpup.deploy.updater.Switch, which ready()
     # starts) -- and the servers' run catches it only in this PC's door's loop, stopping every door's (_Servers). One
     # arriving before that, while a loaded machine is still starting Waitress's threads, ends the serve the same way

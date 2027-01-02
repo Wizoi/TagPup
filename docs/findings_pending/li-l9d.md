@@ -1,0 +1,9 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2027-01-01 linux-install L9d | low: `auth.client_address` now gives the socket's address wherever its door's own proxy (`security.own_proxy`) says none, where it gave None: the two by-hand fallbacks (`share_routes.asker`, `auth._count`) go through it, and an event recorded at this PC's door (an admin's change at Admin, People; a viewing) names 127.0.0.1 where it named no address. The brief's rule ("else the socket address"); `accounts.address_key` counts 127.0.0.1 as one key where None was none, and no sign-in limit is asked at this PC's door (its routes are the remote door's). user action: the admin adds a person at this PC's Admin, People (any event this PC's door records). | decided: the socket's address is what is known when no proxy speaks; nothing reads None apart from an address but address_key |
+| B-2 | 2027-01-01 linux-install L9d | low: a container whose machine lacks TagPup's address (`serving.CONTAINER_ADDRESS`) fails its bind with `web.NotInItsNetwork`, a RuntimeError and not an OSError, since `tagpup_web.main` reads any OSError of `bind_all` as ports another server holds (`serving.PORTS_TAKEN`), which the host waits out without counting a try (`deploy/host.py:819`): it would wait for good, saying the ports are held. The server ends with a traceback whose last line is the sentence naming the compose file, and the host counts the failed start. A one-line exit would need `tagpup_web.py`, not this unit's. user action: `docker run` of the image without its compose file, or `TAGPUP_CONTAINER` set by hand on a PC. | decided: fail closed and say why; a traceback's last line is where a start's log shows it |

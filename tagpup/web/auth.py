@@ -469,13 +469,26 @@ def door_address(host=None):
     return (exact + by_host + [None])[0]
 
 
+#: The environ's word for the remote door a request came to, accounts.PUBLIC_DOOR or security.REMOTE_DOOR, set by
+#: Dressed before anything answers there; none at this PC's door.
+AT = "tagpup.at"
+
+
 def client_address(environ):
-    """The client's address as the proxy on this PC reports it: the rightmost X-Forwarded-For entry, the one that
-    proxy appended (cloudflared, tailscale serve and a reverse proxy all append). For the sign-in limits and the events
-    only, never for trust; None when there is none. Not read, every sign-in would share one address's limit, so one
-    stranger's twenty failures would refuse everyone (the plan's review, row 8)."""
-    entries = [entry.strip() for entry in environ.get("HTTP_X_FORWARDED_FOR", "").split(",") if entry.strip()]
-    return entries[-1] if entries else None
+    """The client's address: from the door's own proxy (security.own_proxy), the rightmost X-Forwarded-For entry, the
+    one that proxy appended (cloudflared, tailscale serve and a reverse proxy all append); from any other peer, or with
+    none, the socket's. For the sign-in limits and the events only, never for trust. Not read from the proxy, every
+    sign-in would share one address's limit, so one stranger's twenty failures would refuse everyone (the plan's
+    review, row 8); read from another peer, anyone reaching the door's port would choose the address its failures and
+    events are put under."""
+    peer = environ.get("REMOTE_ADDR")
+    at = environ.get(AT)
+    if security.own_proxy(peer, security.LOCAL_DOOR if at is None else security.REMOTE_DOOR,
+                          public=at == accounts.PUBLIC_DOOR):
+        entries = [entry.strip() for entry in environ.get("HTTP_X_FORWARDED_FOR", "").split(",") if entry.strip()]
+        if entries:
+            return entries[-1]
+    return peer
 
 
 def _answer(start_response, status, body, kind="application/json", headers=()):
@@ -486,6 +499,11 @@ def _answer(start_response, status, body, kind="application/json", headers=()):
 
 def _error(start_response, status, sentence):
     return _answer(start_response, status, json.dumps({"success": False, "error": sentence}))
+
+
+#: What a container's remote or public door tells a peer that is not its own sidecar (security.own_proxy).
+NOT_ITS_PROXY = ("TagPup answers here only through its own Tailscale sidecar: open TagPup by its tailnet or public "
+                 "name, not by its container's address.")
 
 
 class Door:
@@ -515,6 +533,12 @@ class Door:
         return rule.rule
 
     def _remote(self, environ, start_response):
+        if serving.in_a_container() and not security.own_proxy(environ.get("REMOTE_ADDR"), security.REMOTE_DOOR,
+                                                               public=self.capped):
+            # In a container the door's own sidecar first: another container on the network, or a process on the
+            # machine Docker runs on, reaching this port directly is told so, and nothing it sent is read.
+            environ[REFUSED] = "not_its_proxy"
+            return _answer(start_response, "403 FORBIDDEN", NOT_ITS_PROXY, "text/plain; charset=utf-8")
         # The Host first: a request for a name that is not this door's reads nothing (security.guard says it again).
         problem = security.refusal(environ.get("HTTP_HOST", ""), environ.get("HTTP_ORIGIN"), security.remote_hosts())
         if problem:
@@ -608,6 +632,7 @@ class Dressed:
         self.inner, self.at = inner, at
 
     def __call__(self, environ, start_response):
+        environ[AT] = self.at   # which door's proxy says the client's address (client_address)
         answered = []
 
         def dressed(status, headers, exc_info=None):
@@ -633,8 +658,7 @@ def _count(at, environ, status):
     rule = environ.get(REFUSED)
     if rule is None and code < 400:
         return
-    logs.REFUSALS_COUNTED.count(accounts.door_words(at), code, rule,
-                                client_address(environ) or environ.get("REMOTE_ADDR"))
+    logs.REFUSALS_COUNTED.count(accounts.door_words(at), code, rule, client_address(environ))
 
 
 def require():

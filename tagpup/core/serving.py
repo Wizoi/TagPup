@@ -42,6 +42,23 @@ def in_a_container():
     return bool(os.environ.get(CONTAINER))
 
 
+# ---- A container's own network (docs/plans/linux-install.md, "The container"; DECISIONS 2027-01-01) ------------------
+# In a container TagPup has a network namespace of its own on the compose project's one network, so no sidecar shares
+# its loopback, where this PC's door asks no sign-in. The network and its three addresses are named here once, read by
+# the compose file's generator, and never by an argument, an option or an environment value: what a configuration
+# carries cannot widen a door. Outside a container none of them is read.
+
+#: The compose project's network, a private /24 outside the ranges Docker, Podman, Kubernetes and Tailscale give out by
+#: default and the ones a home router hands out.
+CONTAINER_NETWORK = "10.213.47.0/24"
+#: TagPup's own address there, the one the remote and public doors listen on (tagpup.web.app.bind_all).
+CONTAINER_ADDRESS = "10.213.47.10"
+#: The Tailscale sidecar's, the one peer the remote door takes in a container (tagpup.web.security.own_proxy).
+TAILNET_SIDECAR = "10.213.47.20"
+#: The Funnel sidecar's, the one peer the public door takes in a container.
+FUNNEL_SIDECAR = "10.213.47.30"
+
+
 #: How this PC's own servers are asked: never through a proxy (the module's doc).
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
