@@ -126,6 +126,9 @@ and the public door is never opened: only the tailnet door (the owner, linux-ins
 Making the gMSA, once, in an elevated PowerShell on the domain controller (the ActiveDirectory module):
 
 ```
+# Only when the domain has no KDS root key: Get-KdsRootKey says none. A domain that has one keeps it (a second would be
+# the one new gMSAs use, and the module cannot remove a root key).
+Get-KdsRootKey
 # A domain of one domain controller has no replication to wait for: the root key is dated 10 hours back so it is
 # usable at once. With more than one, use -EffectiveImmediately and wait 10 hours instead.
 Add-KdsRootKey -EffectiveTime ((Get-Date).AddHours(-10))
@@ -137,28 +140,39 @@ Then `Install-TagPup.ps1 -ServiceAccount tagpup-svc`. The installer reads the do
 - refuses `-NoService` and a run naming no `-ServiceAccount` there, and `-ServiceAccount` on a machine that is not a
   domain controller;
 - asks the domain about the account, and refuses one that is not a gMSA, has a service principal name, may delegate
-  (unconstrained, constrained, or to it by resource), is a member of any group, or that this computer may not use.
-  Each reason comes with the `Set-ADServiceAccount` or `Remove-ADGroupMember` command that puts it right;
+  (unconstrained, constrained, or to it by resource), is a member of any group, has a primary group other than Domain
+  Computers, has its password readable by any account but this computer's, or that this computer may not use. Each
+  reason comes with the `Set-ADServiceAccount`, `Add-ADGroupMember` or `Remove-ADGroupMember` command that puts it
+  right;
+- refuses a release too old to name the gMSA in the XML, before it is dropped: give a newer one (`-Channel
+  prerelease` while none is GitHub's latest);
 - refuses a run naming another account than the service was registered with.
 
 The gMSA's name and SID then take the virtual account's place: in the home's and the app's rights, in the XML
 (`install_app.py --account`, `--account-sid`) and in the service (`sc.exe create obj=`, no password: the domain keeps
 it). The installer cannot grant one right: **'Log on as a service'**. On a domain controller the Default Domain
 Controllers Policy sets it. Every run says the step: Group Policy Management, Computer Configuration > Policies >
-Windows Settings > Security Settings > Local Policies > User Rights Assignment > Log on as a service, add the gMSA,
-then `gpupdate /force`. A service that does not start says it again.
+Windows Settings > Security Settings > Local Policies > User Rights Assignment > Log on as a service. The policy's
+list replaces the controller's own, it is not added to it. When the policy already defines the right, add the gMSA to
+it. When it does not, first read who holds the right on the controller (`secedit /export /areas USER_RIGHTS /cfg
+<a file>`, its `SeServiceLogonRight` line), and define it with each of them kept, `NT SERVICE\ALL SERVICES` among them,
+and the gMSA added: a service whose account is left out no longer starts. Then `gpupdate /force`. A service that does
+not start says it again.
 
 At every start the host asks Windows about its own token (`tagpup.deploy.account.refusal`). On a domain controller
-it runs only as the SID the XML names, exactly. It refuses a token in Domain Admins, Enterprise Admins, Schema Admins,
-Domain Controllers, Administrators, Account Operators, Server Operators, Print Operators, Backup Operators or
-DnsAdmins, and one holding any privilege but `SeChangeNotifyPrivilege`, each with the command that removes it. It
-never runs there in a `-NoService` window. A `machine.json` giving `TAGPUP_PUBLIC_HOST` stops the host before anything
-is started (`tagpup.deploy.machine`).
+it runs only as the SID the XML names, exactly. It refuses that account in Domain Admins, Enterprise Admins, Schema
+Admins, Domain Controllers, Read-only Domain Controllers, Key Admins, Enterprise Key Admins, Group Policy Creator
+Owners, Cert Publishers, Administrators, Account Operators, Server Operators, Print Operators, Backup Operators,
+Hyper-V Administrators or DnsAdmins, and holding any privilege but `SeChangeNotifyPrivilege`, each with the command
+that removes it. Another account (an administrator's window) is told only that it is not the XML's; an install there
+is told that the service's gMSA installs a release. It never runs there in a `-NoService` window. A `machine.json`
+giving `TAGPUP_PUBLIC_HOST` stops the host before anything is started (`tagpup.deploy.machine`), and the server never
+binds the public door's port there, whatever names the variables give (`tagpup_web.py`).
 
 ## In a container
 
-On a Linux server TagPup runs in a container. The runbook, the compose file's settings and the set-up steps are in
-`docs/CONTAINER.md`. What the code holds:
+On a Linux server TagPup runs in a container. The runbook, the compose file's settings and the set-up steps are to be
+in `docs/CONTAINER.md`, which its own unit (linux-install L9) writes; it is not in the tree yet. What the code holds:
 - The host runs as TagPup's own user, never root (`tagpup.deploy.account.posix_refusal`). It refuses uid, gid or any
   group 0, a capability, a missing seccomp filter or no-new-privileges flag, an app or home volume it does not own or
   that its group or others may write, one on a network or FUSE filesystem, and the server's own network namespace.
@@ -182,6 +196,20 @@ On a Linux server TagPup runs in a container. The runbook, the compose file's se
   after that reports it, with the command that takes the right away.
 - **Not yet proven on the server** (runbook step 6): that Python, uv and ffmpeg (with NVENC) run under the one
   privilege `SeChangeNotifyPrivilege`. If one needs another privilege, it is not given without a new decision.
+- **Not yet proven on a domain controller**: nothing of it has run against a domain. The tests stand in for the
+  domain role, for the domain's answers about the gMSA (`Get-ServiceAccountFacts`, whose `Get-ADServiceAccount`,
+  `Get-ADComputer` and `Test-ADServiceAccount` calls and property names have never run) and for the service manager.
+  The first install on the controller checks, in order:
+  - the installer's account line names the gMSA as `DOMAIN\name$` and its SID, so the domain's reads worked;
+  - `sc.exe qc TagPup` names the account spelled as that line does (the installer compares the two, and a difference
+    stops every repair run), and `sc.exe qmanagedaccount TagPup` says the account is managed. If not, the service may
+    fail with error 1069 at once or at the password's first change, 30 days on: `sc.exe managedaccount TagPup true`;
+  - the service starts, and its host's token holds no group the judge refuses and no privilege but
+    `SeChangeNotifyPrivilege` (the tests' gMSA token, four groups and one privilege, is written by hand, not captured);
+  - the token's DnsAdmins, when the gMSA is put in it, is named as such (`LookupAccountSidW`; a name not read is not
+    refused).
+  The judge on a controller refuses a list of groups, where the installer refuses any group; an allow-list of the
+  groups a service's token holds waits on that captured token.
 - **DPAPI under a virtual account**, after the move: whether tokens sealed on the desktop can be opened by
   `NT SERVICE\TagPup` (or a domain controller's gMSA) on the server has not been checked.
 - **The desktop rehearsal** (`-NoService`) registers nothing and grants nothing. The host runs as the owner in a window
@@ -195,6 +223,6 @@ On a Linux server TagPup runs in a container. The runbook, the compose file's se
 | The home's and the app's rights; the service's account and privileges | `scripts/Install-TagPup.ps1` | `tests/test_the_server_installer_makes_the_home_and_registers_the_service.py` (I88) |
 | The host runs only as the service's account (on a domain controller, the gMSA the XML names) | `tagpup/deploy/account.py` `refusal` | `tests/test_the_host_keeps_the_server_running.py` (I84) |
 | A domain controller's gMSA, and its refusals | `scripts/Install-TagPup.ps1` | `tests/test_the_server_installer_makes_the_home_and_registers_the_service.py` (I88) |
-| Only the tailnet door on a domain controller | `tagpup/deploy/__init__.py` `machine` | `tests/test_the_host_keeps_the_server_running.py` (I84) |
+| Only the tailnet door on a domain controller | `tagpup/deploy/__init__.py` `machine`; `tagpup_web.py` binds no public port there | `tests/test_the_host_keeps_the_server_running.py` (I84), `tests/test_the_remote_door.py` |
 | A release is verified (hash, attestation, lock bytes, wheels only) | `tagpup/deploy/release.py`, `environments.py`, `install.py` | `tests/test_a_release_is_installed_whole.py` |
 | The release workflow's permissions and attestation | `.github/workflows/release.yml` | `tests/test_a_release_is_built_from_a_commit.py` |
