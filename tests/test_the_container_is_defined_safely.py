@@ -68,8 +68,7 @@ class TheComposeFile(unittest.TestCase):
         self.services = self.file["services"]
 
     def test_the_doors_ports_and_the_key_are_tagpups_own(self):
-        self.assertEqual((tagpup_web.PORT, tagpup_web.REMOTE_PORT, tagpup_web.PUBLIC_PORT),
-                         (compose.LOCAL_PORT, compose.REMOTE_PORT, compose.PUBLIC_PORT))
+        self.assertEqual(tagpup_web.PORT, container_module("bake").local_port(ROOT))
         self.assertEqual(sealing.KEY_FILE, compose.KEY_FILE)
         self.assertTrue(sealing.KEY_FILE.startswith("/run/secrets/"))
 
@@ -253,7 +252,7 @@ class TheImage(unittest.TestCase):
         self.assertIn("/opt/tagpup/tools:/opt/tagpup/tools/gh:/opt/tagpup/tools/ffmpeg:", self.dockerfile)
         self.assertEqual({"": "/opt/tagpup/tools", "gh": "/opt/tagpup/tools/gh", "ffmpeg": "/opt/tagpup/tools/ffmpeg"},
                          {folder: "/".join(filter(None, (bake.TOOLS, folder))) for _n, folder in host.PROGRAMS})
-        entry = bake.entry("/opt/tagpup/tools/python/cpython/bin/python3", "example-owner/TagPup")
+        entry = bake.entry("/opt/tagpup/tools/python/cpython/bin/python3", "example-owner/TagPup", tagpup_web.PORT)
         self.assertIn(" -E -s /opt/tagpup/tools/host/start.py --installed /var/lib/tagpup/app --home "
                       "/var/lib/tagpup/home --port %d --tools /opt/tagpup/tools --repo example-owner/TagPup "
                       '--channel "$1"\n' % tagpup_web.PORT, entry)

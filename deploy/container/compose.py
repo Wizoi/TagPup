@@ -23,9 +23,6 @@ import os
 import re
 import sys
 
-#: tagpup_web's doors: the local door (PORT: the container's loopback alone, with no sign-in, never a serve or Funnel
-#: target), the remote door (REMOTE_PORT, serve's) and the public door (PUBLIC_PORT, Funnel's).
-LOCAL_PORT, REMOTE_PORT, PUBLIC_PORT = 8090, 8091, 8092
 #: The image's volumes' mount points: the installed folder and the home (the host's --installed and --home).
 APP, HOME = "/var/lib/tagpup/app", "/var/lib/tagpup/home"
 #: Where the photos folder is mounted: the sample machine_roots.json's one root.

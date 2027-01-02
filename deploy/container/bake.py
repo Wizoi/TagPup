@@ -21,6 +21,7 @@ What it writes is made read-only by the Dockerfile's step after it. A check that
 pushed, nothing published.
 """
 import argparse
+import ast
 import compileall
 import json
 import os
@@ -51,13 +52,25 @@ def _write(path, text, mode=0o644):
     os.chmod(path, mode)
 
 
-def entry(python, repo):
-    """The entry's text: the host's start on the tools folder's Python, the image's paths and the repository literal,
-    the channel its one argument (argparse refuses one that is no channel)."""
+def local_port(code):
+    """The local door's port of the release at `code`: its tagpup_web.PORT, the ports' one owner, read from its source
+    (tagpup_web imports the whole app, which the tools folder's Python has not). The container's loopback alone, with no
+    sign-in: never a serve or Funnel target (serve.json and funnel.json name the remote and the public door)."""
+    with open(os.path.join(code, "tagpup_web.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and [getattr(t, "id", None) for t in node.targets] == ["PORT"]:
+            return int(ast.literal_eval(node.value))
+    raise SystemExit("the release's tagpup_web.py names no PORT")
+
+
+def entry(python, repo, port):
+    """The entry's text: the host's start on the tools folder's Python, the image's paths, the local door's `port` and
+    the repository literal, the channel its one argument (argparse refuses one that is no channel)."""
     return ("#!/bin/sh\n# TagPup's host, as the image starts it (deploy/container/bake.py): its channel is the one "
             "argument.\nexec %s -E -s %s --installed %s --home %s --port %d --tools %s --repo %s --channel \"$1\"\n"
             % (shlex.quote(python), posixpath.join(TOOLS, host.HOST, host.START), compose.APP, compose.HOME,
-               compose.LOCAL_PORT, TOOLS, shlex.quote(repo)))
+               port, TOOLS, shlex.quote(repo)))
 
 
 def bake(repo, tag, downloads):
@@ -95,7 +108,7 @@ def bake(repo, tag, downloads):
         raise SystemExit("gh gave no trust root: %s" % (done.stderr or "").strip())
     _write(attestation.IMAGE.trust_root, done.stdout)
     _write(attestation.IMAGE.signer, json.dumps({"repo": repo, "signer": "%s/%s" % (repo, attestation.SIGNER_WORKFLOW)}))
-    _write(ENTRY, entry(sys.executable, repo), 0o755)
+    _write(ENTRY, entry(sys.executable, repo, local_port(code)), 0o755)
     for each in (built, os.path.join(TOOLS, host.HOST), code):   # a file that is no Python 3 is left uncompiled
         compileall.compile_dir(each, quiet=2, workers=0)
     print("Baked TagPup %s of %s, its environment %s." % (tag, repo, os.path.basename(built)))
