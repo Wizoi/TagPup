@@ -384,6 +384,12 @@ SCENARIOS = {
             "not say so yet: a viewer's grid, photo panel and bytes follow the row, the panel reading no file, until the "
             "next sync -- which withholds all three of a photo tagged hidden, and shows a tag, caption or name taken off "
             "as gone."),
+    "V86": ("views", "The admin's first `docker compose up` on a NAS with no face files fills the models folder from the "
+            "Hub at the pinned commit and starts TagPup with the faces said missing; the three files dropped and `up` "
+            "run again copies them, each detector's SHA-256 said; every `up` after holds the folder offline and asks "
+            "the Hub nothing, and the hub reads it offline as it reads its own cache; a fill cut part-way, a planted "
+            ".bin, link or folder, a file that is not its pin, a download that never ends, a drop its group could "
+            "write, one that cannot be listed and two fills at once each end as planned."),
     "V42": ("views", "The owner shares a day of Today as one picture: a photo, a year or the window, square, phone or wide, "
             "the year and how long ago alone unless the date, the caption or names are ticked for that share, the file "
             "named with neither name nor caption, a clip its poster, tilted as the wall (none under Calm), nothing written "
@@ -1577,6 +1583,7 @@ _SCENARIO_FILES = {
     "V42": "scenario-sharing-a-day",
     "V43": "test_a_viewer_is_not_shown_the_hidden_tag",
     "V85": "test_a_viewer_is_not_shown_the_hidden_tag",
+    "V86": "test_the_models_folder_is_filled_to_its_pins",
     "V44": "scenario-recent",
     "V45": "scenario-keeping-collections scenario-hearting-favorites scenario-sharing-a-collection-with-family",
     "V46": "scenario-keeping-collections-on-the-phone",
@@ -1800,7 +1807,7 @@ SIZE_ORDER = ("pure", "sqlite", "subprocess", "browser")
 #: size -> the test files of it (tests/test_every_test_file_has_its_size.py prints these lines to paste).
 _SIZES = {
     "pure": (
-        "test_on_linux_a_mount_not_there test_the_container_is_defined_safely "
+        "test_on_linux_a_mount_not_there test_the_container_is_defined_safely test_the_models_folder_is_filled_to_its_pins "
         "test_a_bake_is_used_only_whole test_a_face_box_turned_upright_and_back test_a_route_tells_a_failure_through_responses "
         "test_a_patch_that_grows_a_file_is_settled_by_its_bytes test_a_photo_is_known_by_its_picture "
         "test_a_search_keeps_no_thread_buffers test_background_work_is_waited_for test_browser_opens_once "

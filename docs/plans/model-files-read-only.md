@@ -112,7 +112,9 @@ Windows's sentences are unchanged.
 equal in `deploy/container/compose.py` and the Dockerfile, held so by a test, as KEY_FILE is). The container arm of
 `host.environment` gives the server `HF_HOME=<MODELS>/huggingface`, `TORCH_HOME=<MODELS>/torch` and
 `HF_HUB_OFFLINE=1` (HF_CACHE and TORCH_CACHE removed); the image's ENV gives a CLI run by `docker exec` the same three,
-held equal to the host's. The Dockerfile makes the mount point, owned by the fill's uid.
+held equal to the host's. The Dockerfile makes the mount point, owned by the fill's uid, with nothing below
+it: Docker fills a new volume with what the image holds there, and the fill refuses a folder that holds entries and no
+`.fill.lock`, so TagPup would never start. A test holds it (`tests/test_the_container_is_defined_safely.py`).
 
 A one-shot service `models` of the compose file:
 - `entrypoint:` overridden to `/opt/tagpup/fill-models`, a second entry bake.py writes: the image's Python
@@ -198,7 +200,7 @@ mount, ML the lock).
   secret; no service mounts app beside models read-write; TagPup depends on the fill's success; `restart: "no"` for
   the fill alone; two networks, the fill's holding no address of serving's; the fill's uid neither 0 nor TagPup's and
   equal in its spellings; set-up refusing a face-models folder by the photos and `--uid` equal to the fill's; the
-  mount point's spellings equal; the image ENV's three variables equal to the host's; the `fill-models` entry's text
+  mount point's spellings equal; the Dockerfile creating nothing below the mount point; the image ENV's three variables equal to the host's; the `fill-models` entry's text
   (`IMAGE.python -I`, the drop's code, never `compose.APP`). `tests/test_the_host_keeps_the_server_running.py:888`:
   the container arm's exact variable set gains HF_HUB_OFFLINE, HF_HOME and TORCH_HOME outside the installed folder.
   `tests/test_a_release_is_built_from_a_commit.py`: the smoke's `.args` gain a fourth, the fill's, `--network none`,

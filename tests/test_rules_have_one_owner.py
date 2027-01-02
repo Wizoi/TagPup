@@ -235,6 +235,78 @@ class OneOwnerPerLine(unittest.TestCase):
             self.assertFalse(re.search(pyexiftool, line, re.I), line)
 
 
+#: The one load in the package that runs what a file holds: the detector's TorchScript, whose two files the admin
+#: makes and drops, copied by the fill as dropped (docs/plans/model-files-read-only.md, "Settled here"; #6858). Every
+#: other model file is read as tensors alone (safetensors, a tokenizer's JSON).
+JIT_OWNER = os.path.join("tagpup", "ml", "scrfd_adaface.py")
+#: Modules whose loads run what a file holds, by their first part.
+PICKLERS = ("pickle", "_pickle", "cPickle", "dill", "joblib")
+#: Source a guard of the loads must find in full, one spelling a line.
+LOADS_SPELLED = """import pickle
+from pickle import loads
+import torch.hub
+from torch import hub
+from torch import load
+from numpy import load as read
+torch.load(path)
+torch.hub.load("org/repo", "model")
+np.load(path, allow_pickle=True)
+numpy.load(path)
+torch.jit.load(path)
+from torch.jit import load
+"""
+
+
+def _dotted(node):
+    """`a.b.c` of an attribute chain, or None when it does not start at a name."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    return ".".join([node.id] + parts[::-1]) if isinstance(node, ast.Name) else None
+
+
+def code_running_loads(source):
+    """{line: what} of each load in `source` that can run what a file holds: torch.load, torch.hub, a pickler,
+    numpy's load, and torch.jit.load (which only JIT_OWNER may say)."""
+    found = {}
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.split(".")[0] in PICKLERS or alias.name.startswith("torch.hub"):
+                    found[node.lineno] = "import " + alias.name
+        elif isinstance(node, ast.ImportFrom):
+            module, names = node.module or "", {alias.name for alias in node.names}
+            if module.split(".")[0] in PICKLERS or module.startswith("torch.hub") or \
+                    (module in ("torch", "numpy") and names & {"load", "hub"}):
+                found[node.lineno] = "from %s import %s" % (module, ", ".join(sorted(names)))
+            elif module == "torch.jit" and "load" in names:
+                found[node.lineno] = "torch.jit.load"
+        elif isinstance(node, ast.Attribute):
+            dotted = _dotted(node) or ""
+            if dotted in ("torch.load", "np.load", "numpy.load", "torch.jit.load") or dotted.startswith("torch.hub"):
+                found.setdefault(node.lineno, dotted)
+    return found
+
+
+class NoLoadRunsWhatAFileHolds(unittest.TestCase):
+    """#6858: a model file planted where the server reads it must not run code. No `torch.load`, `torch.hub`, pickle or
+    `np.load` in the package, and `torch.jit.load` in the face model alone."""
+
+    def test_the_guard_sees_each_spelling(self):
+        self.assertEqual(len(LOADS_SPELLED.splitlines()), len(code_running_loads(LOADS_SPELLED)))
+        self.assertEqual({}, code_running_loads('"""torch.hub.get_dir(), as torch finds it"""\nimport torch\n'))
+        self.assertIn("torch.jit.load", code_running_loads(read(JIT_OWNER)).values(), "the owner still says it")
+
+    def test_no_load_in_the_package_runs_what_a_file_holds(self):
+        problems = ["%s:%d  %s" % (relative, line, what)
+                    for relative in python_sources() if relative.startswith("tagpup" + os.sep)
+                    for line, what in sorted(code_running_loads(read(relative)).items())
+                    if not (what == "torch.jit.load" and os.path.normcase(relative) == os.path.normcase(JIT_OWNER))]
+        self.assertEqual([], problems, "a model's file is read as tensors (safetensors), never by a load that runs "
+                                       "what it holds (#6858)")
+
+
 class NobodyElseSpellsIt(unittest.TestCase):
     def test_each_rule_is_said_once(self):
         for what, owner, pattern, allowed in RULES:
