@@ -14,6 +14,13 @@
 # Run by hand with tier `map`, it makes the per-test coverage map (tools/test_map.py, every Python test file: never on
 # the owner's PC) instead of running the suite, and keeps tests/coverage_map.txt.xz as the run's artifact, for a commit
 # on top of the one it names.
+#
+# Tier `linux` is the job `linux` alone, on GitHub's Ubuntu machines: only tests/test_on_linux_*.py, each skipping off
+# Linux, what only a Linux server does, never the common code, which the suite tests here (owner, Q8: "The Linux test
+# job should only be for specic Linux only things, not common code."). It runs each night with every tier, and by hand:
+# a stage end that merged a test_on_linux file starts it (`gh workflow run tests.yml --ref main -f tier=linux`) and
+# waits on it, and a feature's release waits on it too (DECISIONS 2027-01-01; the one exception to "no GitHub run
+# gates a release"). tools/run_tests.py leaves those files out off Linux, counted.
 name: tests
 run-name: tests, tier ${{ inputs.tier || 'all' }}
 
@@ -23,9 +30,9 @@ on:
   workflow_dispatch:
     inputs:
       tier:
-        description: "all for every tier; fast; or map to make tests/coverage_map.txt.xz"
+        description: "all for every tier; fast; map to make tests/coverage_map.txt.xz; or linux for tests/test_on_linux_*.py alone"
         type: choice
-        options: [all, fast, map]
+        options: [all, fast, map, linux]
         default: all
 
 # A newer run of one kind supersedes the older; a dispatch's tier is part of its kind, so a tier=map dispatch never
@@ -44,6 +51,7 @@ env:
 
 jobs:
   suite:
+    if: inputs.tier != 'linux'
     runs-on: windows-latest
     timeout-minutes: 150
     defaults:
@@ -179,3 +187,51 @@ jobs:
           path: data/logs/run_tests-*.log
           retention-days: 14
           if-no-files-found: ignore
+
+  # Each night (every tier) and tier `linux` by hand. Python 3.11.9 is uv's own build, as the image's is, and the packages
+  # are the Linux locks', locks/linux-cpu.txt then locks/linux-test.txt over it, as the suite takes the Windows ones.
+  linux:
+    if: (inputs.tier || 'all') == 'all' || inputs.tier == 'linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_PYTHON_PREFERENCE: only-managed
+    steps:
+      # No ref: the run's own commit (github.sha).
+      - uses: actions/checkout@v4
+
+      # uv, at the version the locks were made with: setup-uv v10.4.2, by its commit. Its cache keeps the wheels.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.11.24"
+          enable-cache: true
+          cache-dependency-glob: locks/linux-*.txt
+
+      - name: Python packages from the Linux locks, in .venv as on a Linux server
+        run: |
+          uv venv --python 3.11.9 .venv
+          py=.venv/bin/python
+          uv pip sync --python $py --require-hashes --index-strategy unsafe-best-match locks/linux-cpu.txt
+          uv pip install --python $py --require-hashes --index-strategy unsafe-best-match -r locks/linux-test.txt
+
+      # The build locks/ffmpeg.json pins for Linux (BtbN's linux64-gpl, as the image holds it), read from the file alone,
+      # from the release of this repository that mirrors it, refused unless its SHA-256 is the pin's; its bin/ goes on
+      # the PATH, where tests/test_on_linux_the_pinned_ffmpeg.py asks it what the product does.
+      - name: ffmpeg, the Linux build locks/ffmpeg.json pins
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          read -r mirror asset sha256 entry <<< "$(.venv/bin/python -c "import json; p = json.load(open('locks/ffmpeg.json')); b = p['linux64-gpl']; print(p['mirror'], b['asset'], b['sha256'], b['ffmpeg'])")"
+          archive="$RUNNER_TEMP/$asset"
+          curl -sSfL -o "$archive" "https://github.com/$REPO/releases/download/$mirror/$asset"
+          echo "$sha256  $archive" | sha256sum -c -
+          tar -xJf "$archive" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/$(dirname "$entry")"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/ffmpeg" -version | head -1
+
+      - name: The Linux-only tests
+        run: .venv/bin/python -m unittest discover -s tests -t . -p "test_on_linux_*.py"

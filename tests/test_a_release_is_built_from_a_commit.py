@@ -13,7 +13,9 @@ nothing is installed but by its SHA-256 (no package manager), nothing is taken f
 marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
 spells, after the attest step and before the release is made (I83). The prune deletes only an old prerelease named as a
 version, never the latest.
-tests.yml runs nightly and by hand only (no push, no pull_request_target), on its own commit.
+tests.yml runs nightly and by hand only (no push, no pull_request_target), on its own commit; its tier `linux` is an
+Ubuntu job running only tests/test_on_linux_*.py, the files that hold a Linux-only skip, which tools/run_tests.py leaves
+out off Linux, counted.
 """
 import datetime
 import hashlib
@@ -34,6 +36,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import build_release  # noqa: E402
 import install_app  # noqa: E402
+
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import run_tests  # noqa: E402
 
 sys.path.insert(0, ROOT)
 from tagpup import config, deploy  # noqa: E402
@@ -341,8 +346,8 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         self.assertEqual(["schedule", "workflow_dispatch"], sorted(self.tests["on"]),
                          "no push and no pull_request_target")
         tier = self.tests["on"]["workflow_dispatch"]["inputs"]["tier"]
-        self.assertEqual(("choice", ["all", "fast", "map"], "all"), (tier["type"], tier["options"], tier["default"]),
-                         "GitHub refuses a tier not listed")
+        self.assertEqual(("choice", ["all", "fast", "map", "linux"], "all"),
+                         (tier["type"], tier["options"], tier["default"]), "GitHub refuses a tier not listed")
 
     def test_the_runs_name_says_its_tier(self):
         plan = [step for step in self.steps if step.get("id") == "plan"][0]
@@ -351,16 +356,49 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         self.assertEqual("tests, tier " + expression, self.tests["run-name"], "the name is the tier the plan runs")
         args = dict(re.findall(r'^\s*(\w+)\) echo "args=(.*)" ;;$', plan["run"], re.M))
         self.assertEqual({"all": "", "fast": "--fast", "map": "map"}, args, "all is tools/run_tests.py with no tier")
+        options = self.tests["on"]["workflow_dispatch"]["inputs"]["tier"]["options"]
+        self.assertEqual(sorted(options), sorted(list(args) + ["linux"]),
+                         "every tier but linux is the suite's; linux is the Linux job's alone")
         suite = [step for step in self.steps if step.get("name") == "The suite"][0]
         self.assertEqual(".venv/Scripts/python.exe -u tools/run_tests.py --jobs 4 ${{ steps.plan.outputs.args }}",
                          suite["run"], "the runner has 4 cores, and MAX_JOBS was measured on 16")
 
     def test_it_tests_its_own_commit(self):
-        checkout = [step for step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
-        self.assertEqual(1, len(checkout))
-        self.assertNotIn("ref", checkout[0]["with"],
-                         "the run's own github.sha: a branch named would be its tip when the checkout happens, "
-                         "which a push between could move past the commit the run is named for")
+        for job, body in self.tests["jobs"].items():
+            checkout = [step for step in body["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+            self.assertEqual(1, len(checkout), job)
+            self.assertNotIn("ref", checkout[0].get("with", {}),
+                             "%s: the run's own github.sha: a branch named would be its tip when the checkout happens, "
+                             "which a push between could move past the commit the run is named for" % job)
+
+    def test_the_linux_tier_runs_only_the_files_that_skip_off_linux_each_night_and_by_hand(self):
+        """Owner, Q8: "The Linux test job should only be for specic Linux only things, not common code." The stage end
+        starts tier linux by hand on its merged trunk and waits on it (DECISIONS 2027-01-01); the nightly run, tier all,
+        runs both jobs; tier linux runs the Linux job alone, and no other tier runs it. What it runs is a name, and the
+        name is the skip: the files holding a Linux-only skip are exactly tests/test_on_linux_*.py, so none is left out
+        of the job, no common file is in it, and the Windows suite leaves exactly those out, counted."""
+        jobs = self.tests["jobs"]
+        self.assertEqual(["linux", "suite"], sorted(jobs))
+        self.assertEqual("inputs.tier != 'linux'", jobs["suite"]["if"], "the nightly run has no tier: every tier")
+        self.assertEqual("(inputs.tier || 'all') == 'all' || inputs.tier == 'linux'", jobs["linux"]["if"])
+        self.assertEqual("ubuntu-latest", jobs["linux"]["runs-on"])
+        ran = [step["run"] for step in jobs["linux"]["steps"] if "unittest" in step.get("run", "")]
+        self.assertEqual(['.venv/bin/python -m unittest discover -s tests -t . -p "%s*.py"' % run_tests.LINUX_ONLY],
+                         ran, "one run, of the Linux files alone; never tools/run_tests.py, which leaves them out")
+        skips = re.compile(r"@unittest\.skipUnless\((?:ON_LINUX|sys\.platform\.startswith\(\"linux\"\))")
+        tests = os.path.join(ROOT, "tests")
+        holding = []
+        for name in sorted(os.listdir(tests)):
+            if name.startswith("test_") and name.endswith(".py"):
+                with open(os.path.join(tests, name), encoding="utf-8") as handle:
+                    if skips.search(handle.read()):
+                        holding.append(name[:-3])
+        named = [name for name in run_tests.test_files() if name.startswith(run_tests.LINUX_ONLY)]
+        self.assertTrue(named, "the stage merged its Linux files")
+        self.assertEqual(named, holding, "a Linux-only skip is in a file the Linux job runs, and only there")
+        here, left = run_tests.linux_only(["test_vocabulary"] + named, "win32")
+        self.assertEqual((["test_vocabulary"], named), (here, left), "off Linux the suite leaves them out, counted")
+        self.assertEqual((["test_vocabulary"] + named, []), run_tests.linux_only(["test_vocabulary"] + named, "linux"))
 
 
 if __name__ == "__main__":

@@ -57,6 +57,11 @@ def read(relative):
         return handle.read()
 
 
+def job_script(workflow, job):
+    """The scripts of `job`'s steps in the workflow's text `workflow`, one after another."""
+    return "\n".join(step.get("run", "") for step in yaml.safe_load(workflow)["jobs"][job]["steps"])
+
+
 def listed(relative):
     """A list's requirements by name, following its `-r` lines."""
     found = {}
@@ -192,19 +197,24 @@ class GithubRunsWhatAServerRuns(unittest.TestCase):
                          {n: (test[n][0], sorted(test[n][1])) for n in cpu if n in test})
 
     def test_githubs_install_is_the_cpu_lock_then_the_test_lock_by_their_hashes(self):
+        """The suite's on Windows, and the Linux job's from the Linux locks (tier linux), each the runtime lock then the
+        test lock over it, by their hashes."""
         workflow = read(".github/workflows/tests.yml")
         strategy = " ".join(lock_packages.INDEX_STRATEGY)
-        self.assertIn("uv pip sync --python $py --require-hashes %s locks/cpu.txt" % strategy, workflow)
-        self.assertIn("uv pip install --python $py --require-hashes %s -r locks/test.txt" % strategy, workflow)
+        for job, (runtime, test) in (("suite", ("cpu", "test")), ("linux", ("linux-cpu", "linux-test"))):
+            installs = [line.strip() for line in job_script(workflow, job).splitlines() if line.strip().startswith("uv pip ")]
+            self.assertEqual(["uv pip sync --python $py --require-hashes %s locks/%s.txt" % (strategy, runtime),
+                              "uv pip install --python $py --require-hashes %s -r locks/%s.txt" % (strategy, test)],
+                             installs, job)
         self.assertNotIn("pip install", workflow.replace("uv pip install", ""), "a package not from a lock")
 
     def test_github_tests_and_releases_with_the_uv_a_servers_installer_puts(self):
         """The locks are made and synced by one uv: the one the server's installer pins (scripts/Install-TagPup.ps1)."""
         pinned = re.search(r"^\$UvVersion = '([0-9.]+)'$", read("scripts/Install-TagPup.ps1"), re.M).group(1)
-        for workflow in (".github/workflows/tests.yml", ".github/workflows/release.yml"):
+        for workflow, jobs in ((".github/workflows/tests.yml", 2), (".github/workflows/release.yml", 1)):
             steps = re.findall(r"uses: astral-sh/setup-uv@\w+\n\s+with:\n(?:\s+[\w-]+: .*\n)*?\s+version: \"([^\"]+)\"",
                                read(workflow))
-            self.assertEqual([pinned], steps, "%s's setup-uv is the installer's uv" % workflow)
+            self.assertEqual([pinned] * jobs, steps, "%s's setup-uv is the installer's uv" % workflow)
 
 
 class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
@@ -252,15 +262,22 @@ class ALinuxServerInstallsWhatAWindowsOneDoes(unittest.TestCase):
         self.assertEqual(entries, server_installer.FFMPEG_ENTRIES, "the installer's $FfmpegFiles, as its harness reads them")
         self.assertEqual(pin["version"], server_installer.FFMPEG_VERSION)
 
+        # The build each job's machine runs: the Windows jobs' win64-gpl, tests.yml's Linux job's linux64-gpl.
+        builds = {(WORKFLOWS[0], "suite"): "win64-gpl", (WORKFLOWS[0], "linux"): "linux64-gpl",
+                  (WORKFLOWS[1], "build"): "win64-gpl"}
         for workflow in WORKFLOWS:
-            steps = [step for job in yaml.safe_load(read(workflow))["jobs"].values() for step in job["steps"]
+            self.assertEqual(sorted(job for w, job in builds if w == workflow),
+                             sorted(job for job, body in yaml.safe_load(read(workflow))["jobs"].items()
+                                    if any("ffmpeg" in step.get("name", "") for step in body["steps"])), workflow)
+        for (workflow, job), build in builds.items():
+            steps = [step for step in yaml.safe_load(read(workflow))["jobs"][job]["steps"]
                      if "ffmpeg" in step.get("name", "")]
-            self.assertEqual(1, len(steps), workflow)
+            self.assertEqual(1, len(steps), (workflow, job))
             run, env = steps[0]["run"], steps[0].get("env", {})
             self.assertIn("json.load(open('locks/ffmpeg.json'))", run, workflow)
-            self.assertIn("p['win64-gpl']", run, workflow)
+            self.assertIn("p['%s']" % build, run, (workflow, job))
             self.assertIn('"https://github.com/$REPO/releases/download/$mirror/$asset"', run, "%s: the mirror" % workflow)
-            self.assertRegex(run, r'echo "\$(sha256|FFMPEG_SHA256)  \$zip" \| sha256sum -c -', workflow)
+            self.assertRegex(run, r'echo "\$(sha256|FFMPEG_SHA256)  \$(zip|archive)" \| sha256sum -c -', workflow)
             self.assertEqual("${{ github.repository }}", env.get("REPO"), workflow)
             self.assertNotRegex(run, r"[0-9a-f]{64}|\b\d+\.\d+(\.\d+)?\b", "%s: no version nor SHA-256 but the file's" % workflow)
             # release.yml writes the zip: its one download is pinned in the step's own text too
@@ -340,7 +357,7 @@ class ADevelopersSetupInstallsWhatGithubInstalls(unittest.TestCase):
         python = lock_packages.PLATFORM[lock_packages.PLATFORM.index("--python-version") + 1]
         self.assertIn('python-version: "%s"' % python, workflow)
         github = [line.strip().replace("$py", ".venv/Scripts/python.exe")
-                  for line in workflow.splitlines() if line.strip().startswith("uv pip ")]
+                  for line in job_script(workflow, "suite").splitlines() if line.strip().startswith("uv pip ")]
         self.assertEqual(2, len(github))
         sync, install = github
         before = sorted(os.listdir(self.folder))

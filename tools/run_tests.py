@@ -14,7 +14,9 @@
 The whole suite is the default and is what a commit and a merge run; --all says so. Each
 file is in one of four tiers (tests/tiers.py): fast, scenario, slow and page, the last the page tests
 (tests/frontend/*.test.mjs, each run as `node --test <file>`; harness.mjs and the other helpers are not tests).
---fast and --no-slow leave tiers out for the loop, never for the gate. The report ends with each tier's files,
+--fast and --no-slow leave tiers out for the loop, never for the gate. Off Linux the Linux-only files
+(tests/test_on_linux_*.py, LINUX_ONLY), each skipping there, are left out, counted in the report: GitHub's tier `linux`
+runs them (.github/workflows/tests.yml). The report ends with each tier's files,
 tests and seconds, and each owner's (tests/owners.py gives every test file one owner). --owner and --scenarios
 run one owner's Python files, and print the `node --test` command for that owner's page tests, which they leave out.
 --size runs the files of that size or smaller (tests/owners.py SIZES: pure, then sqlite, subprocess, browser; a
@@ -234,6 +236,19 @@ def test_files(names=None):
 def page_files():
     """tests/frontend/*.test.mjs by name: the glob, never the folder, which holds harness.mjs and the other helpers."""
     return sorted(name for name in os.listdir(FRONTEND) if name.endswith(".test.mjs"))
+
+
+#: The name of a test file run only on Linux: GitHub's tier `linux` runs every file so named (tests.yml), and a run off
+#: Linux leaves them out (linux_only), each skipping there (its skipUnless).
+LINUX_ONLY = "test_on_linux_"
+
+
+def linux_only(modules, platform=sys.platform):
+    """(the modules of `modules` to run on `platform`, the Linux-only ones left out there): off Linux every LINUX_ONLY
+    file is left out, in order; on Linux none."""
+    if platform.startswith("linux"):
+        return list(modules), []
+    return ([m for m in modules if not m.startswith(LINUX_ONLY)], [m for m in modules if m.startswith(LINUX_ONLY)])
 
 
 def is_test_file(name):
@@ -1174,14 +1189,15 @@ def main(argv=None, exclusive=False):
         modules = [m for m in modules if tiers.tier_of(m) not in left_out]
     if args.size:
         modules = [m for m in modules if owners.within(m, args.size)]
+    modules, linux = linux_only(modules)
     if not exclusive:
-        return run_chosen(args, modules, chosen, node, left_out)
+        return run_chosen(args, modules, chosen, node, left_out, linux)
     with alone_on_this_machine():
-        return run_chosen(args, modules, chosen, node, left_out)
+        return run_chosen(args, modules, chosen, node, left_out, linux)
 
 
-def run_chosen(args, modules, chosen, node, left_out):
-    """Run the files main chose, and report: the exit code."""
+def run_chosen(args, modules, chosen, node, left_out, linux=()):
+    """Run the files main chose, and report: the exit code. `linux`: the Linux-only files left out here (linux_only)."""
     jobs = args.jobs or jobs_for(available_commit())
     started = time.time()
     EXIFTOOL["mode"] = exiftool_replay.RECORD if args.real_exiftool else exiftool_replay.REPLAY
@@ -1204,6 +1220,9 @@ def run_chosen(args, modules, chosen, node, left_out):
         report.append(output.rstrip())
     report.append("\n%d file(s), %d test(s), %d file(s) failed, in %.0fs with %d processes" % (
         len(results), sum(r[2] for r in results), len(failed), time.time() - started, jobs))
+    if linux:
+        report.append("%d Linux-only file(s) skipped here (tests/%s*.py): GitHub's tier linux runs them" % (
+            len(linux), LINUX_ONLY))
     if args.size:
         report.append("Sizes run (tests/owners.py SIZES): %s" % ", ".join(
             owners.SIZE_ORDER[: owners.SIZE_ORDER.index(args.size) + 1]))
