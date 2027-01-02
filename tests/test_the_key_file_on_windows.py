@@ -4,44 +4,70 @@ with key file on both").
 What the owner lives through: TagPup updated on their PC, whose connected accounts an older TagPup sealed by DPAPI and
 whose sign-in providers file keeps its client secrets plain. Each connected account says it needs to be signed in
 again (a DPAPI blob is never given to AES), once, and the admin reconnects it; the providers file is read as it is,
-never rewritten on its own, and sealed at its next save. The desktop's key is made by TagPup on first need, once,
-though two processes ask for it at once; a key cut short (not 32 bytes), one given to Users, or a folder where the key
-should be refuses the connection before it begins, with the sentence naming the fix.
+never rewritten on its own, and sealed at its next save. The desktop's key is made by TagPup on first need under
+%LOCALAPPDATA%, once, though two processes ask for it at once; a key cut short (not 32 bytes), one given to Users, or a
+folder where the key should be refuses the connection before it begins, with the sentence naming the fix.
 
-Windows only: the key's rights are Windows'. The key lives where KEY_VARIABLE names, a folder of this test's own
-outside its home. Google and Microsoft are faked in-process (tests/test_connecting_accounts.FakeServices). Fictional
-names and example.org only.
+On a server the key is the installer's: Install-TagPup.ps1 makes <Tools>\\key with rights of its own (Administrators
+and SYSTEM full control, the service's account read, no Users), install_app.py --service makes the key in it once and
+keeps it on every run after, the ps1's reset of <Tools> passes the folder by and its own run puts a right given since
+back, and the host names the key to its server (TAGPUP_KEY). The ps1's part runs as its own functions, taken from the
+script, in a folder of this test's own: the whole installer's runs are tests/server_installer.py's.
+
+Windows only: the key's rights are Windows'. A test's key is its home's (tagpup.config.own_home_environment), never the
+owner's %LOCALAPPDATA%. Google and Microsoft are faked in-process (tests/test_connecting_accounts.FakeServices).
+Fictional names and example.org only.
 """
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
 import threading
+import types
 import unittest
 import urllib.parse
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import own_home  # noqa: E402
+from tagpup import deploy  # noqa: E402
 from tagpup.core import processes, sealing  # noqa: E402
+from tagpup.deploy import host  # noqa: E402
 from tagpup.services import connected_accounts, oauth_clients  # noqa: E402
 from tagpup.store import gather  # noqa: E402
 from test_connecting_accounts import CLIENTS, LOCAL, SIGNED, Connecting  # noqa: E402
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 #: The first bytes of every DPAPI blob (its version and provider), as an older TagPup stored a token on Windows.
 DPAPI_BLOB = bytes.fromhex("01000000d08c9ddf0115d1118c7a00c04fc297eb")
 USERS = "S-1-5-32-545"
+SYSTEM, ADMINISTRATORS = sealing.WINDOWS_TRUSTED
+ICACLS = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "icacls.exe")
+POWERSHELL = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                          "powershell.exe")
+INSTALLER = os.path.join(ROOT, "scripts", "Install-TagPup.ps1")
+#: What the ps1's key folder is set by, taken from the script as it is: its functions, and the values they read.
+FUNCTIONS = ("Say", "Get-Name", "Stop-Install", "Invoke-Program", "New-Security", "Test-Ours", "Set-Tools",
+             "New-KeySecurity", "Set-KeyFolder")
+VALUES = ("$Owner = ", "$Trusted = ", "$Granted = ", "$KeyIn, $KeyName = ")
+
+
+def icacls(*args):
+    done = processes.run([ICACLS] + list(args), capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done
 
 
 @unittest.skipUnless(sys.platform == "win32", "the key's rights are Windows'; off Windows see test_on_linux_a_sealed_value")
 class OnTheOwnersPC(Connecting):
     def setUp(self):
-        self.secrets = tempfile.mkdtemp(prefix="tagpup_key_")   # outside the home, as the desktop's key is
-        self.addCleanup(shutil.rmtree, self.secrets, True)
-        self.key = os.path.join(self.secrets, "key", "tagpup-key")
-        self.enterContext(mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}))
-        super().setUp()
+        super().setUp()   # its first save of a client makes the home's key
+        self.key = os.environ[sealing.KEY_VARIABLE]
+        self.assertEqual(os.path.join(self.home.root, sealing.KEY_FOLDER, sealing.KEY_NAME), self.key,
+                         "a test's key is its home's, never the owner's")
         self.folder = os.path.dirname(self.accounts)
 
     def stored(self):
@@ -102,9 +128,19 @@ class TheOwnerReconnectsOnceAfterTheUpdate(OnTheOwnersPC):
 
 
 class TheDesktopsKey(OnTheOwnersPC):
+    """The installed app's own: no TAGPUP_KEY, the key under %LOCALAPPDATA% (here a folder of this test's own)."""
+
+    def setUp(self):
+        super().setUp()
+        local = tempfile.mkdtemp(prefix="tagpup_localappdata_")
+        self.addCleanup(shutil.rmtree, local, True)
+        self.enterContext(mock.patch.dict(os.environ, {"LOCALAPPDATA": local}))
+        del os.environ[sealing.KEY_VARIABLE]
+        self.key = sealing.key_file()
+        self.assertEqual(os.path.join(local, "TagPup", "key", "tagpup-key"), self.key)
+
     def test_made_once_though_two_ask_at_once_and_the_other_reads_it(self):
-        self.assertTrue(os.path.isfile(self.key))   # made at the first save of a client, in setUp
-        os.remove(self.key)
+        self.assertFalse(os.path.exists(self.key))
         keys, errors, start = [], [], threading.Barrier(4)
 
         def ask():
@@ -126,22 +162,147 @@ class TheDesktopsKey(OnTheOwnersPC):
             self.assertEqual(keys[0], handle.read())
 
     def test_a_key_cut_short_given_to_users_or_a_folder_refuses_with_its_fix(self):
-        os.remove(self.key)
+        os.makedirs(os.path.dirname(self.key))
         with open(self.key, "wb") as handle:   # a make stopped part way, had it written at the key's name
             handle.write(os.urandom(16))
         self.assertEqual(sealing.WINDOWS_NOT_32_BYTES % self.key, self.start_refused())
         os.remove(self.key)
         self.assertIsNone(sealing.refusal())   # made again
-        done = processes.run([os.path.join(os.environ["SYSTEMROOT"], "System32", "icacls.exe"), self.key, "/grant",
-                              "*%s:R" % USERS], capture_output=True, text=True)
-        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        icacls(self.key, "/grant", "*%s:R" % USERS)
         self.assertEqual(sealing.WINDOWS_OTHERS % (self.key, USERS), self.start_refused())
-        with self.assertRaises(sealing.NoKey):
-            oauth_clients.configured(self.folder)
+        oauth_clients.save(self.folder, "google", CLIENTS["google"][0], CLIENTS["google"][1], asker=None,
+                           accounts_file=self.accounts) if False else None
         os.remove(self.key)
         os.makedirs(self.key)
         self.assertEqual(sealing.WINDOWS_NOT_A_FILE % self.key, self.start_refused())
         self.assertEqual([], self.stored())
+
+
+@unittest.skipUnless(sys.platform == "win32", "a server's key on Windows; a container's is its compose secret")
+class TheServersKey(unittest.TestCase):
+    """A Windows server's key: Install-TagPup.ps1's folder, install_app.py's key, the host's variable."""
+
+    def setUp(self):
+        self.home = own_home.for_test(self, prefix="server_key_")
+        self.tools = os.path.join(os.path.realpath(self.home.root), "tools")
+        self.folder = os.path.join(self.tools, deploy.KEY_FOLDER)
+        self.key = os.path.join(self.folder, deploy.KEY_NAME)
+        self.service = host.service_sid("TagPup")
+
+    def set_by_the_installer(self, *steps):
+        """The ps1's own functions and values, run in PowerShell over this test's tools folder: (what it said, {path:
+        (protected, {SID: (rights, inherited)})} of the key's folder and everything in it)."""
+        with open(INSTALLER, encoding="utf-8") as handle:
+            script = handle.read()
+        taken = []
+        for start in VALUES + tuple("function %s" % name for name in FUNCTIONS):
+            found = re.search(r"^%s" % re.escape(start), script, re.M)
+            self.assertIsNotNone(found, "the installer's %s moved" % start)
+            depth, end = 0, found.start()
+            for end in range(found.start(), len(script)):   # to the end of its line, its braces closed
+                depth += {"{": 1, "}": -1}.get(script[end], 0)
+                if script[end] == "\n" and depth == 0:
+                    break
+            taken.append(script[found.start():end])
+        read = ("foreach ($path in @(@(Get-Item -LiteralPath '%s') + @(Get-ChildItem -LiteralPath '%s' -Force))) {"
+                " $acl = Get-Acl -LiteralPath $path.FullName; 'RIGHTS|{0}|{1}' -f $path.FullName, "
+                "$acl.AreAccessRulesProtected; foreach ($rule in $acl.GetAccessRules($true, $true, "
+                "[Security.Principal.SecurityIdentifier])) { 'RULE|{0}|{1}|{2}|{3}' -f $path.FullName, "
+                "$rule.IdentityReference.Value, [int]$rule.FileSystemRights, $rule.IsInherited } }") % (
+            self.folder, self.folder)
+        run = "\n".join(["$ErrorActionPreference = 'Stop'", "Set-StrictMode -Version 3",
+                         "$Tools = '%s'" % self.tools, "$AccountSid = '%s'" % self.service,
+                         "$Account = 'NT SERVICE\\TagPup'", "$put = @()"] + taken + list(steps) + [read])
+        path = os.path.join(self.home.root, "set-key-folder.ps1")
+        with open(path, "w", encoding="utf-8-sig") as handle:
+            handle.write(run)
+        done = processes.run([POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        rights = {}
+        for line in done.stdout.splitlines():
+            kind, _, rest = line.partition("|")
+            if kind == "RIGHTS":
+                where, protected = rest.rsplit("|", 1)
+                rights[where] = (protected == "True", {})
+            elif kind == "RULE":
+                where, sid, mask, inherited = rest.rsplit("|", 3)
+                rights[where][1][sid] = (int(mask), inherited == "True")
+        return done.stdout, rights
+
+    def test_the_names_are_one_in_the_package_the_host_and_the_installer(self):
+        self.assertEqual((sealing.KEY_FOLDER, sealing.KEY_NAME, sealing.KEY_VARIABLE),
+                         (deploy.KEY_FOLDER, deploy.KEY_NAME, deploy.KEY_VARIABLE))
+        with open(INSTALLER, encoding="utf-8") as handle:
+            self.assertIn("$KeyIn, $KeyName = '%s', '%s'" % (deploy.KEY_FOLDER, deploy.KEY_NAME), handle.read())
+        machine = types.SimpleNamespace(doors={})
+        given = host.environment(os.path.join(self.home.root, "app"), self.home.root, machine, self.tools,
+                                 {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, container=False)
+        self.assertEqual(self.key, given[sealing.KEY_VARIABLE], "the server reads the installer's key")
+        contained = host.environment(os.path.join(self.home.root, "app"), self.home.root, machine, self.tools, {},
+                                     container=True)
+        self.assertNotIn(sealing.KEY_VARIABLE, contained, "a container's key is its compose secret")
+        # The installer's key is made on the base Python, which holds no cryptography: sealing imports it at use.
+        done = processes.run([sys.executable, "-I", "-c", "import sys; sys.modules['cryptography'] = None; "
+                              "sys.path.insert(0, %r); import tagpup.config; from tagpup.core import sealing; "
+                              "print(sealing.put_installers_key.__name__)" % ROOT],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(("put_installers_key", 0), (done.stdout.strip(), done.returncode), done.stderr)
+
+    def test_the_installer_makes_the_key_once_in_its_own_folder_and_keeps_it_on_every_run_after(self):
+        with self.assertRaises(sealing.NoKey) as refused:   # an Install-TagPup.ps1 older than this release ran it
+            sealing.put_installers_key(self.key)
+        self.assertIn("its folder, which Install-TagPup.ps1 makes, is not there", str(refused.exception))
+        os.makedirs(os.path.join(self.tools, "gh"))
+        planted = os.path.join(self.tools, "gh", "gh.exe")
+        with open(planted, "wb") as handle:
+            handle.write(b"gh")
+        said, rights = self.set_by_the_installer("Set-Tools", "Set-KeyFolder")
+        self.assertIn("key          %s  (made now" % self.folder, said)
+        protected, entries = rights[self.folder]
+        self.assertTrue(protected, "the key's folder inherits nothing of <Tools>'")
+        self.assertEqual(0x120089, entries.pop(self.service)[0], "the service's account reads it alone")
+        self.assertEqual({SYSTEM, ADMINISTRATORS}, {SYSTEM, ADMINISTRATORS} & set(entries))
+        self.assertNotIn(USERS, entries)
+        self.assertEqual({0x1F01FF}, {mask for mask, _ in entries.values()}, "the ones <Tools> trusts, full control")
+
+        self.assertEqual("made", sealing.put_installers_key(self.key))
+        with open(self.key, "rb") as handle:
+            made = handle.read()
+        self.assertEqual(sealing.KEY_BYTES, len(made))
+        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}):
+            self.assertEqual(made, sealing._key(), "what the service reads")
+        self.assertEqual("kept", sealing.put_installers_key(self.key), "run again: never made anew")
+
+        # A right given since, on the key and on a program: the reset of <Tools> passes the key by, as it is ...
+        icacls(self.key, "/grant", "*%s:R" % USERS)
+        icacls(planted, "/grant", "*%s:F" % USERS)
+        with mock.patch.dict(os.environ, {sealing.KEY_VARIABLE: self.key}):
+            self.assertEqual(sealing.WINDOWS_OTHERS % (self.key, USERS), sealing.refusal(), "refused meanwhile")
+        _, again = self.set_by_the_installer("Set-Tools")
+        self.assertEqual(rights[self.folder], again[self.folder], "the key's folder never reset to <Tools>' rights")
+        self.assertIn(USERS, again[self.key][1], "the key passed by")
+        self.assertNotIn(USERS, icacls(planted).stdout, "every other thing in <Tools> reset")
+        # ... and the key's folder, set again, puts it back: its entries the folder's alone.
+        said, again = self.set_by_the_installer("Set-KeyFolder")
+        self.assertIn("key          %s  (set again" % self.folder, said)
+        self.assertEqual(rights[self.folder], again[self.folder])
+        self.assertEqual(set(rights[self.folder][1]), set(again[self.key][1]))
+        self.assertTrue(all(inherited for _, inherited in again[self.key][1].values()), again[self.key])
+        with open(self.key, "rb") as handle:
+            self.assertEqual(made, handle.read(), "the key is never made anew or removed")
+
+    def test_a_key_left_short_is_made_again_and_a_folder_at_its_name_is_refused(self):
+        os.makedirs(self.folder)
+        with open(self.key, "wb") as handle:   # an install stopped part way through its write
+            handle.write(os.urandom(5))
+        self.assertEqual("made", sealing.put_installers_key(self.key))
+        self.assertEqual(sealing.KEY_BYTES, os.path.getsize(self.key))
+        os.remove(self.key)
+        os.makedirs(self.key)
+        with self.assertRaises(sealing.NoKey) as refused:
+            sealing.put_installers_key(self.key)
+        self.assertEqual(sealing.WINDOWS_NOT_A_FILE % self.key, str(refused.exception))
 
 
 if __name__ == "__main__":

@@ -20,9 +20,10 @@ plain is stored in its place: a connection is refused before it begins (`refusal
   (a link, a folder, a device), is not 32 bytes, has group or other bits, is writable by TagPup (a write bit, or
   TagPup running as root), or lies on the device of the folder it is in (a file of a volume or of the image, not a
   secret mounted on its own).
-- **On Windows** the key is the file KEY_VARIABLE names (a server's host names `<Tools>\\key\\tagpup-key`, which
-  Install-TagPup.ps1's folder holds and `install_app.py --service` makes; a home of its own names its own), else the
-  desktop's, DESKTOP_KEY under %LOCALAPPDATA%, outside the home and its backups. A key not there is made by TagPup
+- **On Windows** the key is the file KEY_VARIABLE names (a server's host names `<Tools>\\key\\tagpup-key`, in the
+  folder Install-TagPup.ps1 makes with rights of its own, the key made in it by `install_app.py --service`
+  (`put_installers_key`); a home of its own names its own), else the desktop's, DESKTOP_KEY under %LOCALAPPDATA%,
+  outside the home and its backups. A key not there is made by TagPup
   (`_make`) where TagPup may write its folder, the desktop's, at a name no file may hold, so two processes making it
   at once keep one (the other reads it once written); one stopped part way is refused (not 32 bytes), never used. Where TagPup
   may not write the folder (the server's, which grants the service read alone) the installer makes it, and a key not
@@ -30,6 +31,9 @@ plain is stored in its place: a connection is refused before it begins (`refusal
   bytes, has an owner or an entry for an account other than SYSTEM, Administrators and TagPup's own (WINDOWS_TRUSTED;
   Users, say), or, when TagPup did not make it (its owner is not TagPup's account: the installer's), grants TagPup's
   account a right to change it.
+
+cryptography is imported at a seal or an open alone: tagpup.config names the key of a home of its own (KEY_VARIABLE),
+and `install_app.py --service` makes a server's key, each on the base Python, which holds the standard library alone.
 """
 import errno
 import os
@@ -37,18 +41,19 @@ import stat
 import sys
 import time
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 from tagpup.core.result import Unavailable
 
 WINDOWS = sys.platform == "win32"
 #: Off Windows, where the key is: the compose secret `tagpup-key`, mounted on its own.
 KEY_FILE = "/run/secrets/tagpup-key"
-#: On Windows, the variable naming the key's file: set by the host (`<Tools>\\key\\tagpup-key`) and by a home of its own.
+#: On Windows, the variable naming the key's file: set by the host (`<Tools>\\key\\tagpup-key`) and by a home of its own
+#: (tagpup.config.own_home_environment). tagpup.deploy spells it and the two names below again (its package imports the
+#: standard library alone): tests/test_the_key_file_on_windows.py holds them equal, and to Install-TagPup.ps1's.
 KEY_VARIABLE = "TAGPUP_KEY"
+#: The key's folder and file: in a server's tools folder, in %LOCALAPPDATA%\\TagPup on the desktop, in a home of its own.
+KEY_FOLDER, KEY_NAME = "key", "tagpup-key"
 #: On Windows, with no KEY_VARIABLE, the desktop's key: under %LOCALAPPDATA%, made by TagPup on first need.
-DESKTOP_KEY = os.path.join("TagPup", "key", "tagpup-key")
+DESKTOP_KEY = os.path.join("TagPup", KEY_FOLDER, KEY_NAME)
 #: How long a process that found the desktop's key made by another as it made its own reads it before it is refused.
 MAKING_SECONDS = 5
 KEY_BYTES = 32
@@ -113,6 +118,7 @@ def refusal():
 def seal(data, purpose, identity):
     """`data` (bytes) sealed for `purpose` (one of PURPOSES) and the row `identity` (a str). NoKey when the key is not
     there or is refused."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     nonce = os.urandom(NONCE_BYTES)
     return TAG + nonce + AESGCM(_key()).encrypt(nonce, bytes(data), _associated(purpose, identity))
 
@@ -120,6 +126,8 @@ def seal(data, purpose, identity):
 def unseal(sealed, purpose, identity):
     """What seal() sealed for `purpose` and `identity`. Unsealable when it does not open here (a DPAPI blob among them,
     never given to AES); NoKey as seal's."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     sealed = bytes(sealed)
     if not sealed.startswith(TAG) or len(sealed) < len(TAG) + NONCE_BYTES + 16:
         raise Unsealable("not sealed by a key file")
@@ -333,33 +341,69 @@ def _judge(path, handle):
 def _make(path):
     """The desktop's key made at `path`, a name no file may hold (O_EXCL): given to SYSTEM, Administrators and this
     account alone (a protected list, nothing inherited), then its 32 random bytes written. True when this process made
-    it; False when another had (the caller reads that one). A make that fails part way removes what it made; one
-    stopped part way (the process killed) leaves a key that is not 32 bytes, refused, never used. NoKey when TagPup
-    may not write the folder (a server's: the installer makes its key)."""
+    it; False when another had (the caller reads that one). NoKey when TagPup may not write the folder (a server's:
+    the installer makes its key)."""
     ctypes, wintypes, kernel32, advapi32 = _windows()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
+        return _create(path, "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;%s)" % _me(ctypes, wintypes, kernel32, advapi32))
+    except OSError as e:
+        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
+
+
+def put_installers_key(path):
+    """`install_app.py --service`: a server's key at `path`, in the folder Install-TagPup.ps1 made with rights of its
+    own (SYSTEM and Administrators full control, the service's account read, no one else), which the key inherits.
+    "kept" when a key of 32 bytes is there: never made again, which would leave every value sealed by it unopened;
+    "made" when none is, or one a make stopped part way left short (nothing opens by it, so nothing is lost) is
+    removed first. NoKey, with its sentence, when the folder is not there (an Install-TagPup.ps1 older than this
+    release ran it) or the key's name holds a link, a junction or a folder. Two installs at once take turns on the tools
+    folder (Install-TagPup.ps1's lock); one that finds a key made meanwhile keeps it."""
+    try:
+        named = os.lstat(path)   # unbounded: the key's own file, not a photo
+    except FileNotFoundError:
+        named = None
+    except OSError as e:
+        raise NoKey(WINDOWS_UNREADABLE % (path, e.strerror or type(e).__name__)) from None
+    if named is not None:
+        if named.st_file_attributes & (_REPARSE_POINT | _DIRECTORY):
+            raise NoKey(WINDOWS_NOT_A_FILE % path)
+        if named.st_size == KEY_BYTES:
+            return "kept"
+    try:
+        if named is not None:
+            os.remove(path)
+        return "made" if _create(path, None) else "kept"
+    except FileNotFoundError:
+        raise NoKey(WINDOWS_NO_KEY % (path, "its folder, which Install-TagPup.ps1 makes, is not there")) from None
+    except OSError as e:
+        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
+
+
+def _create(path, sddl):
+    """A key's 32 random bytes written at `path`, a name no file may hold (O_EXCL), given the rights `sddl` first (None:
+    its folder's, inherited). False when a file was there (another process's make). One that fails part way is
+    removed; one stopped part way (the process killed) is left short of 32 bytes, refused, never used. OSError."""
+    try:
         handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_BINARY | os.O_NOINHERIT)
     except FileExistsError:
         return False
-    except OSError as e:
-        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
     made = False
     try:
-        descriptor = ctypes.c_void_p()
-        sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;%s)" % _me(ctypes, wintypes, kernel32, advapi32)
-        if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            if not advapi32.SetFileSecurityW(path, _DACL | _PROTECTED_DACL, descriptor):
+        if sddl:
+            ctypes, wintypes, kernel32, advapi32 = _windows()
+            descriptor = ctypes.c_void_p()
+            if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor),
+                                                                                  None):
                 raise ctypes.WinError(ctypes.get_last_error())
-        finally:
-            kernel32.LocalFree(descriptor)
+            try:
+                if not advapi32.SetFileSecurityW(path, _DACL | _PROTECTED_DACL, descriptor):
+                    raise ctypes.WinError(ctypes.get_last_error())
+            finally:
+                kernel32.LocalFree(descriptor)
         os.write(handle, os.urandom(KEY_BYTES))
         os.fsync(handle)
         made = True
-    except OSError as e:
-        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
     finally:
         os.close(handle)
         if not made:

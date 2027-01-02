@@ -8,7 +8,7 @@ values, `machine.json` in the home, where in an installed folder a version's Pyt
 line a version's `--check` prints of the libraries, which of two versions is newer (`newer`, by VERSION_NAME's
 STAMP), where the programs an install runs are (`program`: gh and uv), how this platform spells a program's file and a
 lock's name (`program_file`, `lock_name`), and where the installer drops the release the
-host installs at a start (DROP).
+host installs at a start (DROP), and the server's key (KEY_FOLDER).
 
 machine.json is the owner's, copied from their private repository (its values are no product's): nothing in TagPup
 writes it, no route and no job. Its keys:
@@ -47,6 +47,12 @@ ZIP = "TagPup-%s.zip"
 #: that zip. The host installs one at a start by that code's scripts/install_app.py (tagpup.deploy.host). Only the
 #: installer's elevated run writes or removes them (scripts/Install-TagPup.ps1); the service's account only reads them.
 DROP, DROP_CODE = "drop", "code"
+#: In the tools folder: the folder of the key a server seals its secrets by (tagpup.core.sealing), which only the
+#: installer's elevated run makes (scripts/Install-TagPup.ps1, with rights of its own: the service's account reads it,
+#: Users do not), the key's file in it (made by scripts/install_app.py --service), and the variable the host names it to
+#: its server by. tagpup.core.sealing spells the three again (this package imports the standard library alone):
+#: tests/test_the_key_file_on_windows.py holds them equal, and to the ps1's.
+KEY_FOLDER, KEY_NAME, KEY_VARIABLE = "key", "tagpup-key", "TAGPUP_KEY"
 #: In the installed folder: held by every install while it writes the versions folder (a checkout's install,
 #: scripts/install_app.py; a release's, tagpup.deploy.install, at `release.take` and at the prune, never over an
 #: environment's build; tagpup.deploy.release.take runs only under it).

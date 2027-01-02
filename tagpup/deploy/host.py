@@ -247,6 +247,8 @@ def environment(installed, home, machine, tools, environ=None, container=IN_A_CO
     given.update({"PATH": os.pathsep.join(folders + system),
                   "UV_PYTHON_INSTALL_DIR": os.path.join(tools, UV_PYTHON), "UV_PYTHON_PREFERENCE": UV_PYTHON_PREFERENCE,
                   "UV_CACHE_DIR": os.path.join(installed, UV_CACHE)})
+    if not container:   # the server's key, the installer's (a container's is its compose secret, sealing.KEY_FILE)
+        given[deploy.KEY_VARIABLE] = os.path.join(tools, deploy.KEY_FOLDER, deploy.KEY_NAME)
     if container:   # no bytecode beside a version's files: its start removes what another Python wrote
         given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
                       "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1",
