@@ -329,6 +329,17 @@ function Get-ZipVersion([string]$zip) {
     } finally { $archive.Dispose() }
 }
 
+# Whether the entry `entry` of a verified zip holds `text` (false when it has no such entry).
+function Test-ZipHolds([string]$zip, [string]$entry, [string]$text) {
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    try {
+        $found = $archive.GetEntry($entry)
+        if (-not $found) { return $false }
+        $reader = New-Object IO.StreamReader($found.Open())
+        try { return $reader.ReadToEnd().Contains($text) } finally { $reader.Dispose() }
+    } finally { $archive.Dispose() }
+}
+
 # uv.exe from its pinned zip into <Tools>' root, as Put-Pinned puts a folder: the one there moved aside, never
 # overwritten (the service's update may be running it: a program running can be moved), when it is not those bytes.
 function Put-File([string]$zip, [string]$entry, [string]$to) {
@@ -653,27 +664,34 @@ function Set-Home([string]$folder, [string]$what) {
 # The gMSA `name` as the domain has it (the ActiveDirectory module, a domain controller's own): its name as the service
 # manager spells it (DOMAIN\name$), its SID, its object class, its service principal names, each kind of delegation
 # (unconstrained, protocol transition, the services it may delegate to, the accounts that may act for others to it), the
-# groups it is a member of (MemberOf: its primary group, Domain Computers, is not among them), and whether this computer
-# may use it (Test-ADServiceAccount). One the domain does not answer stops the run.
+# groups it is a member of (MemberOf: its primary group is not among them) and its primary group's RID, the accounts
+# that may read its password (PrincipalsAllowedToRetrieveManagedPassword, as distinguished names) and this computer's
+# own distinguished name, and whether this computer may use it (Test-ADServiceAccount). One the domain does not answer
+# stops the run.
 function Get-ServiceAccountFacts([string]$name) {
     try {
         Import-Module ActiveDirectory -ErrorAction Stop
         $found = Get-ADServiceAccount -Identity $name -ErrorAction Stop -Properties ServicePrincipalNames,
             TrustedForDelegation, TrustedToAuthForDelegation, 'msDS-AllowedToDelegateTo',
-            'msDS-AllowedToActOnBehalfOfOtherIdentity', MemberOf
+            'msDS-AllowedToActOnBehalfOfOtherIdentity', MemberOf, PrimaryGroupID, PrincipalsAllowedToRetrieveManagedPassword
         $usable = [bool](Test-ADServiceAccount -Identity $name -ErrorAction Stop)
         $said = $found.SID.Translate([Security.Principal.NTAccount]).Value
+        $computer = (Get-ADComputer -Identity $env:COMPUTERNAME -ErrorAction Stop).DistinguishedName
     } catch {
         Stop-Install "the domain did not say what $name (-ServiceAccount) is (Get-ADServiceAccount -Identity $name): $($_.Exception.Message)"
     }
     return [pscustomobject]@{ Name = $said; Sid = "$($found.SID)"; Class = "$($found.ObjectClass)"
         Spns = @($found.ServicePrincipalNames); Unconstrained = [bool]$found.TrustedForDelegation
         Transition = [bool]$found.TrustedToAuthForDelegation; DelegatesTo = @($found.'msDS-AllowedToDelegateTo')
-        ActedFor = [bool]$found.'msDS-AllowedToActOnBehalfOfOtherIdentity'; Groups = @($found.MemberOf); Usable = $usable }
+        ActedFor = [bool]$found.'msDS-AllowedToActOnBehalfOfOtherIdentity'; Groups = @($found.MemberOf)
+        PrimaryGroup = [int]$found.PrimaryGroupID; Retrievers = @($found.PrincipalsAllowedToRetrieveManagedPassword)
+        Computer = "$computer"; Usable = $usable }
 }
 # On a domain controller, the gMSA -ServiceAccount names, judged before anything is written: a group-managed service
 # account, no service principal name (anyone in the domain could ask a ticket for it), no delegation of any kind, in no
-# group (what a group grants is the domain's to widen), usable by this computer. Refused, each reason with its command;
+# group (what a group grants is the domain's to widen) and its primary group Domain Computers (515), its password read
+# by this computer alone (another that reads it acts as the account), usable by this computer. Refused, each reason with
+# its command;
 # else $Account and $AccountSid become its name and SID, which the home's rights, the XML and the service take.
 function Read-ServiceAccount([string]$name) {
     $facts = Get-ServiceAccountFacts $name
@@ -689,6 +707,13 @@ function Read-ServiceAccount([string]$name) {
     if (@($facts.DelegatesTo).Count) { $why += "it may delegate to $(@($facts.DelegatesTo) -join ', '): Set-ADServiceAccount -Identity $name -Clear msDS-AllowedToDelegateTo" }
     if ($facts.ActedFor) { $why += "other accounts may act for users to it: Set-ADServiceAccount -Identity $name -PrincipalsAllowedToDelegateToAccount `$null" }
     foreach ($group in @($facts.Groups)) { $why += "it is a member of $group`: Remove-ADGroupMember -Identity '$group' -Members '$($facts.Sid)'" }
+    if ($facts.PrimaryGroup -ne 515) {
+        $why += "its primary group is not Domain Computers (primaryGroupID $($facts.PrimaryGroup)): Add-ADGroupMember -Identity 'Domain Computers' -Members '$($facts.Sid)'; Set-ADServiceAccount -Identity $name -Replace @{primaryGroupID=515}"
+    }
+    $others = @(@($facts.Retrievers) | Where-Object { $_ -ne $facts.Computer })
+    if ($others.Count) {
+        $why += "accounts other than this computer may read its password, and so act as it ($($others -join '; ')): Set-ADServiceAccount -Identity $name -PrincipalsAllowedToRetrieveManagedPassword '$env:COMPUTERNAME$'"
+    }
     if (-not $facts.Usable) {
         $why += "this computer may not use it (Test-ADServiceAccount): Set-ADServiceAccount -Identity $name -PrincipalsAllowedToRetrieveManagedPassword '$env:COMPUTERNAME$'"
     }
@@ -933,7 +958,11 @@ if ($Controller) {
 # The step a domain controller's run cannot take, said on every one: its policy is the domain's.
 $LogOnRight = ("$Account needs 'Log on as a service' in the Default Domain Controllers Policy (Group Policy Management: " +
                "Computer Configuration > Policies > Windows Settings > Security Settings > Local Policies > User Rights " +
-               "Assignment > Log on as a service, add $Account), then gpupdate /force")
+               "Assignment > Log on as a service). The policy's list replaces this controller's own: when the policy " +
+               "defines the right, add $Account to it; when not, first read who holds it here (secedit /export /areas " +
+               "USER_RIGHTS /cfg <a file>, its SeServiceLogonRight line) and define it with each of them kept, " +
+               "NT SERVICE\ALL SERVICES among them, and $Account added, or every service running as one of them no " +
+               "longer starts; then gpupdate /force")
 # What the home grants, said as it is: an unelevated run gives the account itself full control.
 $HomeGranted = if ($Owner.Value -eq 'S-1-5-32-544') { "Administrators, SYSTEM and $Account alone" } else {
     "Administrators, SYSTEM, $(Get-Name $Owner) and $Account alone: this PowerShell is not run as administrator" }
@@ -1091,6 +1120,13 @@ try {
         $tag = $named
         if ($name -cne ($ZipName -f $tag)) {
             Stop-Install "$name is version $tag's zip under another name: give it as $($ZipName -f $tag), as the release publishes it"
+        }
+        # Its install_app.py names the gMSA in the service's XML (step 6): a release made before that cannot, on a
+        # domain controller, and is said so before it is dropped.
+        if ($Controller -and -not (Test-ZipHolds $zip 'scripts/install_app.py' '"--account-sid"')) {
+            Stop-Install ("release $tag is older than a domain controller's install: its install_app.py cannot name the " +
+                          "group-managed service account in the service's XML (--account): give a newer release, " +
+                          "-Channel prerelease while none is GitHub's latest, or -Release <its zip>")
         }
     }
 

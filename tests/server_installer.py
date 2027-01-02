@@ -188,10 +188,13 @@ GMSA_FACTS = re.compile(r"^function Get-ServiceAccountFacts\(.*?^}\n", re.M | re
 GMSA_STANDIN = ("function Get-ServiceAccountFacts([string]$name) {\n"
                 "    return Get-Content -LiteralPath $env:TEST_GMSA -Raw | ConvertFrom-Json\n}\n")
 #: The gMSA the owner made by the guide, as the domain answers for it: its name as the service manager spells it, its
-#: SID, its class, no service principal name, no delegation, in no group, usable by this computer.
+#: SID, its class, no service principal name, no delegation, in no group but its primary one (Domain Computers), its
+#: password read by this computer alone, usable by this computer.
+COMPUTER = "CN=PICTURES,OU=Domain Controllers,DC=example,DC=test"
 GMSA = {"Name": "EXAMPLE\\tagpup-svc$", "Sid": "S-1-5-21-1444444444-1555555555-1666666666-1105",
         "Class": "msDS-GroupManagedServiceAccount", "Spns": [], "Unconstrained": False, "Transition": False,
-        "DelegatesTo": [], "ActedFor": False, "Groups": [], "Usable": True}
+        "DelegatesTo": [], "ActedFor": False, "Groups": [], "PrimaryGroup": 515, "Retrievers": [COMPUTER],
+        "Computer": COMPUTER, "Usable": True}
 #: Each item under a folder: its path there, its owner and its rights (SDDL), as Windows reads them.
 RIGHTS = (r"$root = $args[0]; foreach ($item in @(Get-Item -LiteralPath $root -Force) + "
           r"@(Get-ChildItem -LiteralPath $root -Recurse -Force)) { $acl = Get-Acl -LiteralPath $item.FullName; "
