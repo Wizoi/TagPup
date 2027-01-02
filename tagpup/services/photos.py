@@ -1604,7 +1604,8 @@ def empty_deleted(library, item=None, seen=None):
     the owner confirmed saw (`seen`, its digest). Under the lock of changes of photo files (a delete keeps nothing in it
     meanwhile, and two Empties are one after the other), the bin is listed again and only what that listing gives is
     removed (recycle_bin.remove_deleted): nothing a page spells as a path, no link followed, under the library's own
-    roots only; else refused, CONFLICT, nothing removed (DELETED_CHANGED, DELETED_GONE), and no run recorded. What it
+    roots only (an `item`: its own day alone listed, so a Remove of one file holds the lock for that day's walk); else
+    refused, CONFLICT, nothing removed (DELETED_CHANGED, DELETED_GONE), and no run recorded. What it
     removed is one run of job_runs.EMPTIED (DELETED_NOT_BEGUN when it cannot be claimed): who emptied it is the run's
     actor, as every run's is (file_journal.made_by), and its note its counts. Not journaled: no row of the library
     changes.
@@ -1612,7 +1613,7 @@ def empty_deleted(library, item=None, seen=None):
     open, their disk stopped answering), `away` (roots not listed). Raises as `deleted` does."""
     keeping = keeping_of(library)
     with file_changes.exclusively():
-        listing = recycle_bin.deleted_files(keeping)
+        listing = recycle_bin.deleted_files(keeping, None if item is None else (item[0], item[2]))
         if item is None:
             chosen = listing.files
             if seen != listing.seen:

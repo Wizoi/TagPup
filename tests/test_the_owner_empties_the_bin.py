@@ -126,6 +126,25 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
             conn.close()
         self.assertIsNone(who, "who emptied it is the run's actor alone: this PC's door is none")
 
+    def test_a_remove_of_one_file_walks_only_its_own_day_while_every_file_change_waits(self):
+        # A bin of many days on a share: removing one file holds the lock of photo file changes for its day alone.
+        with mock.patch.object(recycle_bin.time, "time", lambda: NOW - 2 * DAY):
+            self.deleted("IMG_0001.jpg")
+        self.deleted("IMG_0002.jpg")
+        older = next(f for f in self.listed()["files"] if f["day"] != self.day)
+        listed, looked = shares.listing, []
+
+        def looking(folder):
+            looked.append(os.path.relpath(folder, self.kept))
+            return listed(folder)
+
+        with mock.patch.object(shares, "listing", looking):
+            result = photo_actions.empty_deleted(self.library, tuple(older[key] for key in ("root", "top", "day", "path",
+                                                                                           "size")))
+        self.assertEqual((1, 1), (result.attempted, result.changed), result.message())
+        self.assertEqual([], [folder for folder in looked if folder.startswith(self.day)], "the other day never walked")
+        self.assertEqual(["%s/2026 Harbour/IMG_0002.jpg" % self.day], self.kept_files())
+
     def test_empty_all_removes_every_file_and_the_folders_they_leave(self):
         self.deleted("IMG_0001.jpg", "IMG_0002.jpg")
         self.deleted("IMG_0003.jpg", folder="2026 Harbour/Boats")

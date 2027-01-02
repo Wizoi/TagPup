@@ -493,20 +493,24 @@ def _day_files(kept, day, keeping):
         return []
 
 
-def deleted_files(keeping):
+def deleted_files(keeping, only=None):
     """What the kept folders of `keeping`'s roots hold (deleted_folders: this library's tops only, so the outer library
     of a nested pair never lists the inner's), every regular file of each day folder the expiry would look at, by
     bounded listings (shares.listing), lstat, no link followed and no other filesystem walked into: a DeletedListing. A
     root that does not answer, or a kept folder whose listing fails or does not answer, is in `away`, its files not
-    listed and never taken as gone. Reads, never removes."""
+    listed and never taken as gone. `only`, a (root, day) of a Deleted: that day's folders alone are walked, as an
+    Empty of one file asks under the lock of changes of photo files. Reads, never removes."""
     found, away = deleted_folders(keeping.roots, keeping.others)
     away, files = list(away), []
     for kept in found:
+        if only is not None and kept.root != only[0]:
+            continue
         try:
             listed = shares.listing(kept.folder)
             if listed is shares.UNANSWERED:
                 raise OSError("its disk did not answer")
-            files += [each for day in listed for each in _day_files(kept, day, keeping)]
+            files += [each for day in listed if only is None or day.name == only[1]
+                      for each in _day_files(kept, day, keeping)]
         except FileNotFoundError:
             continue                      # the kept folder gone since the look: it holds nothing
         except OSError:
