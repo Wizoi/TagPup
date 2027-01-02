@@ -55,6 +55,7 @@ ALLOWED = {
     # Writes that touch nothing the plan reads.
     "/api/databases/create": "makes another library",
     "/api/settings": "the library's settings; they apply to the next index or Suggest, not to names already read",
+    "/api/deleted/empty": "removes only files in the TagPup bin, no row, name, face or tag",
     "/api/usage": "the home's usage file (tagpup.services.usage), never the library: no face, tag or photo",
     "/api/collections/create": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",
     "/api/collections/rename": "a person's collection in the home's collections file (tagpup.services.collections), never the library: no face, tag or photo",

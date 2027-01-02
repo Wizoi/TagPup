@@ -608,10 +608,13 @@ class InALibraryWithARoot(RemoteDoor):
                 reply = client.post("/library/api/library/bulk-edit", base_url=REMOTE, headers=SIGNED,
                                     json={"op": op, "selection": {"ids": [self.photo_id]}, "params": {}})
                 self.assertEqual((403, auth.NOT_YOUR_ROLE), (reply.status_code, reply.get_json()["error"]))
-        for method, path in (("POST", "/library/api/photo/delete"), ("GET", "/library/api/settings")):
+        # The admin's alone: a delete, the settings, and TagPup's bin, whose Empty removes for good what could be put back.
+        for method, path, body in (("POST", "/library/api/photo/delete", {}), ("GET", "/library/api/settings", None),
+                                   ("GET", "/library/api/deleted", None),
+                                   ("POST", "/library/api/deleted/empty", {"all": True, "seen": "0" * 32})):
             with self.subTest(path=path):
-                reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED, json={})
-                self.assertEqual(403, reply.status_code)
+                reply = client.open(path, method=method, base_url=REMOTE, headers=SIGNED, json=body)
+                self.assertEqual(403, reply.status_code, reply.get_data(as_text=True))
 
     def test_a_contributor_follows_suggest_and_the_index_in_a_folder_the_library_holds(self):
         client, _ = self.signed_in("tern")

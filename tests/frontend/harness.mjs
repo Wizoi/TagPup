@@ -716,7 +716,9 @@ export class FakeServer {
         // The selection panel's Collections (collections-add.js): a person with none, unless a test answers it.
         || (/\/api\/collections(\?|$)/.test(url) ? { body: { success: true, collections: [], shared: [] }, status: 200 } : undefined)
         // Which cards are hearted (favorite.js): none, unless a test answers it.
-        || (/\/api\/collections\/favorites\?/.test(url) ? { body: { success: true, hearted: [] }, status: 200 } : undefined);
+        || (/\/api\/collections\/favorites\?/.test(url) ? { body: { success: true, hearted: [] }, status: 200 } : undefined)
+        // What TagPup's bin keeps (Settings' Deleted photos group, settings-deleted.js): nothing, unless a test answers it.
+        || (/\/api\/deleted$/.test(url) ? { body: { success: true, files: [], count: 0, bytes: 0, cut: false, away: [], seen: "" }, status: 200 } : undefined);
       const headers = (route && route.headers) || {};
       const reply = (sent) => {
         const { status, body: payload } = sent && sent[ANSWER] ? sent[ANSWER] : { status: route ? route.status : 200, body: sent };

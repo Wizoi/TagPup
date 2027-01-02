@@ -142,7 +142,9 @@ Uncuttable for L9: owner, 2027-01-01, "mark it uncuttable": the compose test rea
 - **Past the age, removed for good**: at each delete (under `file_changes.exclusively`, before the cap is judged) and
   daily as a `SAFETY` job beside snapshots (`jobs/recurring.py`), per library over its own roots. It removes only a
   day folder directly under a kept folder at a `<top>` inside one of the library's own roots, whose name parses, is in
-  the past by `keep_days`, and whose own modified time is older than `keep_days`; `lstat` on each part, following no
+  the past by `keep_days`, and whose own modified time is older than `keep_days`, both asked in one place,
+  `recycle_bin._goes`, which the listing's "goes" asks too (an Empty of one file, or a file put back by hand, moves the
+  day folder's time, and the day it goes with it; B3's review, 2027-01-01); `lstat` on each part, following no
   link or junction, the same `st_dev` as the root; a root that does not answer is skipped, never "empty". Counts go
   to `job_runs`. A server clock set far ahead still expires early: said, not defended. Two libraries on one root
   location: no live instance (0), no rule written for it. A nested root's kept folder is never counted or expired by
@@ -174,12 +176,18 @@ Uncuttable for L9: owner, 2027-01-01, "mark it uncuttable": the compose test rea
   root-location pairs across two libraries, 0 locations held by two, counted 2027-01-01). The listing is
   `recycle_bin`'s one function above, cut and said "at least" when its bound is reached, `lstat`, no link followed; the
   remover is B1's expiry remover with a selector (past the age, one item, all), no second deleter, under
-  `file_changes.exclusively`, never `db.lock_for`; a thin service beside the delete's in `services/photos.py`.
+  `file_changes.exclusively`, never `db.lock_for`; a thin service beside the delete's in `services/photos.py`. The
+  remover, `recycle_bin._remove_tree`, hands back what it removed when it stops part-way (a share that stops
+  answering), so the run, the reply and the kept folder's sum say what went; a Remove of one file lists only its own
+  day folder under the lock. The page reads the bin again with each read of its settings (`settings.js`
+  `readSettings`), so a save of the days shows the new "goes" (B3's review, 2027-01-01).
   `GET /api/deleted` and `POST /api/deleted/empty`, both ADMIN as `/api/photo/delete` and `/api/settings` are
-  (`web/auth.py`); an item is named by root name, day and relative path, never a native path, and `..`, a link or a
-  path outside a kept folder is refused. Not journaled and no INTERNAL change: no row of the library changes, and a
+  (`web/auth.py`); an item is named by its root folder as the library's settings give it (the `library.roots` line the
+  admin already reads at `/api/settings`: a line has no name), its top, day and relative path, matched by equality
+  against the server's own listing and never joined into a path, so `..`, a link or a path outside a kept folder is
+  refused (B3's review, 2027-01-01). Not journaled and no INTERNAL change: no row of the library changes, and a
   crash part-way leaves fewer files, which the next listing shows; who emptied and how many go to one `job_runs` row
-  with its actor, as the expiry's counts do. The reply lists again and says "removed N". Restore stays by hand.
+  (`services/job_runs.EMPTIED`), who in its `actor` alone and how many in its counts and note, as the expiry's counts do. The reply lists again and says "removed N". Restore stays by hand.
 - **Restore** is by hand (the relative path is kept); the next sync indexes the file as new. Items already in the
   Windows Recycle Bin stay there (no migration).
 - **Clips**: no copy, so a clip is an ordinary file against the cap; the poster and playable copy are the library's
