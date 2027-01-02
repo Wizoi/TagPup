@@ -183,6 +183,21 @@ class TheDesktopsKey(OnTheOwnersPC):
             self.assertEqual(whole, sealing._key(), "waited for, never refused with 'remove it'")
         self.assertEqual([True], looked)
 
+    def test_a_short_key_stamped_ahead_of_the_clock_is_waited_for_no_longer_than_one_being_made(self):
+        os.makedirs(os.path.dirname(self.key))
+        with open(self.key, "wb") as handle:   # a make stopped part way while the PC's clock was ahead
+            handle.write(os.urandom(16))
+        ahead = time.time() + 3600
+        os.utime(self.key, (ahead, ahead))
+        clock = [0.0]
+
+        def slept(seconds):
+            clock[0] += seconds
+            self.assertLess(clock[0], sealing.MAKING_SECONDS + 1, "waiting past the time a make takes")
+        with mock.patch.object(sealing, "time", types.SimpleNamespace(monotonic=lambda: clock[0], time=time.time,
+                                                                       sleep=slept)):
+            self.assertEqual(sealing.WINDOWS_NOT_32_BYTES % self.key, sealing.refusal())
+
     def test_a_key_cut_short_given_to_users_or_a_folder_refuses_with_its_fix(self):
         os.makedirs(os.path.dirname(self.key))
         with open(self.key, "wb") as handle:   # a make stopped part way, had it written at the key's name

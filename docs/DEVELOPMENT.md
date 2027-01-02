@@ -191,7 +191,7 @@ run in a window that is not elevated, and writes that window's command beside th
 3. Check the installer before running it: `gh attestation verify <assets>\Install-TagPup.ps1 --repo
    <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/heads/main
    --deny-self-hosted-runners`, and its `Get-FileHash` against `SHA256SUMS`.
-4. In an administrator's PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File
+4. In an administrator's PowerShell of the account step 5's window is (the key is granted to it alone): `powershell -NoProfile -ExecutionPolicy Bypass -File
    <assets>\Install-TagPup.ps1 -TagPupHome <home> -Repo <owner>/<repo> -Channel prerelease -Tools <tools> -Release
    <assets>\TagPup-<tag>.zip -Port 8190 -NoService -WhatIf`, then again without `-WhatIf`. 8190, not 8090: the
    installed TagPup answers there (the installer says what answers on the port).

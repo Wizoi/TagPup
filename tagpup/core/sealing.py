@@ -178,7 +178,8 @@ def _key():
     except FileNotFoundError:
         deadline = time.monotonic() + (0 if _make(path) else MAKING_SECONDS)
     except _Short as e:
-        left = MAKING_SECONDS - (time.time() - e.written)
+        # Never longer than a make takes: a file stamped ahead of the clock is not one being written for an hour.
+        left = min(MAKING_SECONDS - (time.time() - e.written), MAKING_SECONDS)
         if left <= 0:
             raise
         deadline = time.monotonic() + left
