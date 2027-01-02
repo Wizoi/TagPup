@@ -67,7 +67,13 @@ as the program on --host-python (the base Python), with the installed folder (--
 folder, the repository and channel (--repo, required, and --channel) and the SID of the service's own account, NT
 SERVICE\\TagPup, the one account the host runs as; on a domain controller the group-managed service account the
 installer names instead (--account and --account-sid, its name and SID, which the installer read from the domain and
-registers the service as). It makes the server's key, 32 random bytes, in `<tools>\\key\\` (tagpup.deploy.KEY_FOLDER),
+registers the service as). At every run it writes the trust folder, `<tools>\\trust\\` (tagpup.deploy.TRUST): the
+Sigstore trust root `gh attestation trusted-root` gives (`<tools>\\gh\\gh.exe` by its full path, with an empty gh config
+folder of its own there), and signer.json naming --repo and its release workflow, as deploy/container/bake.py writes an
+image's; each written to a file of its own in that folder and renamed into place, so the host and an install read the
+old file or the new one whole and the rights are the folder's, `<tools>`' own. The host and an update verify a release
+offline against them (tagpup.deploy.attestation); a trust root gh does not give stops the run, the old files kept. It
+makes the server's key, 32 random bytes, in `<tools>\\key\\` (tagpup.deploy.KEY_FOLDER),
 whose rights Install-TagPup.ps1 gave (tagpup.core.sealing.put_installers_key): once, a key there kept. --to and --home are only named there: nothing under either is read,
 locked or written, since the service's account writes both and an administrator's run never does. A tools folder a
 program is not in is refused, nothing written. It registers no service and never runs WinSW. --no-service (the
@@ -78,10 +84,12 @@ service's account.
 """
 import argparse
 import datetime
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from xml.etree import ElementTree
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -98,6 +106,7 @@ from tagpup import deploy  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
     CHANNELS, ENVS, INSTALL_LOCK, MACHINE_FILE, MachineError, environments, machine, release)
 from tagpup.deploy import account as account_judge  # noqa: E402
+from tagpup.deploy import attestation  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.deploy.install import leave_what_is_open, remove_versions, to_remove, versions  # noqa: E402
 
@@ -629,14 +638,55 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
     os.replace(part, target)
 
 
+#: In the tools folder's trust folder: the empty gh config folder `gh attestation trusted-root` runs with (no account's
+#: sign-in, host or alias is read).
+GH_CONFIG = "gh-config"
+
+
+def _put_whole(folder, name, text):
+    """Write `text` to `folder`'s file `name`: to a file made in that folder (its rights the folder's), then renamed over
+    it, so a reader finds the old file or the new one whole."""
+    handle, part = tempfile.mkstemp(prefix=name + ".", suffix=".part", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        os.replace(part, os.path.join(folder, name))
+    except BaseException:
+        if os.path.lexists(part):
+            os.remove(part)
+        raise
+
+
+def put_trust(tools, repo, run=None):
+    """Write the tools folder's trust files (the module's doc): trusted_root.jsonl, from `<tools>`' gh by its full path,
+    then signer.json naming `repo`. Unavailable, the old files kept, when gh gives no trust root; OSError when one
+    cannot be written."""
+    folder = os.path.join(tools, deploy.TRUST)
+    config = os.path.join(folder, GH_CONFIG)
+    os.makedirs(config, exist_ok=True)
+    gh = os.path.join(tools, dict(hosts.PROGRAMS)["gh"], deploy.program_file("gh"))
+    try:
+        done = (run or processes.run)([gh, "attestation", "trusted-root"], capture_output=True, text=True,
+                   timeout=attestation.GH_SECONDS, env=dict(os.environ, GH_CONFIG_DIR=config),
+                   stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise Unavailable("%s could not be run for the trust root (%s)" % (gh, type(e).__name__)) from None
+    if done.returncode or not (done.stdout or "").strip():
+        said = (done.stderr or "").strip().splitlines()
+        raise Unavailable("%s gave no trust root%s" % (gh, ": " + said[-1] if said else ""))
+    _put_whole(folder, attestation.TRUST_ROOT, done.stdout)
+    _put_whole(folder, attestation.SIGNER, json.dumps({"repo": repo,
+                                                       "signer": "%s/%s" % (repo, attestation.SIGNER_WORKFLOW)}))
+
+
 def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
                     get=https_json.download, tools=None, repo=None, channel=CHANNELS[0], name=None, no_service=False,
-                    account=None):
+                    account=None, run=None):
     """`install_app.py --service` (the module's doc): the exit code. It writes in the tools folder `tools` alone (the
     programs of tagpup.deploy.host.PROGRAMS there); the installed folder `destination` and the home `home` are only
     named in the XML. `name`: the version this code is (its VERSION.txt). `no_service`: --no-service. `account`: the
     (name, SID) of the gMSA a domain controller's service runs as (--account, --account-sid), else None: its virtual
-    account."""
+    account. `run` runs gh, for the trust root (processes.run when None)."""
     name = name or tagpup_config.code_version(REPO_ROOT)
     if account and not account[1].startswith(account_judge.AN_ACCOUNT):
         say("Nothing was written: --account-sid %s is not a domain account's SID (%s...), which a group-managed "
@@ -676,6 +726,9 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     say("account      %s (%s): the one account the host runs as%s" % (
         who, sid, ", the group-managed service account of this domain controller" if account else ""))
     say("runs         %s" % subprocess.list2cmdline(command))
+    trust = os.path.join(tools, deploy.TRUST)
+    say("trust        %s  (%s and %s naming %s's release workflow, written again: what the service verifies a "
+        "release against, offline)" % (trust, attestation.TRUST_ROOT, attestation.SIGNER, repo))
     key = os.path.join(tools, deploy.KEY_FOLDER, deploy.KEY_NAME)
     say("key          %s  (the one the server seals its secrets by: made when none is there, one there kept)" % key)
     if not apply:
@@ -686,6 +739,13 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     except (Refused, Unavailable) as e:
         say("Nothing was written: %s." % e)
         return 1
+    try:
+        put_trust(tools, repo, run)
+    except (Unavailable, OSError) as e:
+        say("The trust root was not refreshed, the files there before kept, and the host and the service's XML not "
+            "written: %s. Run this again when gh can reach Sigstore." % e)
+        return 1
+    say("trust        %s  (written)" % trust)
     try:
         hosts.put_bootstrap(REPO_ROOT, tools, name)
     except OSError as e:

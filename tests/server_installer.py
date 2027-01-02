@@ -101,7 +101,8 @@ print("uv 0.11.24")
 '''
 #: gh as the installer and install_app.py run it, as the test's TEST_GH says: signed in, the attestation as `attest`
 #: says (0 passes), the releases `tags` names listed newest first by GitHub's order, the one `tag` names GitHub's
-#: latest, served from `assets`.
+#: latest, served from `assets`; the trust root `trust_root` says (None: Sigstore not reached), each run of it noted in
+#: `trusts` (the gh run, its GH_CONFIG_DIR and what that folder held).
 GH = '''import json, os, shutil, sys
 args = sys.argv[1:]
 given = json.load(open(os.environ["TEST_GH"], encoding="utf-8"))
@@ -117,10 +118,21 @@ elif args[:2] == ["release", "download"]:   # as gh does: a pattern no asset mat
     for name in wanted:
         if os.path.exists(os.path.join(given["assets"], name)):
             shutil.copyfile(os.path.join(given["assets"], name), os.path.join(args[args.index("--dir") + 1], name))
+elif args[:2] == ["attestation", "trusted-root"]:
+    config = os.environ.get("GH_CONFIG_DIR", "")
+    with open(given["trusts"], "a", encoding="utf-8") as log:
+        log.write(json.dumps([sys.argv[0], config, sorted(os.listdir(config)) if os.path.isdir(config) else None])
+                  + chr(10))
+    if given["trust_root"] is None:
+        print("Error: failed to fetch the trusted root: tuf-repo-cdn.sigstore.dev did not answer", file=sys.stderr)
+        sys.exit(1)
+    print(given["trust_root"])
 elif args[:1] == ["attestation"] and given["attest"]:
     print("Error: verifying with issuer: no attestation matched")
     sys.exit(given["attest"])
 '''
+#: The trust root the stand-in gh gives by default.
+TRUST_ROOT = '{"mediaType": "application/vnd.dev.sigstore.trustedroot+json;version=0.1", "a": "stand-in"}'
 FFMPEG = "import os, sys\nopen(os.environ['TEST_RAN_LOG'], 'a').write(sys.argv[0] + chr(10))\nprint('ffmpeg a-stand-in')\n"
 #: The service manager as the installer runs it (sc.exe), on the service the test's TEST_SC holds (None: none
 #: registered), answering as sc.exe does: qc's and qprivs' lines, 1060 for a service there is not. Its state (1 STOPPED,
@@ -539,8 +551,8 @@ class Installer(unittest.TestCase):
         self.bin, self.tools = (os.path.join(root, name) for name in ("bin", "tools"))
         self.python = os.path.join(self.tools, "python", "cpython-3.11.9-windows-x86_64-none", "python.exe")
         logs = os.path.join(root, "logs")
-        self.uv_log, self.gh_log, self.py_log, self.ran_log = (
-            os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt"))
+        self.uv_log, self.gh_log, self.py_log, self.ran_log, self.trusts = (
+            os.path.join(logs, name) for name in ("uv.jsonl", "gh.jsonl", "py.txt", "ran.txt", "trusts.jsonl"))
         os.makedirs(logs)
         self.gh_json, self.sc_json, self.sc_log = (os.path.join(root, name) for name in ("gh.json", "sc.json",
                                                                                          os.path.join("logs", "sc.jsonl")))
@@ -563,10 +575,10 @@ class Installer(unittest.TestCase):
                                             os.path.dirname(POWERSHELL)])
         self.env["PSModulePath"] = OWN_MODULES
 
-    def gh(self, tag=None, tags=(), assets=None, attest=0):
+    def gh(self, tag=None, tags=(), assets=None, attest=0, trust_root=TRUST_ROOT):
         with open(self.gh_json, "w", encoding="utf-8") as handle:
             json.dump({"log": self.gh_log, "tag": tag or self.version, "tags": list(tags), "assets": assets or self.out,
-                       "attest": attest}, handle)
+                       "attest": attest, "trust_root": trust_root, "trusts": self.trusts}, handle)
 
     def sc(self, refuse=None, state=1, starts_to=4, pending=0, **service):
         """The service the stand-in service manager holds: none, or one of `service` over the installer's own, in

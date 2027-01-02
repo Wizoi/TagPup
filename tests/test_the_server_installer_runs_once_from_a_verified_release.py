@@ -180,7 +180,7 @@ class TheInstallRunsOnce(Installer):
         self.assertEqual([["--version"], ["python", "install", environments.PYTHON, "--no-bin"],
                           ["python", "find", environments.PYTHON]], self.logged(self.uv_log),
                          "uv's pinned version, then its Python: no environment built, the service's account builds it")
-        attested = [args for args in self.logged(self.gh_log) if args[:1] == ["attestation"]]
+        attested = [args for args in self.logged(self.gh_log) if args[:2] == ["attestation", "verify"]]
         copy = attested[0][2]
         self.assertEqual((self.env["TEMP"], os.path.basename(self.zip)),
                          (os.path.dirname(os.path.dirname(os.path.dirname(copy))), os.path.basename(copy)),
