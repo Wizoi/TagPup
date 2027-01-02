@@ -562,7 +562,8 @@ class TheReleasesContainerSmoke(unittest.TestCase):
         self.assertEqual(["type=volume", "type=volume", "type=volume", "type=bind", "type=bind"],
                          [m.split(",")[0] for m in flag(tagpup, "--mount")])
         self.assertEqual(["models:%s:ro" % compose.MODELS],
-                         [v for v in service["volumes"] if isinstance(v, str) and v.startswith("models:")])
+                         [mount for mount in service["volumes"]
+                          if isinstance(mount, str) and mount.startswith("models:")])
         self.assertEqual([",readonly"], [m[-9:] for m in flag(tagpup, "--mount") if "target=" + compose.MODELS in m],
                          "I138: TagPup mounts the models volume read-only, as compose's")
         self.assertTrue(flag(tagpup, "--mount")[-1].endswith(",readonly"), "the key as a secret is: read-only")
@@ -599,7 +600,7 @@ class TheReleasesContainerSmoke(unittest.TestCase):
         self.assertEqual(["type=volume,source=tagpup-smoke-4242-models,target=" + compose.MODELS,
                           "type=bind,source=%s,target=%s,readonly" % (drop, compose.DROP)], flag("--mount"),
                          "the volume TagPup then mounts read-only, and the drop; no app, home, photos or key")
-        self.assertEqual([], os.listdir(drop), "set-up's drop folder, empty")
+        self.assertTrue(os.path.isdir(drop), "set-up's drop folder (set-up makes it empty: TheModelsMount)")
         self.assertEqual([fill["entrypoint"][0]], flag("--entrypoint"))
         self.assertEqual([values["IMAGE"]] + fill["entrypoint"][1:], models[-len(fill["entrypoint"]):])
         self.assertTrue(all(value.endswith("4242") for value in flag("--name")), "the run's id")
