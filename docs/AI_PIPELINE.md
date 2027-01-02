@@ -16,7 +16,16 @@ not followed.
 | Vector | 1,152 floats a photo; a clip five, frame 0 in `embeddings`, frames 1 to 4 in `embedding_frames` | 512 floats a face, in `face_embeddings` under the model's key |
 | Set by | the library's settings `model.name`, `model.pretrained` and the framing settings (`services.settings.PHOTO_MODEL`), which together are the key its vectors are kept under (`store.embeddings.model_key`) | the library's `faces.model`, `scrfd-adaface`, the one value the rule allows (`validation.FACE_MODELS`) |
 | What the code knows of it | `tagpup/ml/photo_models.py`: the one pair TagPup holds, its zero-shot word cut (0.11) and that it is shown photos at its own size only | the smallest face kept, 15 px a side (`SMALLEST_FACE`); no new face under 40 px on its shorter side (`NEW_FACE_FLOOR`); the detector name its detections are recorded under (`detector()`, `{"model": "scrfd-adaface"}`) |
-| Weights | the Hugging Face cache, read without asking the Hub when every file is there (`clip.cache_only`) | three files in torch's checkpoints folder: the detector traced once for each square by `scripts/make_scrfd_torchscript.py`, and AdaFace's safetensors; a missing file is said in a sentence (`missing_weights`) |
+| Weights | the Hugging Face cache, read without asking the Hub when every file is there (`clip.cache_only`); three files of `timm/ViT-SO400M-14-SigLIP2` at one commit, each pinned by its SHA-256 and size (`photo_models.MODELS`) | three files in torch's checkpoints folder: the detector traced once for each square by `scripts/make_scrfd_torchscript.py`, and AdaFace's safetensors, pinned (`RECOGNISER_PIN`); a missing file is said in a sentence (`missing_weights`) |
+
+In TagPup's container the weights are in a models folder the server cannot write, filled at each `docker compose up` by
+`python -m tagpup.ml.models_folder <folder> <drop>` (docs/plans/model-files-read-only.md): the photo model's files
+downloaded at the pinned commit only when missing, the face models' copied from the admin's drop folder (AdaFace held to
+its pin, the detectors as dropped, each detector's SHA-256 said), what no pin names removed, and a file that is not its
+pin removed with the fill ending 1, so TagPup is not started. A file only missing ends it 0: Suggest and an index then
+say the missing model with the drop folder, `docker compose up -d` and `docker compose logs models`, and the server,
+told HF_HUB_OFFLINE, never asks the Hub. No load in `tagpup/` runs what a file holds but the detector's
+`torch.jit.load` (`tests/test_rules_have_one_owner.py`, #6858).
 
 All six libraries are on these two models (counted 2026-12-09). The weights of SCRFD and AdaFace are for non-commercial
 research, accepted by the owner for this personal library (section 7, "Licences").

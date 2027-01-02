@@ -54,6 +54,7 @@ Paths are checked by `tests/test_the_test_map.py`; a moved module is changed her
 | The page's rules against the server's (picker, order, counts) | `tests/frontend/navigator.test.mjs`, `tests/frontend/library-view.test.mjs`, `tests/frontend/search-page.test.mjs` (partial; the picker's chip key against the server's reading of a source: `tests/fixtures/chip_keys.json`, `tests/test_chip_keys_follow_the_server.py`; the caps, kinds, orders and term rule library-source.js copies: `tests/fixtures/view_rules.json`, `tests/test_view_rules_follow_the_server.py`) |
 | A view kind added in every layer | none: review only |
 | A person who is not the admin runs one Suggest at a time, none while `SHARED_RUNS` are under way; the admin and this PC are never held to a count; a run's thread acts as who started it | `tests/test_a_contributor_runs_one_suggest_and_one_bulk_edit_at_a_time.py` (V84), `tests/test_jobs_suggestions.py` |
+| A container's models folder is filled to the pins at each `up` (`models_folder`), a file not its pin stopping the start and a missing one said with the drop folder and the two commands; no load in `tagpup/` runs what a file holds but the detector's `torch.jit.load` | `tests/test_the_models_folder_is_filled_to_its_pins.py` (V86), `tests/test_rules_have_one_owner.py` |
 
 ## Review checklist (ask in this order)
 1. Does every new or changed query on `photos`, `photo_*`, `faces` or `embeddings` have an `EXPLAIN QUERY PLAN` run on `data/photo_index.db` through `db.readonly_uri`, and does the plan test name an index, not a plan string?
