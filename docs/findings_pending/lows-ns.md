@@ -1,0 +1,8 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2027-01-02 tagpup-reviewer on NS | low: `web/activity/sync.js` `notLookedAt` promises "N root(s) synced for the first time: nothing under them removed until the next sync" whenever `roots_not_recorded` is above 0, but a root with a mount under it not confirmed is not recorded by that sync (`tagpup/services/sync.py` `_mounts_not_confirmed`: `looked` leaves it out, ROOT_KEPT_FIRST_SENTENCE), so the next sync removes nothing either and the page says "synced for the first time" again every hour; `could_not_look`'s sentence is careful about this ("a mount not confirmed keeps a root from being recorded"), the page's is not. Evidence: `tests/test_a_mount_under_a_root_not_confirmed.py` `first_told_of_a_mount_not_confirmed` (counts roots_not_recorded 1, folders_not_looked_at 2, and the same again on the second sync: "Left that way, every sync holds the root again"). Confidence: confirmed by reading both sides, not seen in a browser. user action: a new Linux server's first whole sync with a year's dataset's mount named by the table and not confirmed, read on the Activity page (the unit's browser scenario, M3 with F25); a follow-on of #6835 | fixed: the Activity page says roots with no mounts recorded by an earlier sync and that a sync confirming every mount records them, no next-sync promise; page and browser tests changed, the page test fails on the old sync.js |

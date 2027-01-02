@@ -165,7 +165,9 @@ class TheAdminSyncsALibraryFromItsRow(StatusInABrowser):
                 line.get_by_text("3 names held by a rename not finished").wait_for(timeout=SETTLED_MS)
                 said = " ".join(line.inner_text().split())
                 self.assertIn("not in step", said)
-                self.assertIn("2 roots synced for the first time: nothing under them removed until the next sync", said)
+                self.assertIn("2 roots with no mounts recorded by an earlier sync: nothing removed under them. A sync "
+                              "that confirms every mount under a root records it, and the one after removes what is gone",
+                              said)
                 self.assertIn("1 folder not looked at (a share not answering, a folder not listable, or a mount not "
                               "confirmed)", said)
                 self.assertIn("(until it ends, or TagPup's next start settles it)", said)

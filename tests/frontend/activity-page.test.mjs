@@ -331,15 +331,17 @@ describe("the other sections", () => {
     assert.match(asleep.textContent, /share not answering since 08:33/, "since when, to the minute");
     assert.doesNotMatch(asleep.textContent, /missing/);
     // A sync that could not look at a folder on a share asleep says so, and is not in step; a record an older TagPup wrote
-    // has no roots_not_recorded: its folder is one not looked at, no root synced for the first time.
+    // has no roots_not_recorded: its folder is one not looked at, no root unrecorded.
     const line = label => [...sync.querySelectorAll("div.fact")].find(fact => fact.textContent.startsWith(label));
     const NOT_LOOKED_AT = /1 folder not looked at \(a share not answering, a folder not listable, or a mount not confirmed\)/;
     assert.match(line("Last folder sync").textContent, NOT_LOOKED_AT);
-    assert.doesNotMatch(line("Last folder sync").textContent, /first time/);
+    assert.doesNotMatch(line("Last folder sync").textContent, /mounts recorded/);
     assert.match(sync.textContent, /not in step/);
     // A new server's first whole sync of two roots, a share asleep besides: the roots said apart from the folder (#6835).
+    // A mount not confirmed keeps a root unrecorded sync after sync: no removal at the next sync is promised.
     assert.match(line("Last whole sync").textContent,
-                 /2 roots synced for the first time: nothing under them removed until the next sync/);
+                 /2 roots with no mounts recorded by an earlier sync: nothing removed under them. A sync that confirms every mount under a root records it, and the one after removes what is gone/);
+    assert.doesNotMatch(line("Last whole sync").textContent, /until the next sync/);
     assert.match(line("Last whole sync").textContent, NOT_LOOKED_AT);
     assert.doesNotMatch(line("Last whole sync").textContent, /3 folders/, "the roots were counted among the folders");
     // A whole sync held by a rename not finished says so, and both things that settle it.
