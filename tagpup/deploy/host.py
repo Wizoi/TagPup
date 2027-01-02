@@ -84,7 +84,7 @@ installer wrote.
   then tagpup.deploy.attestation's `refusal`: no older than the image's release, its kept zip verified by
   gh offline against the image's trust root, every file that zip's member and no other, its lock the image's). A
   version refused is said in a sentence and never tried again: the version before it (`previous`) is started, itself
-  checked, or with none the host stops, said. The check stops persistence across a restart through a version's
+  checked, or with none the host stops, said with the way out for the kind of refusal (`way_out`). The check stops persistence across a restart through a version's
   files; the model files the servers load are not in the app volume but in the models volume (MODELS), which the
   servers' uid cannot write and the compose file's models step holds to their pins at each `docker compose up`
   (attestation's doc).
@@ -195,6 +195,8 @@ ALLOWED_HOSTS = "TAGPUP_ALLOWED_HOSTS"
 #: refuses"): an empty app volume installs the image's release. The same image pulled again changes nothing.
 FROM_THE_IMAGE = ("To start from the image's release, the home kept: docker compose down, docker volume rm tagpup_app, "
                   "docker compose up -d")
+#: How a container takes another image (docs/CONTAINER.md, "What the image is, and what updates it").
+ANOTHER_IMAGE = "download its compose file (docs/CONTAINER.md), then docker compose up -d"
 #: How long the host of a container, stopped for the owner, sleeps between looks: it only waits to be stopped.
 IDLE_LOOK = 3600
 #: Starts in a row of a new version that did not come up before it is rolled back.
@@ -234,8 +236,26 @@ sys.exit(host.main(sys.argv[1:]))
 '''
 
 
-class Refusal(str):
-    """Why a container's host does not start a version (`Host._refused`): no try again mends it."""
+class Refusal(attestation.Reason):
+    """Why a version is not started: it is refused at its start (a container's), which no try again mends; its `kind`
+    is the check's."""
+
+
+def way_out(container, kind, new):
+    """The way out a stop names when TagPup `new` did not start and no version was started in its place. `kind`: the
+    check's (attestation.Reason) for the version refused, None for one not refused (its --check failed)."""
+    if not container:
+        return "Install a version that starts."
+    if kind == attestation.DIFFERS:
+        return FROM_THE_IMAGE
+    if kind == attestation.BELOW:   # an empty app volume installs the image's release, which may be `new`
+        return ("This image's release is newer than it, and may be the one that did not start: take an image of a "
+                "release newer than TagPup %s: %s" % (new, ANOTHER_IMAGE))
+    if kind == attestation.LOCK_DIFFERS:   # the refusal names it: pull the new image
+        return ""
+    if kind == attestation.UNREADABLE:
+        return "Once that is put right, restart the container: docker compose restart tagpup"
+    return "To start again, take an image of a release as new as TagPup %s: %s" % (new, ANOTHER_IMAGE)
 
 
 def _said(line):
@@ -588,7 +608,7 @@ class Host:
                      "removed before its check." % (name, removed, "s" if removed > 1 else "", attestation.BYTECODE,
                                                     "were" if removed > 1 else "was"))
         why = why or attestation.refusal(self.installed, name, self.variant, self._drop(), self.image, self.env)
-        return Refusal("TagPup %s is refused at its start: %s" % (name, why)) if why else None
+        return Refusal("TagPup %s is refused at its start: %s" % (name, why), why.kind) if why else None
 
     def _roll_back(self, new, previous, why):
         """Version `new` did not come up after the update from `previous`, or was refused: current.txt names `previous`
@@ -599,9 +619,10 @@ class Host:
             failed, said = self._program(previous, "--check")
         lines = [line.strip() for line in said.splitlines() if line.startswith(deploy.LIBRARIES)]
         if failed or deploy.LIBRARIES_OPEN not in lines:
-            return self._stop("TagPup %s did not start (%s), and TagPup %s, the version before it, was not started in "
-                              "its place: %s. Install a version that starts." % (
-                                  new, why, previous, failed or (lines[-1] if lines else NO_LIBRARY_LINE)))
+            stopped = "TagPup %s did not start (%s), and TagPup %s, the version before it, was not started in its " \
+                      "place: %s. %s" % (new, why, previous, failed or (lines[-1] if lines else NO_LIBRARY_LINE),
+                                         way_out(self.container, getattr(failed, "kind", None), new))
+            return self._stop(stopped.rstrip())
         serving.write_current(self.installed, previous)
         sentence = ("TagPup %s did not start (%s), so TagPup %s, the version before it, was started again. History "
                     "refuses to undo the changes made with %s until a version as new is installed again."
@@ -817,8 +838,9 @@ class Host:
                     why = self._start(current)
                     if isinstance(why, Refusal):   # no try again mends it: the version before, or a stop
                         if not previous:
-                            return self._stop("%s. No version before it is kept to start in its place, so nothing "
-                                              "was started. %s" % (why, FROM_THE_IMAGE))
+                            stopped = "%s. No version before it is kept to start in its place, so nothing was " \
+                                      "started. %s" % (why, way_out(self.container, why.kind, current))
+                            return self._stop(stopped.rstrip())
                         self.say(why + ".")
                         self._keep(running=None)
                         tries = START_TRIES
