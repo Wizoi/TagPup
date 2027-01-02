@@ -135,6 +135,26 @@ class TheOwnerEmptiesTheBin(unittest.TestCase):
         goes = time.strftime(recycle_bin.DAY_FORMAT, time.gmtime(NOW + 15 * DAY))
         self.assertEqual([goes], [f["goes"] for f in self.listed()["files"]])
 
+    def test_the_day_a_file_goes_is_the_day_the_expiry_removes_it_after_an_empty_of_one(self):
+        # Two photos deleted 40 days ago from two folders; the owner removes one for good, which takes its emptied
+        # folder out of the day's folder and so moves that folder's own time on. The other file's "goes" is then the
+        # day the daily job removes it: not before that day, and by its end.
+        then = time.time() - 40 * DAY                          # the real clock: an Empty's removal is stamped by it
+        with mock.patch.object(recycle_bin.time, "time", lambda: then):
+            self.deleted("IMG_0001.jpg", folder="2026 Harbour/Alpha")
+            self.deleted("IMG_0002.jpg", folder="2026 Harbour/Beta")
+        first = next(f for f in self.listed()["files"] if f["path"].endswith("IMG_0001.jpg"))
+        reply = self.empty(item={key: first[key] for key in ("root", "top", "day", "path", "size")})
+        self.assertEqual((200, 1), (reply.status_code, reply.get_json()["removed"]), reply.get_json())
+        [left] = reply.get_json()["files"]
+        goes = datetime.datetime.strptime(left["goes"], recycle_bin.DAY_FORMAT).replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+        keeping = photo_actions.keeping_of(self.library)
+        with file_changes.exclusively():
+            self.assertEqual(0, recycle_bin.expire(keeping, goes - 1).files, "kept until the day it goes")
+            self.assertEqual(1, recycle_bin.expire(keeping, goes + DAY - 1).files, "removed by that day's end")
+        self.assertEqual([], self.kept_files())
+
     # ---- killed part-way -------------------------------------------------------------------------------------------
 
     def test_an_empty_killed_part_way_leaves_each_file_kept_or_gone_and_the_next_listing_says_which(self):

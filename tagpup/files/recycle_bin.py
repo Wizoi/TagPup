@@ -349,6 +349,14 @@ def _day_of(name):
 Expired = collections.namedtuple("Expired", "days files bytes left away")
 
 
+def _goes(when, st, keep_days):
+    """The moment (seconds) the day folder of the day `when` (_day_of), whose lstat is `st`, is removed for good from:
+    keep_days after the end of its day AND after its own modified time, which a delete into it, an Empty of one of its
+    files or a file put back from it by hand moves on. The one rule of when a day goes: the expiry's (_expire_kept) and
+    what the listing says (deleted_files' `goes`)."""
+    return max(when + _DAY_SECONDS, st.st_mtime) + keep_days * _DAY_SECONDS
+
+
 def _remove_tree(folder, device, chosen, counts):
     """Remove `folder` and all below it, bottom up, by listings -- or, `chosen` given (the paths.key of files), those
     files alone and the folders they leave empty, `folder` with them: a link or junction is removed itself, never
@@ -392,8 +400,8 @@ def _remove_tree(folder, device, chosen, counts):
 
 
 def _expire_kept(kept, keep_days, now, counts):
-    """Remove for good each day folder directly in `kept` (a Kept) past `keep_days`: its name a day (DAY_FORMAT) whose
-    end is `keep_days` days before `now` or more, AND its own modified time as old; a plain folder of TagPup's own (_ours, lstat) on the kept folder's
+    """Remove for good each day folder directly in `kept` (a Kept) gone by `now` (_goes: keep_days after its name's day
+    and its own modified time); a plain folder of TagPup's own (_ours, lstat) on the kept folder's
     filesystem. Anything else in it is left. It adds to `counts` ([days, files, bytes, left]) as it goes, so a listing
     that fails or does not answer part-way (OSError) leaves there what went before it (_remove_tree), and the kept
     folder's sum is taken down by what went, whenever it stops."""
@@ -407,13 +415,12 @@ def _expire_days(kept, keep_days, now, counts):
     listed = shares.listing(kept.folder)
     if listed is shares.UNANSWERED:
         raise OSError("its disk did not answer")
-    cutoff = now - keep_days * _DAY_SECONDS
     for entry in listed:
         when = _day_of(entry.name)
-        if when is None or when + _DAY_SECONDS > cutoff:
+        if when is None:
             continue
         st = _lstat(entry)
-        if not _ours(st) or st.st_dev != kept.device or st.st_mtime > cutoff:
+        if not _ours(st) or st.st_dev != kept.device or _goes(when, st, keep_days) > now:
             continue
         day = [0, 0, 0]
         try:
@@ -446,7 +453,7 @@ def expire(keeping, now=None):
 #: A file the TagPup bin keeps (deleted_files): the root it was deleted under, as the library's roots give it; its top
 #: below that root ("" the root itself, else a mount point's path below it, "/" between); the UTC day of its delete (its
 #: day folder's name); its path below that day folder ("/" between: its path below its top, where it is put back by
-#: hand); its bytes; and the UTC day the daily job removes it from (the day after its day and keep_days). `native`, where
+#: hand); its bytes; and the UTC day the daily job removes it from (_goes, as the expiry asks it). `native`, where
 #: it is, and `kept`, its Kept, are the server's: never sent, never taken from a page.
 Deleted = collections.namedtuple("Deleted", "root top day path size goes native kept")
 
@@ -479,7 +486,7 @@ def _day_files(kept, day, keeping):
             return []
         top = os.path.dirname(kept.folder)
         top_below = "" if paths.key(top) == paths.key(kept.root) else _slashed(os.path.relpath(top, kept.root))
-        goes = time.strftime(DAY_FORMAT, time.gmtime(when + (keeping.keep_days + 1) * _DAY_SECONDS))
+        goes = time.strftime(DAY_FORMAT, time.gmtime(_goes(when, st, keeping.keep_days)))
         return [Deleted(kept.root, top_below, day.name, _slashed(os.path.relpath(path, day.path)), file_st.st_size, goes,
                         path, kept) for path, file_st in _files_in(day.path, kept.device)]
     except FileNotFoundError:
