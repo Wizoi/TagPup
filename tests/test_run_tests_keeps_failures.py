@@ -7,12 +7,14 @@ summary with exit code 0 -- or holds no tests -- passed silently.
 """
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 from unittest import mock
 
@@ -20,6 +22,9 @@ WORKSPACE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(WORKSPACE_DIR, "tools"))
 
 import run_tests  # noqa: E402
+
+from tagpup import resource_records  # noqa: E402
+from tagpup.core import processes, resources  # noqa: E402
 
 
 class AFileThatRanNothingFails(unittest.TestCase):
@@ -405,6 +410,58 @@ class AnOwnersQuickLoop(unittest.TestCase):
         self.assertEqual({"pure"}, {owners.SIZES[m] for m in fast_pure})
         self.assertEqual({"fast"}, {run_tests.tiers.tier_of(m) for m in fast_pure})
         self.assertEqual(["test_vocabulary"], self.chosen("test_vocabulary", "test_schema", "--size", "pure")[0])
+
+
+class AProcessStillEndingIsNoLeakUntilItsDeadline(unittest.TestCase):
+    """A file has ended and a process it started is still in its job, as Chromium is for seconds on a busy machine
+    (#6846). The runner waits for that process to end, and only what still runs at the deadline is a leak. The job and
+    the runner's clock are stand-ins: what is waited for is the child's own end, on any machine, at any load."""
+
+    CHILD = 4242
+
+    def a_file_ends(self, child_ends_after):
+        """The records of a file's end when its child leaves the job `child_ends_after` seconds later (None: never),
+        what the run counts as leaks, and the seconds the runner waited."""
+        folder = tempfile.mkdtemp(prefix="tagpup_records_")
+        self.addCleanup(shutil.rmtree, folder, True)
+        recording = run_tests.Recording(resource_records.Writer(resources.TEST, "run", where=folder, one_file=True))
+        recording.snapshot = lambda pids: {"listening": []}
+        now = [0.0]
+        clock = types.SimpleNamespace(monotonic=lambda: now[0], time=lambda: now[0],
+                                      sleep=lambda seconds: now.__setitem__(0, now[0] + seconds))
+
+        def members():
+            ended = child_ends_after is not None and now[0] >= child_ends_after
+            return [111] if ended else [111, self.CHILD]
+
+        lines = {self.CHILD: "C:/fictional/headless_shell.exe --headless"}
+        with mock.patch.object(run_tests, "time", clock), \
+                mock.patch.object(processes, "command_lines", return_value=lines):
+            use = run_tests.FileUse("tests.test_fictional", types.SimpleNamespace(members=members), 111)
+            recording.files.append(use)
+            recording.file_ended(use, 0)
+        records = []
+        for name in os.listdir(folder):
+            with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                records += [json.loads(line) for line in handle]
+        return records, recording.leaks, now[0]
+
+    def test_a_child_that_ends_two_seconds_after_its_file_is_no_leak(self):
+        records, leaks, waited = self.a_file_ends(child_ends_after=2.0)
+        self.assertEqual([], leaks)
+        self.assertEqual([("end", 0)], [(r["kind"], r["left"]) for r in records])
+        self.assertLess(waited, run_tests.SETTLE, "waited for the child's end, not for the deadline")
+
+    def test_a_child_that_never_ends_is_a_leak_at_the_deadline_named(self):
+        records, leaks, waited = self.a_file_ends(child_ends_after=None)
+        self.assertEqual(["leak", "end"], [r["kind"] for r in records])
+        self.assertEqual(1, len(leaks), leaks)
+        self.assertIn("pid %d (headless_shell.exe" % self.CHILD, leaks[0])
+        self.assertGreaterEqual(waited, run_tests.SETTLE)
+
+    def test_a_file_that_leaves_nothing_is_not_waited_for(self):
+        records, leaks, waited = self.a_file_ends(child_ends_after=0.0)
+        self.assertEqual(([], 0.0), (leaks, waited))
 
 
 class AStageEndRunsItsPickWithTheGuards(unittest.TestCase):
