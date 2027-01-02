@@ -113,7 +113,8 @@ test("this repository's merges are judged: its core.hooksPath is .githooks", () 
  */
 /**
  * A copy of this tree's hooks judging at the budget of 1,200 the replayed merges were refused at (it was raised
- * to 2,000 on 2027-01-01): the replays prove how a merge is caught, whatever the number.
+ * to 2,000 on 2027-01-01): the replays prove how a merge is caught, whatever the number. The page rule (#5383) and the
+ * test-file rule (#6307) are newer than those merges and are off in the copy: the replay is of the budget alone.
  */
 function hooksAtTheReplaysBudget(t) {
   const root = scratch(t);
@@ -124,8 +125,14 @@ function hooksAtTheReplaysBudget(t) {
     copyFileSync(path.join(path.dirname(JUDGE), name), path.join(root, ".claude", "hooks", name));
   }
   const judge = readFileSync(JUDGE, "utf8");
-  const atTheirs = judge.replace(/^export const LIMIT = \d+;/m, "export const LIMIT = 1200;");
-  assert.notEqual(atTheirs, judge, "the judge's LIMIT line is where the copy sets the replays' budget");
+  let atTheirs = judge;
+  for (const [line, theirs] of [[/^export const LIMIT = \d+;/m, "export const LIMIT = 1200;"],
+                                [/pages\.push\(file\);/, ";"],
+                                [/^const TEST_FILE = .*$/m, "const TEST_FILE = /(?!)/;"]]) {
+    const replaced = atTheirs.replace(line, theirs);
+    assert.notEqual(replaced, atTheirs, `the judge's line the copy sets for the replays: ${line}`);
+    atTheirs = replaced;
+  }
   writeFileSync(path.join(root, ".claude", "hooks", "merge-budget.mjs"), atTheirs);
   return path.join(root, ".githooks");
 }
@@ -139,7 +146,9 @@ function cloneAt(t, commit) {
   const cloned = spawnSync("git", ["clone", "-q", "--shared", "--no-checkout", ROOT, dir], { encoding: "utf8" });
   assert.equal(cloned.status, 0, cloned.stderr);
   for (const args of [["config", "core.hooksPath", hooksAtTheReplaysBudget(t)], ["config", "user.name", "t"],
-                      ["config", "user.email", "t@example.com"], ["checkout", "-q", "--detach", commit]]) {
+                      ["config", "user.email", "t@example.com"], ["checkout", "-q", "--detach", commit],
+                      // the trunk as it stood then: the merged branch is not in it, so it is judged
+                      ["branch", "-f", "main", commit], ["update-ref", "refs/remotes/origin/main", commit]]) {
     const done = gitIn(dir, args);
     assert.equal(done.status, 0, `the replay needs this repository's history (git ${args.join(" ")}): ${done.stderr}`);
   }
@@ -149,9 +158,7 @@ function cloneAt(t, commit) {
 const tree = (dir, commit) => gitIn(dir, ["rev-parse", `${commit}^{tree}`]).stdout.trim();
 
 /** Commits, on the replay's first parent, a plan marking the replayed unit uncuttable; the merge's tree differs by it. */
-function planTheReplay(dir, merged) {
-  // these merges predate the page rule (#5383), which skips a ref already in main: the replay is of the budget alone
-  assert.equal(gitIn(dir, ["branch", "-f", "main", merged]).status, 0);
+function planTheReplay(dir) {
   mkdirSync(path.join(dir, "docs", "plans"), { recursive: true });
   writeFileSync(path.join(dir, "docs", "plans", "replay.md"), "# Replay\nUncuttable for R1: replayed as it merged\n");
   for (const args of [["add", "docs/plans/replay.md"], ["commit", "-q", "-m", "the replay's plan"]]) {
@@ -165,7 +172,7 @@ const besidesThePlan = (dir, commit) => gitIn(dir, ["diff", "--name-only", commi
 test("85aaa017 replayed: a merge stopped at its conflicts is refused at the git commit that finishes it", (t) => {
   const dir = cloneAt(t, "3ac69df1");
   if (!dir) return;
-  planTheReplay(dir, "31e75b1d");
+  planTheReplay(dir);
   const stopped = gitIn(dir, ["merge", "--no-ff", "31e75b1d", "-m", "Merge: Workbench cut 3c, Settings is a page"]);
   assert.equal(stopped.status, 1, "the merge stops at its conflicts");
   const conflicted = gitIn(dir, ["diff", "--name-only", "--diff-filter=U"]).stdout.split("\n").filter(Boolean);
@@ -202,7 +209,7 @@ for (const { merge, first, branch, subject, added, removesMore } of [
   test(`${merge} replayed: a merge whose output is piped is refused, though the pipe says it went well`, (t) => {
     const dir = cloneAt(t, first);
     if (!dir) return;
-    planTheReplay(dir, branch);
+    planTheReplay(dir);
     const piped = shell(dir, `git merge --no-ff ${branch} -m "${subject}" ${PIPE}`);
     assert.equal(piped.status, 0, "the pipe's status is its last command's");
     assert.match(piped.stdout, new RegExp(`adds ${added} lines, over the budget of 1200`));
@@ -243,6 +250,35 @@ test("a merge over the budget waits, in progress, for a commit with an Over budg
   const plain = gitIn(dir, ["commit", "-q", "--allow-empty", "-m", "Worktree: agent-1"]);
   assert.equal(plain.status, 0, "a commit that makes no merge is not looked at");
   assert.equal(plain.stderr, "");
+});
+
+test("a working branch far behind merges origin/main with no Over budget line; merged into the trunk it is judged " +
+     "on its own lines; a ref in neither trunk is judged (#6828)", (t) => {
+  const { git, write, branch, merge } = repository(t, { "old.txt": "x\n" });
+  const base = git("rev-parse", "main").trim();
+  branch("work", { "mine.txt": FILLER(OVER) });
+  branch("others", { "theirs.txt": FILLER(OVER + 100), "scripts/fix_once.py": ONE_OFF });
+  // the trunk moved on, fetched as origin/main; the local main lags behind it
+  git("update-ref", "refs/remotes/origin/main", git("rev-parse", "others").trim());
+  git("checkout", "-q", "work");
+  assert.equal(merge("origin/main", "Merge origin/main").refused, false,
+               "the trunk's lines and one-offs are not the branch's own");
+
+  git("checkout", "-q", "main");
+  git("merge", "-q", "--ff-only", "origin/main");
+  const own = merge("work", "Merge: work");
+  assert.equal(own.refused, true);
+  assert.match(own.stderr, new RegExp(`adds ${OVER} lines`));
+
+  // with no origin/main, and a local main that does not hold it, the same merge is judged
+  git("reset", "-q", "--hard", base);
+  git("update-ref", "-d", "refs/remotes/origin/main");
+  git("checkout", "-q", "work");
+  write({ "more.txt": "y\n" });
+  git("add", "-A"); git("commit", "-q", "-m", "more");
+  const unknown = merge("others", "Merge the others");
+  assert.equal(unknown.refused, true);
+  assert.match(unknown.stderr, new RegExp(`adds ${OVER + 100 + ONE_OFF.split("\n").length - 1} lines`));
 });
 
 test("a file a tool makes counts nothing, by the trunk's .gitattributes; a branch marking its own is still counted",
