@@ -133,6 +133,19 @@ def from_this_pc(remote):
     return remote in LOOPBACK
 
 
+def own_proxy(remote, at=LOCAL_DOOR, public=False):
+    """Is `remote`, a request's address, the proxy of the door `at` (LOCAL_DOOR or REMOTE_DOOR; `public`: the public
+    door), the one peer whose X-Forwarded-For says the client's address (tagpup.web.auth.client_address)? This PC's
+    loopback, where `tailscale serve` or a tunnel on this PC connects from; in a container (serving.in_a_container) the
+    remote door's Tailscale sidecar alone (serving.TAILNET_SIDECAR) and the public door's Funnel sidecar alone
+    (serving.FUNNEL_SIDECAR), and this PC's door none: its loopback is TagPup's own, and no proxy forwards to it."""
+    if not serving.in_a_container():
+        return from_this_pc(remote)
+    if at != REMOTE_DOOR:
+        return False
+    return remote == (serving.FUNNEL_SIDECAR if public else serving.TAILNET_SIDECAR)
+
+
 def _entry(path):
     for prefix, sentence in THIS_PC_ONLY:
         if path == prefix or path.startswith(prefix + "/"):
