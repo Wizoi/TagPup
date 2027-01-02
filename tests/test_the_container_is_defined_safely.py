@@ -7,7 +7,9 @@ workflow may write only on main. Set-up writes the Funnel profile and the public
 
 The image itself is built and run only on GitHub and in the owner's harness (docs/CONTAINER.md, "Proof"): nothing here
 starts a container."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import posixpath
@@ -211,6 +213,16 @@ class TheSetUp(unittest.TestCase):
                 self.set_up(**extra)
         self.assertEqual([], os.listdir(self.folder))
 
+    @unittest.skipIf(os.name == "nt", "a file's mode bits are POSIX's")
+    def test_the_home_files_are_readable_by_tagpup_whatever_the_umask(self):
+        """A copy into a container is root's and keeps the mode: under the umask 077 the runbook's key step sets, a
+        0600 machine.json would be unreadable by TagPup's uid."""
+        old = os.umask(0o077)
+        self.addCleanup(os.umask, old)
+        self.set_up()
+        for name in (compose.MACHINE, compose.ROOTS):
+            self.assertEqual(0o644, os.stat(os.path.join(self.folder, "home", name)).st_mode & 0o777, name)
+
     def test_the_samples_are_what_a_container_takes(self):
         sample = json.loads(read("deploy", "container", "machine.json"))
         self.assertEqual("cpu", sample["variant"])
@@ -219,6 +231,56 @@ class TheSetUp(unittest.TestCase):
         with open(os.path.join(home, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
             json.dump(sample, handle)
         self.assertEqual({}, deploy.machine(home).doors)
+
+
+class TheRunbook(unittest.TestCase):
+    """The owner follows docs/CONTAINER.md on a NAS: the first start, then the public door opened and shut on a running
+    TagPup. The steps are set-up's, printed where it writes, and the runbook's are those."""
+
+    def setUp(self):
+        self.runbook = read("docs", "CONTAINER.md")
+
+    def section(self, heading):
+        return self.runbook.split("\n## " + heading + "\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_each_copy_into_the_home_names_a_file_never_the_folder(self):
+        copies = re.findall(r"docker compose cp (\S+) tagpup:(\S+)", self.runbook)
+        self.assertEqual({compose.MACHINE, compose.ROOTS}, {posixpath.basename(source) for source, _to in copies})
+        for source, to in copies:
+            self.assertEqual(posixpath.join(compose.HOME, posixpath.basename(source)), to, "by name, into the home")
+            self.assertEqual("home", posixpath.dirname(source))
+
+    def test_the_first_start_copies_both_files_before_tagpup_starts(self):
+        self.assertIn("\n".join(compose.FIRST_START), self.section("First start"))
+        self.assertLess(compose.FIRST_START.index(compose._copy(compose.ROOTS)),
+                        compose.FIRST_START.index("docker compose up -d"))
+
+    def test_the_public_door_opened_and_shut_reaches_the_running_tagpup(self):
+        """The host reads machine.json once, at its start: each switch copies it, then restarts TagPup. Opening starts
+        the Funnel after TagPup listens; shutting removes the Funnel first, which `up` would leave running."""
+        door = self.section("The public door (Funnel)")
+        copy, restart = compose._copy(compose.MACHINE), "docker compose restart tagpup"
+        self.assertIn("\n".join(compose.OPEN), door)
+        self.assertIn("\n".join(compose.CLOSE), door)
+        self.assertEqual([copy, restart, "docker compose up -d"], list(compose.OPEN))
+        self.assertEqual(["rm --stop --force tailscale-funnel", copy, restart],
+                         [compose.CLOSE[0].split("%s " % compose.FUNNEL_PROFILE, 1)[1]] + list(compose.CLOSE[1:]))
+        self.assertNotIn("--remove-orphans", self.runbook, "a service under an inactive profile is no orphan")
+
+    def test_set_up_prints_the_steps_of_the_switch_it_wrote(self):
+        folder = tempfile.mkdtemp(prefix="tagpup_set_up_")
+        self.addCleanup(__import__("shutil").rmtree, folder, True)
+        common = ["set-up", "--to", folder, "--repo", "example-owner/TagPup", "--name", "tagpup-nas", "--tailnet",
+                  "example-tailnet.ts.net", "--photos", "/mnt/tank/Pictures", "--photos-gid", "3000", "--key-file",
+                  "/srv/tagpup.key", "--authkey-file", "/srv/tailscale.authkey"]
+        for extra, steps in (([], compose.CLOSE),
+                             (["--public-name", "tagpup-door", "--funnel-authkey-file", "/srv/funnel.authkey"],
+                              compose.OPEN)):
+            printed = io.StringIO()
+            with contextlib.redirect_stdout(printed):
+                self.assertEqual(0, compose.main(common + extra))
+            self.assertIn(" && ".join(compose.FIRST_START), printed.getvalue())
+            self.assertIn(" && ".join(steps), printed.getvalue())
 
 
 class TheImage(unittest.TestCase):

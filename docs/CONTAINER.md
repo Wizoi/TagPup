@@ -66,8 +66,8 @@ In that folder, with the NAS's own python3 (the standard library alone):
 python3 compose.py set-up --repo <owner>/<repo> --name tagpup --tailnet <tailnet>.ts.net --photos /mnt/<pool>/Pictures --photos-gid <the group's id> --key-file $PWD/tagpup.key --authkey-file $PWD/tailscale.authkey
 ```
 
-It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json.`, or `Nothing was written:`
-and why (uid or gid 0, a name that is no tailnet machine's). `home/machine.json` names the repository, the channel, the
+It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json.` and the steps that take
+them into the container (below), or `Nothing was written:` and why (uid or gid 0, a name that is no tailnet machine's). `home/machine.json` names the repository, the channel, the
 `cpu` variant and the private address; `home/machine_roots.json` maps the photos at `/photos/Pictures`. More photo roots
 are more mounts: a `compose.override.yaml` of your own adding each under `/photos/`, and its root in
 `machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
@@ -77,22 +77,29 @@ start, or TagPup refuses them.
 
 ```
 docker compose create
-docker compose cp home/. tagpup:/var/lib/tagpup/home/
+docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
+docker compose cp home/machine_roots.json tagpup:/var/lib/tagpup/home/machine_roots.json
 docker compose up -d
 docker compose logs tagpup | grep 'setup code'
 ```
 
-The home's two files are copied into the home volume, never mounted: TagPup writes `machine_roots.json`. The last line
+The home's two files are copied into the home volume, never mounted: TagPup writes `machine_roots.json`, so a later
+set-up's copy of it is not taken. Each is copied by name: a copy of the folder (`home/.`) gives the volume's own folder
+the set-up folder's owner and mode, and TagPup then refuses its home. The last line
 is the setup code: open `https://tagpup.<tailnet>.ts.net` and claim the first admin with it. The container keeps
 nothing else on the LAN: no port is published, and the local door answers only the container's own loopback.
 
 ## The public door (Funnel)
 
-The public door is opened and shut by set-up alone, which writes the Funnel profile and the public name together:
+The public door is opened and shut by set-up, which writes the Funnel profile and the public name together, and the
+steps it prints, which take its machine.json into the home volume: TagPup reads it once, at its start, so each ends in
+a restart of TagPup. Opening, TagPup is restarted before the Funnel sidecar starts, so the Funnel has a listener:
 
 ```
-python3 compose.py set-up ... --public-name tagpup-public --funnel-authkey-file $PWD/tailscale-funnel.authkey
-docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/ && docker compose up -d
+python3 compose.py set-up ... --public-name <public name> --funnel-authkey-file $PWD/tailscale-funnel.authkey
+docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
+docker compose restart tagpup
+docker compose up -d
 ```
 
 **A Funnel name appears in the public certificate logs at once**, so scanners find the door within minutes, before you
@@ -105,8 +112,18 @@ docker exec -it -e TAGPUP_HOME=/var/lib/tagpup/home -e TAGPUP_SERVERS=/var/lib/t
 ```
 
 The switch it sets is in the home volume and survives a recreate. Closing stops neither the Funnel sidecar nor its
-name; `docker compose stop tailscale-funnel` does, and set-up without `--public-name`, then `docker compose up -d
---remove-orphans`, removes the door.
+name. Removing the door is set-up without `--public-name` and the steps it prints: the Funnel sidecar removed first (a
+service whose profile is no longer active is left running by `up`), then TagPup restarted on a machine.json that names
+no public host:
+
+```
+python3 compose.py set-up ...
+docker compose --profile funnel rm --stop --force tailscale-funnel
+docker compose cp home/machine.json tagpup:/var/lib/tagpup/home/machine.json
+docker compose restart tagpup
+```
+
+The Funnel's machine stays in the tailnet, offline, until you remove it in the admin console (Machines).
 
 ## When a start refuses
 
@@ -126,13 +143,15 @@ own, in the folder set-up wrote:
 docker compose up -d          # pulls by digest; first start installs the baked release
 docker compose ps; docker inspect --format '{{.Config.User}} {{.HostConfig.ReadonlyRootfs}}' tagpup
 docker compose logs tagpup | grep -c 'setup code'   # 1
+docker exec tagpup stat -c '%u %a %n' /var/lib/tagpup/home /var/lib/tagpup/home/machine.json
 docker exec tagpup /opt/tagpup/env/bin/python -c "import urllib.request,json;print(json.load(urllib.request.urlopen('http://127.0.0.1:8090/api/server'))['version'])"
 curl -s -o /dev/null -w '%{http_code}\n' https://tagpup.<tailnet>.ts.net/api/server   # 503 before the first admin; 401 (no session) after the claim
 docker exec tagpup sh -c 'kill -9 $(/opt/tagpup/env/bin/python -c "import json;print(json.load(open(\"/var/lib/tagpup/app/host/server.json\"))[\"pid\"])")'; sleep 20; docker compose ps
 gh attestation verify oci://ghcr.io/<owner>/<repo>@<digest> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/image.yml --source-ref refs/heads/main --deny-self-hosted-runners
 ```
 
-Each gives: the container `running`; `568:568 true`; `1`; the baked release's name; `503`, then `401`; the container
+Each gives: the container `running`; `568:568 true`; `1`; `568 700 /var/lib/tagpup/home` and `0 644
+/var/lib/tagpup/home/machine.json`; the baked release's name; `503`, then `401`; the container
 `running` again with a new server; `✓ Verification succeeded!`. Report each command's last lines.
 
 On the Linux server itself, only it can show: that its app runtime honours the compose file's user, read-only root,

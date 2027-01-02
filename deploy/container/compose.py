@@ -12,7 +12,8 @@ opt-in profile `funnel`, sends the internet's to the public door; neither reache
 compose file's values) and the home's two files, `home/machine.json` and `home/machine_roots.json`, from the samples
 beside this file. The Funnel profile and TAGPUP_PUBLIC_HOST are one switch here: `--public-name` writes both, its
 absence neither (a profile without the name has no listener; a name without the profile makes the resource watch
-alert the phone for good).
+alert the phone for good). The home is a volume, and the host reads its machine.json once, at its start: set-up prints
+the steps that take what it wrote there (FIRST_START, OPEN, CLOSE), which docs/CONTAINER.md gives as they are.
 
 The standard library alone: it runs on a NAS's own python3, with no checkout. Its constants are TagPup's, spelled here
 because nothing of tagpup is there to import; tests/test_the_container_is_defined_safely.py holds each equal.
@@ -36,8 +37,29 @@ TAILSCALE = "tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b43685
 #: The serve files beside this: the tailnet's (to the remote door) and Funnel's (to the public door).
 SERVE, FUNNEL = "serve.json", "funnel.json"
 MACHINE, ROOTS, ENV = "machine.json", "machine_roots.json", ".env"
+#: The mode set-up gives the home's two files, whatever the caller's umask: a copy into a container is root's and keeps
+#: the file's mode, and TagPup's uid reads them (and replaces machine_roots.json in its own folder).
+HOME_FILE_MODE = 0o644
 #: The profile the Funnel sidecar is under.
 FUNNEL_PROFILE = "funnel"
+
+
+def _copy(file):
+    """The copy of the set-up folder's home/`file` into the home volume, by name: a copy of `home/.` would give the
+    volume's own folder the set-up folder's owner and mode, which the host refuses (account.posix_refusal)."""
+    return "docker compose cp home/%s tagpup:%s/%s" % (file, HOME, file)
+
+
+#: The first start: the home's two files into the home volume before TagPup first starts (never mounted: TagPup writes
+#: machine_roots.json, and a later set-up's copy of it is not taken).
+FIRST_START = ("docker compose create", _copy(MACHINE), _copy(ROOTS), "docker compose up -d")
+#: The public door opened on a running TagPup: the doors' machine.json into the volume, TagPup restarted to read it (its
+#: definition is unchanged, so compose leaves it running), then the Funnel sidecar started, with a listener to reach.
+OPEN = (_copy(MACHINE), "docker compose restart tagpup", "docker compose up -d")
+#: The public door shut: the Funnel sidecar removed first (a service under a profile no longer active is no orphan, so
+#: `up` leaves it running), then TagPup restarted on the machine.json that names no public host.
+CLOSE = ("docker compose --profile %s rm --stop --force tailscale-funnel" % FUNNEL_PROFILE, _copy(MACHINE),
+         "docker compose restart tagpup")
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
 NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -144,6 +166,8 @@ def set_up(folder, repo, name, tailnet, photos, photos_gid, key_file, authkey_fi
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path + ".writing", "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
+        if os.path.basename(os.path.dirname(path)) == "home":
+            os.chmod(path + ".writing", HOME_FILE_MODE)
     for path in texts:
         os.replace(path + ".writing", path)
     return sorted(texts)
@@ -174,6 +198,9 @@ def main(argv=None):
                              args.authkey_file, args.channel, args.public_name, args.funnel_authkey_file, args.uid,
                              args.gid)
             print("Wrote %s." % ", ".join(written))
+            print("The first start, in this folder: %s" % " && ".join(FIRST_START))
+            print("A TagPup already running takes it with: %s"
+                  % " && ".join(OPEN if args.public_name else CLOSE))
             return 0
         if not args.image:
             parser.error("give --image, or set-up")
