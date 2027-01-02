@@ -20,6 +20,10 @@ charter's Scope: a module in none was reviewed by nobody (services/tagging.py, s
 were, #1368; 58 of the 99 page modules were, #1449). A module two Scopes each claim a part of is listed in SHARED, which
 only goes down.
 
+The Linux-only files: a test skipped unless on Linux is in a file named test_on_linux_*, the name GitHub's tier linux
+runs (.github/workflows/tests.yml) and tools/run_tests.py leaves out off Linux, and every such file holds the skip: a
+Linux-only test elsewhere would run nowhere, and a common test so named would leave the Windows suite.
+
 Lifted: test_guard_tests_have_one_owner, test_tiers_name_real_files and test_owner_charters_name_real_paths, every
 assertion kept. Mutation: a test file with no entry in owners.py, a tier naming a missing file, and a charter naming a
 missing path each fail the matching test below.
@@ -269,6 +273,17 @@ class TiersNameRealFiles(unittest.TestCase):
         self.assertEqual("slow", tiers.tier_of(sorted(tiers.SLOW)[0]))
         self.assertEqual("scenario", tiers.tier_of(sorted(tiers.SCENARIO)[0]))
         self.assertEqual("fast", tiers.tier_of("test_fictional_anything"))
+
+
+class TheLinuxFilesAreNamedForTheirSkip(unittest.TestCase):
+    def test_a_linux_only_skip_is_in_a_file_the_linux_tier_runs_and_every_such_file_holds_one(self):
+        import run_tests
+        skips = re.compile(r"@unittest\.skipUnless\((?:ON_LINUX|sys\.platform\.startswith\(\"linux\"\))")
+        holding = sorted(name for name in test_files() if name.startswith("test_") and not name.endswith(".mjs")
+                         and skips.search(read(os.path.join(TESTS, name + ".py"))))
+        named = sorted(name for name in test_files() if name.startswith(run_tests.LINUX_ONLY))
+        self.assertTrue(named)
+        self.assertEqual(named, holding, "a Linux-only skip is in a file GitHub's Linux job runs, and only there")
 
 
 class OwnerCharters(unittest.TestCase):

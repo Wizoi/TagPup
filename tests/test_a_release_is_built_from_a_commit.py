@@ -384,7 +384,8 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         starts tier linux by hand on its merged trunk and waits on it (DECISIONS 2027-01-01); the nightly run, tier all,
         runs both jobs; tier linux runs the Linux job alone, and no other tier runs it. What it runs is a name, and the
         name is the skip: the files holding a Linux-only skip are exactly tests/test_on_linux_*.py, so none is left out
-        of the job, no common file is in it, and the Windows suite leaves exactly those out, counted."""
+        of the job, no common file is in it (tests/test_the_test_map.py, which reads every file's text), and the
+        Windows suite leaves exactly those out, counted."""
         jobs = self.tests["jobs"]
         self.assertEqual(["linux", "suite"], sorted(jobs))
         self.assertEqual("inputs.tier != 'linux'", jobs["suite"]["if"], "the nightly run has no tier: every tier")
@@ -393,17 +394,8 @@ class WhatTheTestsWorkflowRuns(unittest.TestCase):
         ran = [step["run"] for step in jobs["linux"]["steps"] if "unittest" in step.get("run", "")]
         self.assertEqual(['.venv/bin/python -m unittest discover -s tests -t . -p "%s*.py"' % run_tests.LINUX_ONLY],
                          ran, "one run, of the Linux files alone; never tools/run_tests.py, which leaves them out")
-        skips = re.compile(r"@unittest\.skipUnless\((?:ON_LINUX|sys\.platform\.startswith\(\"linux\"\))")
-        tests = os.path.join(ROOT, "tests")
-        holding = []
-        for name in sorted(os.listdir(tests)):
-            if name.startswith("test_") and name.endswith(".py"):
-                with open(os.path.join(tests, name), encoding="utf-8") as handle:
-                    if skips.search(handle.read()):
-                        holding.append(name[:-3])
         named = [name for name in run_tests.test_files() if name.startswith(run_tests.LINUX_ONLY)]
         self.assertTrue(named, "the stage merged its Linux files")
-        self.assertEqual(named, holding, "a Linux-only skip is in a file the Linux job runs, and only there")
         here, left = run_tests.linux_only(["test_vocabulary"] + named, "win32")
         self.assertEqual((["test_vocabulary"], named), (here, left), "off Linux the suite leaves them out, counted")
         self.assertEqual((["test_vocabulary"] + named, []), run_tests.linux_only(["test_vocabulary"] + named, "linux"))
