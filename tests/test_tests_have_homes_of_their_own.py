@@ -371,8 +371,11 @@ class NoSandboxIsMadeByHand(unittest.TestCase):
         for name, value in tagpup_config.own_home_environment(home.root).items():
             self.assertEqual(value, os.environ.get(name), name)
         env = tagpup_config.own_home_environment(r"C:\x")
-        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK",
+        from tagpup.core import sealing
+        self.assertEqual({"TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", "TAGPUP_GPU_LOCK", sealing.KEY_VARIABLE,
                           tagpup_config.UNDER_HOST, *tagpup_config.DOOR_VARIABLES}, set(env))
+        self.assertEqual(os.path.normcase(r"C:\x"), os.path.normcase(os.path.dirname(os.path.dirname(
+            env[sealing.KEY_VARIABLE]))), "a home of its own seals by its own key, never the desktop's")
         self.assertEqual({""}, {env[name] for name in tagpup_config.DOOR_VARIABLES}, "a home of its own named a door")
         from tagpup import deploy
         self.assertEqual((deploy.UNDER_HOST, "0"), (tagpup_config.UNDER_HOST, env[deploy.UNDER_HOST]),
