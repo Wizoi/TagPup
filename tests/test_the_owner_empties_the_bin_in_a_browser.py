@@ -2,7 +2,9 @@
 "See and empty"): the Deleted photos group lists what the bin keeps; Remove for good on one file asks, naming its size,
 and removes it alone; Empty the bin asks, naming the count and the size, and removes the rest; each says what it
 removed, the list drawn again. A delete in another tab between the look and the confirm refuses the Empty, nothing
-removed that was not shown, the list shown as it is now. At 1440x900 and at 390x844, nothing scrolling sideways. What jsdom cannot see: the layout,
+removed that was not shown, the list shown as it is now. The owner changes the days a deleted photo is kept and saves:
+each file's day it goes is the new one, as the daily job now asks it. At 1440x900 and at 390x844, nothing scrolling
+sideways. What jsdom cannot see: the layout,
 the confirm over the page, the files gone from the disk.
 
 Chromium (Playwright) loads the page, every request answered by the app through Flask's test client: no port, no thread,
@@ -31,6 +33,7 @@ from tagpup.services import photos as photo_actions  # noqa: E402
 from tagpup.services import settings as library_settings  # noqa: E402
 
 NOW = datetime.datetime(2027, 3, 10, 12, 0, tzinfo=datetime.timezone.utc).timestamp()
+DAY = 24 * 3600
 
 
 class TheOwnerEmptiesTheBin(StatusInABrowser):
@@ -110,6 +113,28 @@ class TheOwnerEmptiesTheBin(StatusInABrowser):
                 self.look(page, "bin-emptied-" + name)
         runs = [run.changed["changed"] for run in job_runs.runs(self.library, job=recurring.EMPTIED)]
         self.assertEqual([3, 1, 3, 1], runs, "each Empty that removed is one run, counting what went")
+        self.assertEqual([], self.errors)
+
+    def test_saving_the_days_a_photo_is_kept_shows_the_new_day_each_file_goes(self):
+        for (name, viewport), days in zip(WIDTHS, (14, 21)):
+            with self.subTest(width=name):
+                self.deleted("2026 Harbour " + name, "IMG_0001.jpg")
+                page = self.opened(LOCAL + "/library/workbench/#admin/settings/library", viewport)
+                bin_ = page.locator(".settings-group[data-group=deleted] .settings-bin")
+                goes = lambda kept: time.strftime(recycle_bin.DAY_FORMAT, time.gmtime(NOW + (kept + 1) * DAY))  # noqa: E731
+                held = library_settings.of(self.library).values["deleted.keep_days"]
+                bin_.locator(".settings-bin-days", has_text="goes " + goes(int(held))).first.wait_for(
+                    state="attached", timeout=SETTLED_MS)
+                page.locator('[data-setting="deleted.keep_days"]').fill(str(days))
+                page.locator("#btn-settings-save").click()
+                page.locator(".settings-status", has_text="Saved 1 setting(s).").wait_for(timeout=SETTLED_MS)
+                shown = bin_.locator(".settings-bin-days", has_text="goes " + goes(days))
+                shown.first.wait_for(state="attached", timeout=SETTLED_MS)
+                self.assertEqual(shown.count(), bin_.locator(".settings-bin-days").count(), "every file: the new day")
+                bin_.locator(".settings-bin-details summary").click()
+                bin_.scroll_into_view_if_needed()
+                self.fits(page, viewport)
+                self.look(page, "bin-days-saved-" + name)
         self.assertEqual([], self.errors)
 
 

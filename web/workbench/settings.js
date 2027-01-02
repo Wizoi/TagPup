@@ -283,10 +283,12 @@ function failed(text) {
 }
 
 /**
- * Read the library's settings and the rules to check them by, and show them. One read at a time is shown: a reply to
- * a read asked before the last (Try again pressed twice, a save's read again) is dropped.
+ * Read the library's settings and the rules to check them by, and show them, and what the bin keeps with them
+ * (settings-deleted.js): the day each file goes follows the days saved. One read at a time is shown: a reply to a read
+ * asked before the last (Try again pressed twice, a save's read again) is dropped.
  */
 function readSettings() {
+    readBin();
     const read = ++state.settings.reads;
     const current = () => read === state.settings.reads && state.settings.parts;
     state.settings.fields = new Map();
@@ -473,7 +475,6 @@ function show(main) {
         ]),
     ]));
     readSettings();
-    readBin();
     const welcome = takeNewLibraryWelcome();
     if (welcome) manageFolders(NEW_LIBRARY_LINE, welcome.folder);
 }
