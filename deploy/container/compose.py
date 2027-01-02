@@ -183,7 +183,7 @@ def _value(name, value):
 
 def _within(inner, outer):
     """Is the folder `inner` the folder `outer` or under it (both where they really are)?"""
-    inner, outer = (os.path.normcase(os.path.realpath(each)) for each in (inner, outer))
+    inner, outer = (os.path.realpath(each) for each in (inner, outer))
     return inner == outer or inner.startswith(outer.rstrip(os.sep) + os.sep)
 
 
