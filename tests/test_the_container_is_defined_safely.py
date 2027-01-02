@@ -10,6 +10,7 @@ starts a container."""
 import contextlib
 import importlib.util
 import io
+import ipaddress
 import json
 import os
 import posixpath
@@ -79,7 +80,7 @@ class TheComposeFile(unittest.TestCase):
             self.assertNotIn("ports", service, name)
             self.assertNotIn("expose", service, name)
             self.assertFalse(service.get("privileged"), name)
-            self.assertNotEqual("host", service.get("network_mode"), name)
+            self.assertNotIn("network_mode", service, "%s: no namespace shared, the host's nor a sidecar's" % name)
             self.assertNotIn("cap_add", service, name)
             self.assertNotIn("devices", service, name)
             self.assertNotIn("docker.sock", json.dumps(service), name)
@@ -89,12 +90,37 @@ class TheComposeFile(unittest.TestCase):
             self.assertEqual(["no-new-privileges:true"], service["security_opt"],
                              "%s: the runtime's default seccomp profile kept (account.posix_refusal)" % name)
 
-    def test_tagpup_runs_as_its_own_uid_in_the_sidecars_network_with_the_key_mounted_alone(self):
+    def test_tagpup_and_each_sidecar_have_a_fixed_address_of_their_own_on_one_network_that_reaches_out(self):
+        """B-7: a userspace sidecar forwards a tailnet connection on any port to its own loopback, where the local door
+        asks no sign-in; in a namespace of its own TagPup's loopback is no sidecar's. The addresses are serving's, which
+        the remote and public doors listen on and take their peer from (L9d), and an update's recreate keeps them."""
+        [(name, network)] = self.file["networks"].items()
+        self.assertFalse(network.get("internal"), "the updater, phone alerts and the sidecars reach out")
+        self.assertEqual("bridge", network["driver"])
+        self.assertEqual([{"subnet": serving.CONTAINER_NETWORK}], network["ipam"]["config"])
+        placed = {service: each["networks"] for service, each in self.services.items()}
+        self.assertEqual({"tagpup": {name: {"ipv4_address": serving.CONTAINER_ADDRESS}},
+                          "tailscale": {name: {"ipv4_address": serving.TAILNET_SIDECAR}},
+                          "tailscale-funnel": {name: {"ipv4_address": serving.FUNNEL_SIDECAR}}}, placed)
+        subnet = ipaddress.ip_network(serving.CONTAINER_NETWORK)
+        addresses = [serving.CONTAINER_ADDRESS, serving.TAILNET_SIDECAR, serving.FUNNEL_SIDECAR]
+        self.assertEqual(3, len(set(addresses)))
+        for address in addresses:
+            self.assertIn(ipaddress.ip_address(address), subnet)
+            self.assertNotIn(address, read("deploy", "container", "compose.py"), "never spelled again: serving's")
+        self.assertTrue(subnet.is_private)
+        updated = yaml.safe_load(json.dumps(compose.compose(DIGEST.replace("0" * 64, "f" * 64))))
+        self.assertEqual((self.file["networks"], placed),
+                         (updated["networks"], {s: each["networks"] for s, each in updated["services"].items()}))
+        workflow = yaml.safe_load(read(".github", "workflows", "image.yml"))["jobs"]["image"]["steps"]
+        [generate] = [step for step in workflow if "compose.py --image" in step.get("run", "")]
+        self.assertEqual("${{ github.workspace }}", generate["env"]["PYTHONPATH"], "serving imported from the checkout")
+
+    def test_tagpup_runs_as_its_own_uid_with_the_key_mounted_alone(self):
         tagpup = self.services["tagpup"]
         self.assertEqual(DIGEST, tagpup["image"])
         self.assertEqual("${TAGPUP_UID:-568}:${TAGPUP_GID:-568}", tagpup["user"])
         self.assertEqual(["${TAGPUP_PHOTOS_GID:?the photos group's id (docs/CONTAINER.md)}"], tagpup["group_add"])
-        self.assertEqual("service:tailscale", tagpup["network_mode"])
         self.assertNotIn("environment", tagpup, "the host alone sets %s; the home's machine.json the doors"
                          % serving.CONTAINER)
         self.assertNotIn("env_file", tagpup)
@@ -118,6 +144,8 @@ class TheComposeFile(unittest.TestCase):
             self.assertEqual("file:/run/secrets/" + secret, env["TS_AUTHKEY"], name)
             self.assertEqual(("true", "true", "false"), (env["TS_USERSPACE"], env["TS_AUTH_ONCE"], env["TS_ACCEPT_DNS"]))
             self.assertFalse({"TS_ROUTES", "TS_DEST_IP", "TS_EXTRA_ARGS", "TS_TAILSCALED_EXTRA_ARGS"} & set(env), name)
+            self.assertFalse({"TS_LOCAL_ADDR_PORT", "TS_SOCKS5_SERVER", "TS_OUTBOUND_HTTP_PROXY_LISTEN"} & set(env),
+                             "%s: no listener of its own on the network but serve's" % name)
             self.assertNotIn("--ssh", json.dumps(sidecar), name)
             [config_] = sidecar["configs"]
             self.assertEqual(env["TS_SERVE_CONFIG"], config_["target"], name)
@@ -126,7 +154,6 @@ class TheComposeFile(unittest.TestCase):
         self.assertTrue(first["environment"]["TS_HOSTNAME"].startswith("${TAGPUP_NAME:?"),
                         "no default name: a name the tailnet holds is given a suffix the door refuses")
         self.assertEqual(["funnel"], funnel["profiles"])
-        self.assertEqual("service:tailscale", funnel["network_mode"])
         self.assertNotEqual(first["volumes"], funnel["volumes"], "its own state")
         self.assertNotEqual(first["secrets"], funnel["secrets"], "its own key")
 
@@ -150,14 +177,16 @@ class TheComposeFile(unittest.TestCase):
                   for name in ("tailscale", "tailscale-funnel")}
         self.assertEqual({"serve.json", "funnel.json"}, {configs[self.services[name]["configs"][0]["source"]]["file"][2:]
                                                          for name in served})
-        self.assertEqual([("http", "127.0.0.1", tagpup_web.REMOTE_PORT)], targets(served["tailscale"]))
-        self.assertEqual([("http", "127.0.0.1", tagpup_web.PUBLIC_PORT)], targets(served["tailscale-funnel"]))
+        self.assertIn("tagpup", self.services, "the backend's name is TagPup's service")
+        self.assertEqual([("http", "tagpup", tagpup_web.REMOTE_PORT)], targets(served["tailscale"]))
+        self.assertEqual([("http", "tagpup", tagpup_web.PUBLIC_PORT)], targets(served["tailscale-funnel"]))
         self.assertNotIn("AllowFunnel", served["tailscale"])
         self.assertEqual({"${TS_CERT_DOMAIN}:443": True}, served["tailscale-funnel"]["AllowFunnel"])
         for serve in served.values():
             self.assertEqual({"443": {"HTTPS": True}}, serve["TCP"], "TLS at 443 alone: no raw TCP forward")
             self.assertNotIn(tagpup_web.PORT, [port for _s, _h, port in targets(serve)])
             self.assertNotIn("localhost", json.dumps(serve))
+            self.assertNotIn("127.", json.dumps(serve), "a sidecar's loopback is its own, never TagPup's")
         self.assertNotIn("$$", json.dumps(served), "a config's file is never interpolated: containerboot's variable as written")
 
     def test_an_image_not_named_by_its_digest_is_refused(self):

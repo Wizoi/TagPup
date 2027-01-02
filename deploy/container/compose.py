@@ -4,9 +4,12 @@ docs/plans/linux-install.md, "The container").
 `python3 compose.py --image ghcr.io/<repo>@sha256:<digest>` prints the compose file, as JSON (which is YAML): the
 image's workflow (.github/workflows/image.yml) runs it once the image is pushed, and publishes what it printed,
 attested, beside this file, the two serve files and the two samples. Nothing in it can give the host a repository, a tools folder or a
-variable: the image's entry takes the channel alone (deploy/container/bake.py). TagPup runs in the Tailscale sidecar's
-network, publishing no port: serve sends the tailnet's 443 to the remote door, and Funnel, a second sidecar under the
-opt-in profile `funnel`, sends the internet's to the public door; neither reaches the local door.
+variable: the image's entry takes the channel alone (deploy/container/bake.py). TagPup has a network namespace of its
+own (DECISIONS 2027-01-01): one bridge network of the compose project, a fixed subnet and a fixed address for TagPup
+and for each sidecar, tagpup.core.serving's, publishing no port. A userspace sidecar forwards a tailnet connection on
+any port to its own loopback, which no door of TagPup's is on: serve sends the tailnet's 443 to the remote door by
+TagPup's service name, and Funnel, a second sidecar under the opt-in profile `funnel`, sends the internet's to the
+public door; neither reaches the local door, which listens on TagPup's own loopback alone.
 
 `python3 compose.py set-up ...` is the owner's, in the folder that holds the compose file: it writes `.env` (the
 compose file's values) and the home's two files, `home/machine.json` and `home/machine_roots.json`, from the samples
@@ -15,8 +18,10 @@ absence neither (a profile without the name has no listener; a name without the 
 alert the phone for good). The home is a volume, and the host reads its machine.json once, at its start: set-up prints
 the steps that take what it wrote there (FIRST_START, OPEN, CLOSE), which docs/CONTAINER.md gives as they are.
 
-The standard library alone: it runs on a NAS's own python3, with no checkout. Its constants are TagPup's, spelled here
-because nothing of tagpup is there to import; tests/test_the_container_is_defined_safely.py holds each equal.
+Set-up is the standard library alone: it runs on a NAS's own python3, with no checkout, so its constants are TagPup's
+spelled here, tests/test_the_container_is_defined_safely.py holding each equal. The compose file is generated in a
+checkout (the image's workflow, PYTHONPATH its root): the network and its three addresses are imported there, from
+their one owner, never spelled here.
 """
 import argparse
 import json
@@ -42,6 +47,8 @@ MACHINE, ROOTS, ENV = "machine.json", "machine_roots.json", ".env"
 HOME_FILE_MODE = 0o644
 #: The profile the Funnel sidecar is under.
 FUNNEL_PROFILE = "funnel"
+#: The compose project's one network, and TagPup's service (the serve files' backend's name: http://tagpup:<port>).
+NETWORK, TAGPUP = "tagpup", "tagpup"
 
 
 def _copy(file):
@@ -75,13 +82,18 @@ def _read(name):
         return handle.read()
 
 
-def _sidecar(hostname, state, secret, config):
-    """A Tailscale sidecar, `hostname` its machine name (TS_HOSTNAME: the Funnel's shares the first's network, so it
-    takes no compose hostname): userspace (no NET_ADMIN, no tun), no --ssh, no routes, DNS left alone, its auth key a path
-    to a secret file (never the key in a variable), logged in once, its serve config a file of the compose file's folder,
-    bind-mounted read-only (an inline `content` config is copied into the container before its start, which a read-only
-    root refuses)."""
-    return dict(LOCKED, image=TAILSCALE,
+def _on(address):
+    """A service's place on the network: its fixed address alone, the same at every recreate."""
+    return {"networks": {NETWORK: {"ipv4_address": address}}}
+
+
+def _sidecar(hostname, state, secret, config, address):
+    """A Tailscale sidecar, `hostname` its machine name (TS_HOSTNAME), at `address` on the network: userspace (no
+    NET_ADMIN, no tun), no --ssh, no routes, no SOCKS5 or HTTP proxy, no local listener, DNS left alone, its auth key a
+    path to a secret file (never the key in a variable), logged in once, its serve config a file of the compose file's
+    folder, bind-mounted read-only (an inline `content` config is copied into the container before its start, which a
+    read-only root refuses)."""
+    return dict(LOCKED, **_on(address), image=TAILSCALE,
                 environment={"TS_HOSTNAME": hostname, "TS_AUTHKEY": "file:/run/secrets/" + secret,
                              "TS_AUTH_ONCE": "true",
                              "TS_USERSPACE": "true", "TS_ACCEPT_DNS": "false", "TS_STATE_DIR": "/var/lib/tailscale",
@@ -94,8 +106,9 @@ def compose(image):
     """The compose file of the image `image` (by digest), as a dict."""
     if not IMAGE.match(image):
         raise ValueError("the image is named by its digest: <registry>/<name>@sha256:<64 hex>, not %s" % image)
-    tagpup = dict(LOCKED, image=image, container_name="tagpup", network_mode="service:tailscale",
-                  depends_on=["tailscale"], user="${TAGPUP_UID:-%d}:${TAGPUP_GID:-%d}" % (UID, GID),
+    from tagpup.core import serving   # a checkout's (the module's doc): set-up never needs it
+    tagpup = dict(LOCKED, **_on(serving.CONTAINER_ADDRESS), image=image, container_name=TAGPUP,
+                  user="${TAGPUP_UID:-%d}:${TAGPUP_GID:-%d}" % (UID, GID),
                   group_add=["${TAGPUP_PHOTOS_GID:?the photos group's id (docs/CONTAINER.md)}"],
                   command=["${TAGPUP_CHANNEL:-latest}"], stop_grace_period="2m",
                   volumes=["app:" + APP, "home:" + HOME,
@@ -103,16 +116,19 @@ def compose(image):
                             "target": PHOTOS, "bind": {"create_host_path": False}}],
                   secrets=[{"source": "tagpup-key", "target": os.path.basename(KEY_FILE)}])
     funnel = dict(_sidecar("${TAGPUP_PUBLIC_NAME:-tagpup-public}", "tailscale-funnel-state",
-                           "tailscale-funnel-authkey", "funnel"),
-                  profiles=[FUNNEL_PROFILE], network_mode="service:tailscale", depends_on=["tailscale"])
+                           "tailscale-funnel-authkey", "funnel", serving.FUNNEL_SIDECAR),
+                  profiles=[FUNNEL_PROFILE])
     return {
         "name": "tagpup",
         "services": {
             "tailscale": _sidecar("${TAGPUP_NAME:?TagPup's machine name, set-up's --name (docs/CONTAINER.md)}",
-                                  "tailscale-state", "tailscale-authkey", "serve"),
+                                  "tailscale-state", "tailscale-authkey", "serve", serving.TAILNET_SIDECAR),
             "tailscale-funnel": funnel,
-            "tagpup": tagpup,
+            TAGPUP: tagpup,
         },
+        # Not internal: the updater, phone alerts and the sidecars reach out. A subnet one of the host's own networks
+        # holds fails the first `up` with Docker's own error (docs/CONTAINER.md).
+        "networks": {NETWORK: {"driver": "bridge", "ipam": {"config": [{"subnet": serving.CONTAINER_NETWORK}]}}},
         "volumes": {name: {} for name in ("app", "home", "tailscale-state", "tailscale-funnel-state")},
         "secrets": {"tagpup-key": {"file": "${TAGPUP_KEY_FILE:?the key's file (docs/CONTAINER.md)}"},
                     "tailscale-authkey": {"file": "${TAILSCALE_AUTHKEY_FILE:?the tailnet auth key's file}"},
