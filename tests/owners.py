@@ -1336,7 +1336,8 @@ _SCENARIO_FILES = {
     "F25": "test_a_mount_under_a_root_not_confirmed test_on_linux_a_mount_not_there",
     "F26": "test_on_linux_the_watcher",
     "F27": "test_on_linux_every_module_imports test_on_linux_a_photo_rewritten_keeps_its_mode",
-    "F28": "test_the_owner_empties_the_bin test_the_owner_empties_the_bin_in_a_browser",
+    "F28": ("test_the_owner_empties_the_bin test_the_owner_empties_the_bin_in_a_browser "
+            "scenario-changing-a-librarys-settings"),
     "F29": "test_adding_a_root_on_a_network_mount",
     "C1": "test_a_clip_is_indexed_as_a_video",
     "C2": (

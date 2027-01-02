@@ -7,7 +7,8 @@
  * Nothing here is a path the page makes: a file is sent back as /api/deleted listed it, and the server removes only
  * what its own listing gives. A whole Empty is held to the listing shown (`seen`): a delete since, or another tab's
  * Empty, refuses it, nothing removed, and the bin is shown as it is now. A root folder that did not answer is said,
- * its files neither listed nor emptied. One read is shown: a reply to a read asked before the last is dropped.
+ * its files neither listed nor emptied. One read is shown: a reply to a read asked before the last is dropped. A read
+ * asked while an Empty is removing waits for it: taken part-way through, it would replace the Empty's own listing.
  */
 import { api, failureSaid } from './common/api.js';
 import { askYes, holdWhileAsked } from './common/dialog.js';
@@ -79,6 +80,7 @@ function showListing(listing) {
 
 /** Read what the bin keeps and show it. */
 export function readBin() {
+    if (state.settings.emptying) return state.settings.emptying.then(readBin);
     const bin = state.settings.bin;
     const read = ++bin.reads;
     return api.fetch('/api/deleted').then(res => api.answered(res, "Could not read what TagPup's bin keeps."))
@@ -95,7 +97,7 @@ function sendEmpty(body) {
     const bin = state.settings.bin;
     const read = ++bin.reads;
     say('Removing...');
-    return api.fetch('/api/deleted/empty', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const sent = api.fetch('/api/deleted/empty', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body) }).then(res => api.answered(res, 'Nothing was removed.'))
         .then((reply) => {
             say(reply.message);
@@ -104,6 +106,12 @@ function sendEmpty(body) {
             say(failureSaid(err, 'Nothing was removed.'));
             if (err.extra && Array.isArray(err.extra.files) && read === bin.reads) showListing(err.extra);
         });
+    // Every Empty in flight, this one with those before it: a second Remove may be asked while the first removes.
+    const all = Promise.allSettled([state.settings.emptying, sent]).then(() => {
+        if (state.settings.emptying === all) state.settings.emptying = null;
+    });
+    state.settings.emptying = all;
+    return sent;
 }
 
 async function emptyOne(file) {
