@@ -1,0 +1,272 @@
+"""I93: the owner installs TagPup on a NAS from the compose file and updates it later from TagPup's Update page
+(docs/CONTAINER.md; docs/plans/linux-install.md, "The container"). What the image, its compose file and the sidecars'
+serve files say is read as the runtime reads it: no door but the remote one is served to the tailnet and none but the
+public one to the internet, the local door's port is no target, nothing is published on the LAN, TagPup runs locked
+down as a uid of its own with the key a mount of its own, the image bakes what the host of a container reads, and the
+workflow may write only on main. Set-up writes the Funnel profile and the public name together, or neither.
+
+The image itself is built and run only on GitHub and in the owner's harness (docs/CONTAINER.md, "Proof"): nothing here
+starts a container."""
+import json
+import os
+import posixpath
+import re
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONTAINER = os.path.join(ROOT, "deploy", "container")
+sys.path[:0] = [ROOT, CONTAINER]
+
+import compose  # noqa: E402
+import tagpup_web  # noqa: E402
+from tagpup import config, deploy  # noqa: E402
+from tagpup.core import sealing, serving  # noqa: E402
+from tagpup.deploy import attestation, host  # noqa: E402
+
+DIGEST = "ghcr.io/example-owner/tagpup@sha256:" + "0" * 64
+PINNED = re.compile(r"@sha256:[0-9a-f]{64}$")
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def the_compose():
+    """The compose file as the workflow prints it, parsed as compose parses YAML."""
+    return yaml.safe_load(json.dumps(compose.compose(DIGEST), indent=2))
+
+
+def targets(serve):
+    """Every Proxy target of a serve file, as (scheme, host, port)."""
+    found = []
+    for site in serve.get("Web", {}).values():
+        for handler in site["Handlers"].values():
+            match = re.fullmatch(r"(https?)://([^:/]+):(\d+)/?", handler["Proxy"])
+            found.append((match.group(1), match.group(2), int(match.group(3))) if match else handler["Proxy"])
+    return found
+
+
+class TheComposeFile(unittest.TestCase):
+    def setUp(self):
+        self.file = the_compose()
+        self.services = self.file["services"]
+
+    def test_the_doors_ports_and_the_key_are_tagpups_own(self):
+        self.assertEqual((tagpup_web.PORT, tagpup_web.REMOTE_PORT, tagpup_web.PUBLIC_PORT),
+                         (compose.LOCAL_PORT, compose.REMOTE_PORT, compose.PUBLIC_PORT))
+        self.assertEqual(sealing.KEY_FILE, compose.KEY_FILE)
+        self.assertTrue(sealing.KEY_FILE.startswith("/run/secrets/"))
+
+    def test_nothing_is_published_privileged_or_given_the_docker_socket(self):
+        for name, service in self.services.items():
+            self.assertNotIn("ports", service, name)
+            self.assertNotIn("expose", service, name)
+            self.assertFalse(service.get("privileged"), name)
+            self.assertNotEqual("host", service.get("network_mode"), name)
+            self.assertNotIn("cap_add", service, name)
+            self.assertNotIn("devices", service, name)
+            self.assertNotIn("docker.sock", json.dumps(service), name)
+            self.assertRegex(service["image"], PINNED, name)
+            self.assertEqual((True, ["ALL"], ["/tmp"], "unless-stopped"),
+                             (service["read_only"], service["cap_drop"], service["tmpfs"], service["restart"]), name)
+            self.assertIn("no-new-privileges:true", service["security_opt"], name)
+
+    def test_tagpup_runs_as_its_own_uid_in_the_sidecars_network_with_the_key_mounted_alone(self):
+        tagpup = self.services["tagpup"]
+        self.assertEqual(DIGEST, tagpup["image"])
+        self.assertEqual("${TAGPUP_UID:-568}:${TAGPUP_GID:-568}", tagpup["user"])
+        self.assertEqual(["${TAGPUP_PHOTOS_GID:?the photos group's id (docs/CONTAINER.md)}"], tagpup["group_add"])
+        self.assertEqual("service:tailscale", tagpup["network_mode"])
+        self.assertNotIn("environment", tagpup, "the host alone sets %s; the home's machine.json the doors"
+                         % serving.CONTAINER)
+        self.assertNotIn("env_file", tagpup)
+        self.assertNotIn("entrypoint", tagpup, "the image's entry takes the channel alone")
+        self.assertEqual(["${TAGPUP_CHANNEL:-latest}"], tagpup["command"])
+        [secret] = tagpup["secrets"]
+        self.assertEqual(sealing.KEY_FILE, "/run/secrets/" + secret["target"])
+        self.assertIn("file", self.file["secrets"][secret["source"]], "a file of its own, so a mount of its own")
+        self.assertEqual(["app:" + compose.APP, "home:" + compose.HOME], tagpup["volumes"][:2])
+        self.assertEqual([("bind", compose.PHOTOS, False)],
+                         [(v["type"], v["target"], v["bind"]["create_host_path"]) for v in tagpup["volumes"][2:]])
+        self.assertEqual({}, self.file["volumes"]["app"], "named volumes: never a share or a folder of the host")
+        self.assertEqual("2m", tagpup["stop_grace_period"])
+        self.assertGreater(120, serving.STOP_WAIT, "the host's stop ends within the grace period")
+
+    def test_the_sidecars_are_userspace_keyed_from_a_file_with_no_ssh_and_no_routes(self):
+        for name in ("tailscale", "tailscale-funnel"):
+            sidecar = self.services[name]
+            env = sidecar["environment"]
+            [secret] = sidecar["secrets"]
+            self.assertEqual("file:/run/secrets/" + secret, env["TS_AUTHKEY"], name)
+            self.assertEqual(("true", "true", "false"), (env["TS_USERSPACE"], env["TS_AUTH_ONCE"], env["TS_ACCEPT_DNS"]))
+            self.assertFalse({"TS_ROUTES", "TS_DEST_IP", "TS_EXTRA_ARGS", "TS_TAILSCALED_EXTRA_ARGS"} & set(env), name)
+            self.assertNotIn("--ssh", json.dumps(sidecar), name)
+            [config_] = sidecar["configs"]
+            self.assertEqual((env["TS_SERVE_CONFIG"], 0o444), (config_["target"], config_["mode"]), name)
+        funnel, first = self.services["tailscale-funnel"], self.services["tailscale"]
+        self.assertNotIn("profiles", first)
+        self.assertEqual(["funnel"], funnel["profiles"])
+        self.assertEqual("service:tailscale", funnel["network_mode"])
+        self.assertNotEqual(first["volumes"], funnel["volumes"], "its own state")
+        self.assertNotEqual(first["secrets"], funnel["secrets"], "its own key")
+
+    def test_serve_reaches_the_remote_door_alone_and_funnel_the_public_door_alone(self):
+        configs = self.file["configs"]
+        served = {name: json.loads(configs[self.services[name]["configs"][0]["source"]]["content"].replace("$$", "$"))
+                  for name in ("tailscale", "tailscale-funnel")}
+        self.assertEqual({"tailscale": json.loads(read("deploy", "container", "serve.json")),
+                          "tailscale-funnel": json.loads(read("deploy", "container", "funnel.json"))}, served)
+        self.assertEqual([("http", "127.0.0.1", tagpup_web.REMOTE_PORT)], targets(served["tailscale"]))
+        self.assertEqual([("http", "127.0.0.1", tagpup_web.PUBLIC_PORT)], targets(served["tailscale-funnel"]))
+        self.assertNotIn("AllowFunnel", served["tailscale"])
+        self.assertEqual({"${TS_CERT_DOMAIN}:443": True}, served["tailscale-funnel"]["AllowFunnel"])
+        for serve in served.values():
+            self.assertEqual({"443": {"HTTPS": True}}, serve["TCP"], "TLS at 443 alone: no raw TCP forward")
+            self.assertNotIn(tagpup_web.PORT, [port for _s, _h, port in targets(serve)])
+            self.assertNotIn("localhost", json.dumps(serve))
+        self.assertNotIn("$${", json.dumps(served), "compose leaves containerboot's variable")
+
+    def test_an_image_not_named_by_its_digest_is_refused(self):
+        for image in ("ghcr.io/example-owner/tagpup:latest", "ghcr.io/example-owner/tagpup@sha256:abc"):
+            with self.assertRaises(ValueError):
+                compose.compose(image)
+
+
+class TheSetUp(unittest.TestCase):
+    """The Funnel profile and TAGPUP_PUBLIC_HOST are one switch: both written, or neither."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp(prefix="tagpup_set_up_")
+        self.addCleanup(__import__("shutil").rmtree, self.folder, True)
+
+    def set_up(self, **extra):
+        values = dict(repo="example-owner/TagPup", name="tagpup", tailnet="example-tailnet.ts.net",
+                      photos="/mnt/tank/Pictures", photos_gid=3000, key_file="/srv/tagpup.key",
+                      authkey_file="/srv/tailscale.authkey")
+        values.update(extra)
+        return compose.set_up(self.folder, **values)
+
+    def env(self):
+        with open(os.path.join(self.folder, compose.ENV), encoding="utf-8") as handle:
+            return dict(line.rstrip("\n").split("=", 1) for line in handle)
+
+    def test_the_tailnet_door_alone_names_no_public_host_and_no_profile(self):
+        self.set_up()
+        machine = deploy.machine(os.path.join(self.folder, "home"))
+        self.assertEqual(("example-owner/TagPup", "latest", "cpu"), (machine.repo, machine.channel, machine.variant))
+        self.assertEqual({"TAGPUP_REMOTE_HOSTS": "tagpup.example-tailnet.ts.net"}, machine.doors)
+        self.assertEqual("''", self.env()["COMPOSE_PROFILES"])
+        self.assertNotIn("TAGPUP_PUBLIC_NAME", self.env())
+        with open(os.path.join(self.folder, "home", compose.ROOTS), encoding="utf-8") as handle:
+            self.assertEqual({"version": 1, "roots": {"pictures": [compose.PHOTOS]}}, json.load(handle))
+        self.assertEqual(deploy.MACHINE_ROOTS_FILE, compose.ROOTS)
+        self.assertEqual(config.MACHINE_ROOTS_FILE, compose.ROOTS)
+
+    def test_the_public_name_writes_the_profile_and_the_public_host_together(self):
+        self.set_up()
+        self.set_up(public_name="tagpup-public", funnel_authkey_file="/srv/funnel.authkey")
+        machine = deploy.machine(os.path.join(self.folder, "home"))
+        self.assertEqual({"TAGPUP_REMOTE_HOSTS": "tagpup.example-tailnet.ts.net,tagpup-public.example-tailnet.ts.net",
+                          "TAGPUP_PUBLIC_HOST": "tagpup-public.example-tailnet.ts.net"}, machine.doors)
+        env = self.env()
+        self.assertEqual(("'funnel'", "'tagpup-public'"), (env["COMPOSE_PROFILES"], env["TAGPUP_PUBLIC_NAME"]))
+        self.set_up()   # set-up without it shuts both
+        self.assertNotIn("TAGPUP_PUBLIC_HOST", deploy.machine(os.path.join(self.folder, "home")).doors)
+        self.assertEqual("''", self.env()["COMPOSE_PROFILES"])
+
+    def test_root_group_zero_or_a_public_name_without_its_key_writes_nothing(self):
+        for extra in ({"uid": 0}, {"gid": 0}, {"photos_gid": 0}, {"public_name": "tagpup-public"},
+                      {"public_name": "tagpup"}, {"name": "Not A Name"}, {"photos": "/mnt/it's"}):
+            with self.assertRaises(ValueError, msg=extra):
+                self.set_up(**extra)
+        self.assertEqual([], os.listdir(self.folder))
+
+    def test_the_samples_are_what_a_container_takes(self):
+        sample = json.loads(read("deploy", "container", "machine.json"))
+        self.assertEqual("cpu", sample["variant"])
+        self.assertIn(sample["variant"], deploy.LINUX_VARIANTS)
+        home = tempfile.mkdtemp(dir=self.folder)
+        with open(os.path.join(home, deploy.MACHINE_FILE), "w", encoding="utf-8") as handle:
+            json.dump(sample, handle)
+        self.assertEqual({}, deploy.machine(home).doors)
+
+
+class TheImage(unittest.TestCase):
+    def setUp(self):
+        self.dockerfile = read("deploy", "container", "Dockerfile")
+        self.bake = read("deploy", "container", "bake.py")
+
+    def test_every_base_is_pinned_by_digest_and_every_download_by_its_sha256(self):
+        bases = re.findall(r"^FROM (\S+)", self.dockerfile, re.M)
+        self.assertEqual(2, len(bases))
+        for base in bases:
+            self.assertRegex(base, PINNED)
+        downloads = [url for url in re.findall(r'curl -fsSLo \S+ "?(https://[^\s"]+)', self.dockerfile)
+                     if "/$TAG/" not in url]
+        self.assertEqual(4, len(downloads), "uv, gh, tini and ffmpeg")
+        self.assertEqual(len(downloads), len(re.findall(r"\| sha256sum -c -", self.dockerfile)),
+                         "every tool's download is held to a SHA-256; the release's, by bake.py's release.take")
+        self.assertIn("p['linux64-gpl']", self.dockerfile)
+        self.assertIn("COPY locks/ffmpeg.json", self.dockerfile)
+        self.assertNotRegex(self.dockerfile, r"ffmpeg-n\d|autobuild-", "the pin is locks/ffmpeg.json's alone")
+        self.assertIn("uv python install 3.11.9", self.dockerfile)
+        self.assertIn("release.take(", self.bake)
+        self.assertIn("verify=release.attested_by(repo)", self.bake)
+
+    def test_it_runs_as_a_uid_of_its_own_under_an_init_read_only_and_writes_no_bytecode(self):
+        final = self.dockerfile.split("\nFROM ")[-1]
+        self.assertRegex(final, r"\nUSER 568:568\n")
+        self.assertEqual((compose.UID, compose.GID), (568, 568))
+        self.assertIn("\nSTOPSIGNAL SIGINT\n", final)
+        self.assertIn('ENTRYPOINT ["/opt/tagpup/init/tini", "--", "/opt/tagpup/entry"]', final)
+        self.assertIn("PYTHONDONTWRITEBYTECODE=1", final)
+        self.assertEqual("1", host.environment("/a", "/h", deploy.Machine("o/r", "latest", "cpu", "", {}), "/t", {},
+                                               container=True)["PYTHONDONTWRITEBYTECODE"], "spelled as the host's")
+        self.assertIn("chmod -R a-w /opt/tagpup", self.dockerfile)
+        self.assertIn("COPY --from=fetch /opt/tagpup /opt/tagpup", final)
+        for mount in (compose.APP, compose.HOME):
+            self.assertIn(mount, final)
+        self.assertIn("chmod 0700 %s %s" % (compose.APP, compose.HOME), final)
+
+    def test_the_bake_writes_what_the_host_of_a_container_reads(self):
+        import bake
+        for path in attestation.IMAGE:
+            self.assertTrue(path.startswith(bake.ROOT + "/"), path)
+        self.assertEqual(posixpath.join(bake.TOOLS, host.UV_PYTHON), "/opt/tagpup/tools/python")
+        self.assertIn("/opt/tagpup/tools:/opt/tagpup/tools/gh:/opt/tagpup/tools/ffmpeg:", self.dockerfile)
+        self.assertEqual({"": "/opt/tagpup/tools", "gh": "/opt/tagpup/tools/gh", "ffmpeg": "/opt/tagpup/tools/ffmpeg"},
+                         {folder: "/".join(filter(None, (bake.TOOLS, folder))) for _n, folder in host.PROGRAMS})
+        entry = bake.entry("/opt/tagpup/tools/python/cpython/bin/python3", "example-owner/TagPup")
+        self.assertIn(" -E -s /opt/tagpup/tools/host/start.py --installed /var/lib/tagpup/app --home "
+                      "/var/lib/tagpup/home --port %d --tools /opt/tagpup/tools --repo example-owner/TagPup "
+                      '--channel "$1"\n' % tagpup_web.PORT, entry)
+        self.assertEqual("exec", entry.splitlines()[-1].split()[0])
+
+
+class TheWorkflow(unittest.TestCase):
+    def test_it_writes_only_in_its_one_job_on_main_with_actions_by_their_commit(self):
+        workflow = yaml.safe_load(read(".github", "workflows", "image.yml"))
+        self.assertEqual({}, workflow["permissions"])
+        [(name, job)] = workflow["jobs"].items()
+        self.assertEqual("github.ref == 'refs/heads/main'", job["if"])
+        self.assertEqual({"contents": "write", "packages": "write", "id-token": "write", "attestations": "write"},
+                         job["permissions"])
+        for step in job["steps"]:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
+            self.assertNotIn("${{", step.get("run", ""), "values reach a step through env:")
+        runs = "\n".join(step.get("run", "") for step in job["steps"])
+        self.assertIn("docker build -f deploy/container/Dockerfile", runs)
+        self.assertIn("compose.py --image \"$IMAGE@$DIGEST\"", runs)
+        self.assertIn("--prerelease --latest=false", runs)
+        self.assertIn("push-to-registry", json.dumps(job["steps"]))
+        self.assertFalse(deploy.VERSION_NAME.match("image-20270101-000000-0123456789ab-r1"), "no server takes it")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,189 @@
+"""TagPup's compose file, generated with the image's digest, and the owner's set-up beside it (docs/CONTAINER.md;
+docs/plans/linux-install.md, "The container").
+
+`python3 compose.py --image ghcr.io/<repo>@sha256:<digest>` prints the compose file, as JSON (which is YAML): the
+image's workflow (.github/workflows/image.yml) runs it once the image is pushed, and publishes what it printed,
+attested, beside this file and the two samples. Nothing in it can give the host a repository, a tools folder or a
+variable: the image's entry takes the channel alone (deploy/container/bake.py). TagPup runs in the Tailscale sidecar's
+network, publishing no port: serve sends the tailnet's 443 to the remote door, and Funnel, a second sidecar under the
+opt-in profile `funnel`, sends the internet's to the public door; neither reaches the local door.
+
+`python3 compose.py set-up ...` is the owner's, in the folder that holds the compose file: it writes `.env` (the
+compose file's values) and the home's two files, `home/machine.json` and `home/machine_roots.json`, from the samples
+beside this file. The Funnel profile and TAGPUP_PUBLIC_HOST are one switch here: `--public-name` writes both, its
+absence neither (a profile without the name has no listener; a name without the profile makes the resource watch
+alert the phone for good).
+
+The standard library alone: it runs on a NAS's own python3, with no checkout. Its constants are TagPup's, spelled here
+because nothing of tagpup is there to import; tests/test_the_container_is_defined_safely.py holds each equal.
+"""
+import argparse
+import json
+import os
+import re
+import sys
+
+#: tagpup_web's doors: the local door (PORT: the container's loopback alone, with no sign-in, never a serve or Funnel
+#: target), the remote door (REMOTE_PORT, serve's) and the public door (PUBLIC_PORT, Funnel's).
+LOCAL_PORT, REMOTE_PORT, PUBLIC_PORT = 8090, 8091, 8092
+#: The image's volumes' mount points: the installed folder and the home (the host's --installed and --home).
+APP, HOME = "/var/lib/tagpup/app", "/var/lib/tagpup/home"
+#: Where the photos folder is mounted: the sample machine_roots.json's one root.
+PHOTOS = "/photos/Pictures"
+#: tagpup.core.sealing.KEY_FILE: the key, a compose secret, so a mount of its own (sealing's `_mounted_alone`).
+KEY_FILE = "/run/secrets/tagpup-key"
+#: The compose file's `user:` by default: the NAS apps' convention. Never 0, nor group 0 (account.posix_refusal).
+UID = GID = 568
+#: The sidecar's image, by digest (the stable tag of 2027-01-01, its digest read from the registry that day).
+TAILSCALE = "tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4"
+#: The serve files beside this: the tailnet's (to the remote door) and Funnel's (to the public door).
+SERVE, FUNNEL = "serve.json", "funnel.json"
+MACHINE, ROOTS, ENV = "machine.json", "machine_roots.json", ".env"
+#: The profile the Funnel sidecar is under.
+FUNNEL_PROFILE = "funnel"
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMAGE = re.compile(r"^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$")
+NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
+TAILNET = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$")
+REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
+#: What every container of the file has: no root's powers, nothing written outside its volumes.
+LOCKED = {"read_only": True, "cap_drop": ["ALL"], "security_opt": ["no-new-privileges:true"], "tmpfs": ["/tmp"],
+          "restart": "unless-stopped"}
+
+
+def _read(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def _sidecar(hostname, state, secret, config):
+    """A Tailscale sidecar, `hostname` its machine name (TS_HOSTNAME: the Funnel's shares the first's network, so it
+    takes no compose hostname): userspace (no NET_ADMIN, no tun), no --ssh, no routes, DNS left alone, its auth key a path
+    to a secret file (never the key in a variable), logged in once, its serve config a read-only file."""
+    return dict(LOCKED, image=TAILSCALE,
+                environment={"TS_HOSTNAME": hostname, "TS_AUTHKEY": "file:/run/secrets/" + secret,
+                             "TS_AUTH_ONCE": "true",
+                             "TS_USERSPACE": "true", "TS_ACCEPT_DNS": "false", "TS_STATE_DIR": "/var/lib/tailscale",
+                             "TS_SERVE_CONFIG": "/config/serve.json"},
+                secrets=[secret], configs=[{"source": config, "target": "/config/serve.json", "mode": 0o444}],
+                volumes=["%s:/var/lib/tailscale" % state])
+
+
+def compose(image):
+    """The compose file of the image `image` (by digest), as a dict."""
+    if not IMAGE.match(image):
+        raise ValueError("the image is named by its digest: <registry>/<name>@sha256:<64 hex>, not %s" % image)
+    tagpup = dict(LOCKED, image=image, container_name="tagpup", network_mode="service:tailscale",
+                  depends_on=["tailscale"], user="${TAGPUP_UID:-%d}:${TAGPUP_GID:-%d}" % (UID, GID),
+                  group_add=["${TAGPUP_PHOTOS_GID:?the photos group's id (docs/CONTAINER.md)}"],
+                  command=["${TAGPUP_CHANNEL:-latest}"], stop_grace_period="2m",
+                  volumes=["app:" + APP, "home:" + HOME,
+                           {"type": "bind", "source": "${TAGPUP_PHOTOS:?the photos folder (docs/CONTAINER.md)}",
+                            "target": PHOTOS, "bind": {"create_host_path": False}}],
+                  secrets=[{"source": "tagpup-key", "target": os.path.basename(KEY_FILE)}])
+    funnel = dict(_sidecar("${TAGPUP_PUBLIC_NAME:-tagpup-public}", "tailscale-funnel-state",
+                           "tailscale-funnel-authkey", "funnel"),
+                  profiles=[FUNNEL_PROFILE], network_mode="service:tailscale", depends_on=["tailscale"])
+    return {
+        "name": "tagpup",
+        "services": {
+            "tailscale": _sidecar("${TAGPUP_NAME:-tagpup}", "tailscale-state", "tailscale-authkey", "serve"),
+            "tailscale-funnel": funnel,
+            "tagpup": tagpup,
+        },
+        "volumes": {name: {} for name in ("app", "home", "tailscale-state", "tailscale-funnel-state")},
+        "secrets": {"tagpup-key": {"file": "${TAGPUP_KEY_FILE:?the key's file (docs/CONTAINER.md)}"},
+                    "tailscale-authkey": {"file": "${TAILSCALE_AUTHKEY_FILE:?the tailnet auth key's file}"},
+                    "tailscale-funnel-authkey": {"file": "${TAILSCALE_FUNNEL_AUTHKEY_FILE:-./no-funnel-authkey}"}},
+        # Inlined, so the compose file is the one download; $ doubled, so compose leaves containerboot's variable.
+        "configs": {name: {"content": json.dumps(json.loads(_read(file)), indent=2).replace("$", "$$")}
+                    for name, file in (("serve", SERVE), ("funnel", FUNNEL))},
+    }
+
+
+def _value(name, value):
+    value = str(value)
+    if "'" in value or "\n" in value:
+        raise ValueError("%s holds a quote or a line break: %r" % (name, value))
+    return "%s='%s'\n" % (name, value)
+
+
+def set_up(folder, repo, name, tailnet, photos, photos_gid, key_file, authkey_file, channel="latest",
+           public_name=None, funnel_authkey_file=None, uid=UID, gid=GID):
+    """Write `folder`'s ENV and its home/ MACHINE and ROOTS (the module's doc): the paths written. ValueError, nothing
+    written, for a value TagPup's start would refuse."""
+    if not REPO.match(repo or ""):
+        raise ValueError("--repo is <owner>/<name>")
+    for label, each in (("--name", name),) + ((("--public-name", public_name),) if public_name else ()):
+        if not NAME.match(each or ""):
+            raise ValueError("%s is a machine name of the tailnet: lower-case letters, digits and hyphens" % label)
+    if not TAILNET.match(tailnet or ""):
+        raise ValueError("--tailnet is the tailnet's DNS name, ending .ts.net")
+    if 0 in (uid, gid, photos_gid):
+        raise ValueError("TagPup never runs as root nor in group 0: give another --uid, --gid or --photos-gid")
+    if public_name and not funnel_authkey_file:
+        raise ValueError("--public-name needs --funnel-authkey-file: the Funnel sidecar logs in on a key of its own")
+    if public_name == name:
+        raise ValueError("--public-name is a second machine of the tailnet: not --name's")
+    machine = json.loads(_read(MACHINE))
+    machine.update(repo=repo, channel=channel)
+    private = "%s.%s" % (name, tailnet)
+    doors = {"TAGPUP_REMOTE_HOSTS": private}
+    values = {"COMPOSE_PROFILES": "", "TAGPUP_NAME": name, "TAGPUP_CHANNEL": channel, "TAGPUP_UID": uid,
+              "TAGPUP_GID": gid, "TAGPUP_PHOTOS_GID": photos_gid, "TAGPUP_PHOTOS": photos,
+              "TAGPUP_KEY_FILE": key_file, "TAILSCALE_AUTHKEY_FILE": authkey_file}
+    if public_name:   # the one switch: the profile and the public door's name, together
+        public = "%s.%s" % (public_name, tailnet)
+        doors = {"TAGPUP_REMOTE_HOSTS": "%s,%s" % (private, public), "TAGPUP_PUBLIC_HOST": public}
+        values.update(COMPOSE_PROFILES=FUNNEL_PROFILE, TAGPUP_PUBLIC_NAME=public_name,
+                      TAILSCALE_FUNNEL_AUTHKEY_FILE=funnel_authkey_file)
+    machine["doors"] = doors
+    texts = {os.path.join(folder, ENV): "".join(_value(key, value) for key, value in values.items()),
+             os.path.join(folder, "home", MACHINE): json.dumps(machine, indent=2) + "\n",
+             os.path.join(folder, "home", ROOTS): _read(ROOTS)}
+    for path, text in texts.items():   # each beside its place first, then the moves: all three, or none changed
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + ".writing", "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    for path in texts:
+        os.replace(path + ".writing", path)
+    return sorted(texts)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--image", help="the image by digest: print its compose file")
+    commands = parser.add_subparsers(dest="command")
+    setup = commands.add_parser("set-up", help="write .env and the home's machine.json and machine_roots.json")
+    setup.add_argument("--to", default=".", help="the folder holding the compose file (default: this one)")
+    setup.add_argument("--repo", required=True, help="the GitHub repository releases come from, <owner>/<name>")
+    setup.add_argument("--channel", default="latest", choices=("latest", "prerelease"))
+    setup.add_argument("--name", required=True, help="TagPup's machine name on the tailnet")
+    setup.add_argument("--tailnet", required=True, help="the tailnet's DNS name, <name>.ts.net")
+    setup.add_argument("--public-name", help="the Funnel's machine name: opens the public door (docs/CONTAINER.md)")
+    setup.add_argument("--photos", required=True, help="the photos folder on this machine, mounted at " + PHOTOS)
+    setup.add_argument("--photos-gid", type=int, required=True, help="the photos group's id")
+    setup.add_argument("--key-file", required=True, help="the key: 32 bytes, owned by --uid, mode 0400")
+    setup.add_argument("--authkey-file", required=True, help="the tailnet's auth key for TagPup, root's, mode 0400")
+    setup.add_argument("--funnel-authkey-file", help="the Funnel sidecar's auth key, root's, mode 0400")
+    setup.add_argument("--uid", type=int, default=UID)
+    setup.add_argument("--gid", type=int, default=GID)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "set-up":
+            written = set_up(args.to, args.repo, args.name, args.tailnet, args.photos, args.photos_gid, args.key_file,
+                             args.authkey_file, args.channel, args.public_name, args.funnel_authkey_file, args.uid,
+                             args.gid)
+            print("Wrote %s." % ", ".join(written))
+            return 0
+        if not args.image:
+            parser.error("give --image, or set-up")
+        print(json.dumps(compose(args.image), indent=2))
+        return 0
+    except ValueError as e:
+        print("Nothing was written: %s." % e, file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

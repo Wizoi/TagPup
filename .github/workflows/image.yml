@@ -1,0 +1,109 @@
+# TagPup's image (docs/plans/linux-install.md, "The container"; docs/CONTAINER.md), started by hand when a tools pin, the
+# host, a lock or the trust root changes (`gh workflow run image.yml --ref main -f tag=<release>`; no tag: the latest
+# release). The image bakes that release, verified as an install verifies a download (deploy/container/bake.py); every
+# release after it arrives through TagPup's own Update page, never a new image.
+#
+# Only a run of main: one started on another branch builds nothing. One job, the only one that may write, and only
+# here: it builds the image, pushes it to the repository's container registry and attests it (pushed to the registry
+# beside it), then generates the compose file with the image's digest (deploy/container/compose.py) and publishes it,
+# attested, with compose.py and the two samples, as a prerelease `image-<tag>-r<run>` (never the latest; no server
+# takes it: its name is no version's). A step that fails ends the run: a build that fails pushes nothing; an image
+# pushed whose attestation or release did not follow is named by no compose file, and set-up's verify refuses it.
+# Every value reaches a step through env:, never written into a script; actions by their commit.
+name: image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release to bake (empty: the repository's latest)"
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: image
+  cancel-in-progress: false
+
+jobs:
+  image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: The release to bake
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          tag="${TAG:-$(gh api "repos/$REPO/releases/latest" --jq .tag_name)}"
+          echo "$tag" | grep -Eq '^[0-9]{8}-[0-9]{6}-[0-9a-f]{12}$' || { echo "$tag is no release's name"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${REPO,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Build the image
+        env:
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: DOCKER_BUILDKIT=1 docker build -f deploy/container/Dockerfile --build-arg REPO="$REPO" --build-arg TAG="$TAG" -t "$IMAGE:$TAG" .
+
+      - name: Push the image
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ steps.release.outputs.tag }}
+          IMAGE: ${{ steps.release.outputs.image }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG" | sed 's/.*@//')"
+          echo "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$' || { echo "no digest for $IMAGE:$TAG"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      # actions/attest-build-provenance v4.2.2, as release.yml's
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-name: ${{ steps.release.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: The compose file, with the image's digest
+        env:
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir dist
+          python3 deploy/container/compose.py --image "$IMAGE@$DIGEST" > dist/compose.yaml
+          cp deploy/container/compose.py deploy/container/machine.json deploy/container/machine_roots.json dist/
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        id: attest
+        with:
+          subject-path: dist/*
+
+      - name: Publish the compose file as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+          RUN: ${{ github.run_number }}
+          IMAGE: ${{ steps.release.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          cp "$BUNDLE" dist/attestation.jsonl
+          gh release create "image-$TAG-r$RUN" dist/* --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "TagPup's image, baking $TAG" --notes "$IMAGE@$DIGEST, baking the release $TAG. Its compose file and set-up: docs/CONTAINER.md."

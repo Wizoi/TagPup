@@ -1,0 +1,6 @@
+{
+  "repo": "example-owner/TagPup",
+  "channel": "latest",
+  "variant": "cpu",
+  "doors": {}
+}

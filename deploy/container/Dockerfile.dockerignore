@@ -1,0 +1,11 @@
+# The image's build context (BuildKit reads this beside deploy/container/Dockerfile): what the Dockerfile copies, no other.
+*
+!tagpup/
+!locks/ffmpeg.json
+!deploy/container/bake.py
+!deploy/container/compose.py
+!deploy/container/serve.json
+!deploy/container/funnel.json
+!deploy/container/machine.json
+!deploy/container/machine_roots.json
+**/__pycache__
