@@ -9,14 +9,14 @@ decides which Google sign-ins are taken, a way in, only in accounts.RECENT_SIGN_
 (accounts.confirmed_lately), asked here in `save` and `remove`, the one write every route goes through. The secret is write-only: `shown` says only whether one is set, and nothing here
 logs it. No environment value is read (owner, 2026-12-12: the environment does not reach an installed server reliably).
 
-Each secret is kept sealed where a value is sealed by the key file (tagpup.core.sealing.BY_KEY_FILE: off Windows; on
-Windows from L8w, until then kept as it always was), for its service (sealing.PROVIDER_SECRET), so the home copied
-elsewhere opens none and one copied to the other service does not open. A file of plain secrets (version 1, every
-file before) is read once and written again sealed (`configured`, or the next save or remove). A sealed secret that
-does not open (the key lost and made again, or a wrong key mounted) is a client whose secret is not set: `shown` says
-so and the admin pastes it again. Until then every write keeps it as it was read, so a save or remove of the other
-client loses nothing and the right key put back opens it again. With no key, the file is not read and nothing is
-written: sealing.NoKey, an Unavailable saying why.
+Each secret is kept sealed by the key file (tagpup.core.sealing), for its service (sealing.PROVIDER_SECRET), so the
+home copied elsewhere opens none and one copied to the other service does not open. A file of plain secrets (version
+1, every file before, as Windows kept them until L8w) is read as it is, never written again on its own: each secret
+in it is sealed at the file's next save or remove. A sealed secret that does not open (the key lost and made again,
+or a wrong key mounted) is a client whose secret is not set: `shown` says so and the admin pastes it again. Until then
+every write keeps it as it was read, so a save or remove of the other client loses nothing and the right key put back
+opens it again. With no key, a sealed secret is not read and nothing is written: sealing.NoKey, an Unavailable saying
+why.
 """
 import base64
 import json
@@ -66,26 +66,25 @@ def file_of(folder):
 
 
 def _read(folder):
-    """({name: {"client_id", "client_secret"}} of each client set, its secret "" when it does not open here, and then
-    "sealed_secret" as the file keeps it; whether one is kept plain where secrets are sealed). ({}, False) when the
-    file is not there yet."""
+    """{name: {"client_id", "client_secret"}} of each client set, its secret "" when it does not open here, and then
+    "sealed_secret" as the file keeps it. {} when the file is not there yet."""
     path = file_of(folder)
     try:
         with open(path, encoding="utf-8") as handle:   # unbounded: the home's own settings file, not a photo
             data = json.load(handle)
     except FileNotFoundError:
-        return {}, False
+        return {}
     except (OSError, ValueError) as e:
         raise Unavailable("the sign-in providers file cannot be read (%s)" % type(e).__name__) from e
     found = data.get("providers") if isinstance(data, dict) else None
     if not isinstance(found, dict):
         raise Unavailable("the sign-in providers file is not one")
-    providers, plain = {}, False
+    providers = {}
     for name, entry in found.items():
         if name not in LABELS or not isinstance(entry, dict) or not isinstance(entry.get("client_id"), str):
             continue
         if isinstance(entry.get("client_secret"), str):
-            secret, plain = entry["client_secret"], plain or sealing.BY_KEY_FILE
+            secret = entry["client_secret"]   # kept plain by an older TagPup: sealed at the next write
         elif isinstance(entry.get("sealed_secret"), str):
             secret = _opened(entry["sealed_secret"], name)
         else:
@@ -93,7 +92,7 @@ def _read(folder):
         providers[name] = {"client_id": entry["client_id"], "client_secret": secret}
         if "sealed_secret" in entry and not secret:
             providers[name]["sealed_secret"] = entry["sealed_secret"]   # kept as it is until the admin pastes it again
-    return providers, plain
+    return providers
 
 
 def _opened(kept, name):
@@ -105,12 +104,10 @@ def _opened(kept, name):
 
 
 def _kept(name, entry):
-    """An entry as the file keeps it: a sealed secret that did not open as it was read, else its secret sealed where
-    secrets are (sealing.NoKey when there is no key)."""
+    """An entry as the file keeps it: a sealed secret that did not open as it was read, else its secret sealed
+    (sealing.NoKey when there is no key)."""
     if "sealed_secret" in entry:
         return {"client_id": entry["client_id"], "sealed_secret": entry["sealed_secret"]}
-    if not sealing.BY_KEY_FILE:
-        return entry
     return {"client_id": entry["client_id"],
             "sealed_secret": base64.b64encode(sealing.seal(entry["client_secret"].encode("utf-8"),
                                                            sealing.PROVIDER_SECRET, name)).decode("ascii")}
@@ -125,8 +122,7 @@ def _write(folder, providers):
     try:
         os.makedirs(folder, exist_ok=True)
         with open(temporary, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump({"version": 2 if sealing.BY_KEY_FILE else 1, "providers": kept}, handle, indent=2,
-                      sort_keys=True)
+            json.dump({"version": 2, "providers": kept}, handle, indent=2, sort_keys=True)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, path)
@@ -137,27 +133,18 @@ def _write(folder, providers):
             os.remove(temporary)
 
 
-def _settled(folder):
-    """The clients as _read finds them, the file written again sealed when it kept a secret plain. Under _file_lock."""
-    providers, plain = _read(folder)
-    if plain:
-        _write(folder, providers)
-        logger.info("The sign-in providers file's secrets are sealed now (%d).", len(providers))
-    return providers
-
-
 def configured(folder):
     """Each client set on this PC whose secret opens here: {name: {"client_id", "client_secret"}}. Unavailable when the
     file cannot be read, or there is no key to open it with (sealing.NoKey)."""
     with _file_lock:
-        return {name: entry for name, entry in _settled(folder).items() if entry["client_secret"]}
+        return {name: entry for name, entry in _read(folder).items() if entry["client_secret"]}
 
 
 def shown(folder, names=None):
     """What a page is told of the clients set (of `names`, every service when None): {name: {"client_id",
     "secret_set"}}, never the secret; secret_set False for one that does not open here."""
     with _file_lock:
-        providers = _settled(folder)
+        providers = _read(folder)
     return {name: {"client_id": entry["client_id"], "secret_set": bool(entry["client_secret"])}
             for name, entry in providers.items() if names is None or name in names}
 
@@ -194,7 +181,7 @@ def save(folder, name, client_id, client_secret, *, asker, accounts_file):
     if name == "microsoft" and not _GUID.fullmatch(client_id):
         return Result.refusing(NOT_A_GUID)
     with _file_lock:
-        providers = _settled(folder)
+        providers = _read(folder)
         was = providers.get(name)
         if not client_secret and not (was and was["client_secret"]):
             return Result.refusing(NO_SECRET % LABELS[name])
@@ -216,7 +203,7 @@ def remove(folder, name, *, asker, accounts_file):
     if refusal:
         return refusal
     with _file_lock:
-        providers = _settled(folder)
+        providers = _read(folder)
         if providers.pop(name, None) is None:
             return Result(attempted=1)
         _write(folder, providers)

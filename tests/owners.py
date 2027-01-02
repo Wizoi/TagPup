@@ -1029,6 +1029,12 @@ SCENARIOS = {
             "read once and written sealed; a key not there or not to be trusted (a link or folder, not 32 bytes, "
             "readable by others, writable by TagPup or TagPup as root, lying on its folder's device) refuses the "
             "connection before it begins with the sentence naming the fix, marks no token and stores nothing plain."),
+    "I96": ("apps", "TagPup is updated on the owner's Windows PC, whose connected accounts an older TagPup "
+            "sealed by DPAPI and whose providers file keeps its secrets plain: each account says to sign in "
+            "again, once, and its token is then sealed by the key file; the providers file is read as it is, "
+            "never rewritten on its own, and sealed at its next save; the desktop's key is made once though "
+            "two ask at once, and a key cut short, given to Users, or a folder refuses the connection before "
+            "it begins with the sentence naming the fix."),
     "I94": ("apps", "A Convert is running on a Linux server when the owner updates TagPup: the hand-over ends the old "
             "server with its group, its indexer and ffmpeg included, one deaf to SIGTERM killed after TERM_WAIT, "
             "within the deadline; an ffmpeg stopped ends with what it started, never with its group, the server's; a "
@@ -1381,6 +1387,7 @@ _SCENARIO_FILES = {
     "I89": "test_on_linux_the_service_account",
     "I91": "test_the_first_admin_by_a_setup_code test_the_first_admin_by_a_setup_code_in_a_browser",
     "I92": "test_on_linux_a_sealed_value",
+    "I96": "test_the_key_file_on_windows",
     "I94": "test_on_linux_a_process_tree_ends",
     "I90": "test_on_linux_the_host_in_a_container test_the_host_keeps_the_server_running "
            "test_a_release_is_installed_whole",
@@ -1835,7 +1842,7 @@ _SIZES = {
         "test_view_indexes "
     ),
     "subprocess": (
-        "test_on_linux_a_sealed_value test_on_linux_the_service_account "
+        "test_on_linux_a_sealed_value test_on_linux_the_service_account test_the_key_file_on_windows "
         "test_on_linux_a_process_tree_ends test_on_linux_the_host_in_a_container "
         "test_on_linux_the_pinned_ffmpeg "
         "test_a_visitor_is_told_no_length_or_limit "

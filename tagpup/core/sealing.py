@@ -1,47 +1,56 @@
 """A secret kept at rest sealed, so that a copy of the home taken elsewhere opens none of it: a connected account's
 tokens (tagpup.services.connected_accounts), an iCloud album link's token (tagpup.services.sources.icloud_link) and
 the sign-in providers' client secrets (tagpup.services.oauth_clients). The one owner of how a value is sealed
-(docs/plans/linux-install.md, L8; owner, Q4: "Agree with key file on both").
+(docs/plans/linux-install.md, L8 and L8w; owner, Q4: "Agree with key file on both").
 
 Not sealed: the phone alerts' ntfy server and topic (tagpup.services.alerts, phone-alerts.json). The topic is a
 capability, so a copy of the home lets its holder send the owner's phone an alert and read those sent; but each alert
 is a fixed sentence holding at most a number (never a name, an address, a path or a library), and sealed, no alert
 at all (a sign-in locked, a request to join) would reach the phone while the key is missing or refused.
 
-Two arms, by the platform (BY_KEY_FILE):
+Every value is sealed by a key file, on every platform: AES-256-GCM (cryptography's AESGCM) under its 32 bytes. A
+sealed value is TAG (the version), a random 96-bit nonce, then the ciphertext and GCM's tag; TAG, the purpose
+(PURPOSES) and the row's identity are its associated data, so a value copied to another row, or kept for another
+purpose, does not open. A value that does not start with TAG is never fed to AES: it is Unsealable, as a token an
+older TagPup sealed on Windows by DPAPI is (its blob starts with DPAPI's own version): that account signs in again,
+once, and nothing is converted. The key is read at each seal and open; with no key nothing is sealed and nothing
+plain is stored in its place: a connection is refused before it begins (`refusal`), with a sentence naming the fix.
 
-- **Off Windows, a key file** (KEY_FILE, a compose secret): AES-256-GCM (cryptography's AESGCM) under its 32 bytes.
-  A sealed value is TAG (the version), a random 96-bit nonce, then the ciphertext and GCM's tag; TAG, the purpose
-  (PURPOSES) and the row's identity are its associated data, so a value copied to another row, or kept for another
-  purpose, does not open. The key is read at each seal and open, and refused, with a sentence naming the fix (NoKey),
-  when it is not there, is not a regular file (a link, a folder, a device), is not 32 bytes, has group or other bits,
-  is writable by TagPup (a write bit, or TagPup running as root), or lies on the device of the folder it is in (a
-  file of a volume or of the image, not a secret mounted on its own). With no key nothing is sealed and nothing
-  plain is stored in its place: a connection is refused before it begins (`refusal`).
-- **On Windows, DPAPI** for this Windows user on this PC (CryptProtectData and CryptUnprotectData, crypt32, through
-  ctypes), as connected accounts have kept their tokens since G1, until the key file reaches Windows (L8w, which
-  deletes this arm; its tokens then sign in again once). ENTROPY ties a blob to TagPup; the purpose and identity are
-  not mixed in, so the tokens sealed before this arm was named keep opening. Nothing is shown to the person
-  (CRYPTPROTECT_UI_FORBIDDEN): the server has no window.
-
-A value of one arm is never fed to the other: the key arm opens only what starts with TAG (a DPAPI blob starts with
-its own version and provider), anything else being Unsealable.
+- **Off Windows** the key is KEY_FILE, a compose secret, refused (NoKey) when it is not there, is not a regular file
+  (a link, a folder, a device), is not 32 bytes, has group or other bits, is writable by TagPup (a write bit, or
+  TagPup running as root), or lies on the device of the folder it is in (a file of a volume or of the image, not a
+  secret mounted on its own).
+- **On Windows** the key is the file KEY_VARIABLE names (a server's host names `<Tools>\\key\\tagpup-key`, which
+  Install-TagPup.ps1's folder holds and `install_app.py --service` makes; a home of its own names its own), else the
+  desktop's, DESKTOP_KEY under %LOCALAPPDATA%, outside the home and its backups. A key not there is made by TagPup
+  (`_make`) where TagPup may write its folder, the desktop's, at a name no file may hold, so two processes making it
+  at once keep one (the other reads it once written); one stopped part way is refused (not 32 bytes), never used. Where TagPup
+  may not write the folder (the server's, which grants the service read alone) the installer makes it, and a key not
+  there is NoKey. A key is refused (NoKey) when it is a reparse point (a link or a junction) or a folder, is not 32
+  bytes, has an owner or an entry for an account other than SYSTEM, Administrators and TagPup's own (WINDOWS_TRUSTED;
+  Users, say), or, when TagPup did not make it (its owner is not TagPup's account: the installer's), grants TagPup's
+  account a right to change it.
 """
-import ctypes
 import errno
 import os
 import stat
 import sys
+import time
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from tagpup.core.result import Unavailable
 
-#: Is a value sealed by the key file here? Off Windows, always; on Windows not until L8w.
-BY_KEY_FILE = sys.platform != "win32"
-#: Where the key is: the compose secret `tagpup-key`, mounted on its own.
+WINDOWS = sys.platform == "win32"
+#: Off Windows, where the key is: the compose secret `tagpup-key`, mounted on its own.
 KEY_FILE = "/run/secrets/tagpup-key"
+#: On Windows, the variable naming the key's file: set by the host (`<Tools>\\key\\tagpup-key`) and by a home of its own.
+KEY_VARIABLE = "TAGPUP_KEY"
+#: On Windows, with no KEY_VARIABLE, the desktop's key: under %LOCALAPPDATA%, made by TagPup on first need.
+DESKTOP_KEY = os.path.join("TagPup", "key", "tagpup-key")
+#: How long a process that found the desktop's key made by another as it made its own reads it before it is refused.
+MAKING_SECONDS = 5
 KEY_BYTES = 32
 #: The version a key-sealed value starts with, and the first of its associated data.
 TAG = b"tpk1"
@@ -53,9 +62,8 @@ PROVIDER_SECRET = "sign-in provider secret"
 #: Every purpose a value is sealed for: one value opens only as its own.
 PURPOSES = (CONNECTED_ACCOUNT, ALBUM_LINK, PROVIDER_SECRET)
 
-#: What every DPAPI seal and open adds to the key: a sealed token opens only as one of TagPup's.
-ENTROPY = b"TagPup connected account"
-_UI_FORBIDDEN = 0x01
+#: On Windows, the accounts a key may have as its owner or an entry besides TagPup's own: SYSTEM and Administrators.
+WINDOWS_TRUSTED = ("S-1-5-18", "S-1-5-32-544")
 
 _HOW = ("32 random bytes (head -c 32 /dev/urandom), owned by TagPup's user and readable by it alone (chmod 0400), "
         "given as the compose secret tagpup-key")
@@ -69,10 +77,23 @@ ON_ITS_FOLDER = ("The key at %s lies on the device of the folder it is in (a fil
                  "as the compose secret tagpup-key, mounted on its own.")
 UNREADABLE = "The key at %s cannot be read (%s): give it as " + _HOW + "."
 
+#: On Windows: what a server's administrator does, and what the desktop's owner does.
+_AGAIN = ("on a server, run Install-TagPup.ps1 again, which makes the key; on this PC, remove it and TagPup makes "
+          "another (each connected account then signs in again)")
+WINDOWS_NO_KEY = ("There is no key to seal accounts with at %s, and TagPup may not make one there (%s): run "
+                  "Install-TagPup.ps1 again, which makes it.")
+WINDOWS_NOT_A_FILE = "The key at %s is a link, a junction or a folder, not a file of its own: " + _AGAIN + "."
+WINDOWS_NOT_32_BYTES = "The key at %s is not 32 bytes: " + _AGAIN + "."
+WINDOWS_OTHERS = ("The key at %s can be read by another account (%s): only SYSTEM, Administrators and the account "
+                  "TagPup runs as may be given it; " + _AGAIN + ".")
+WINDOWS_WRITABLE = ("The key at %s can be changed by the account TagPup runs as: run Install-TagPup.ps1 again, which "
+                    "gives that account read alone.")
+WINDOWS_UNREADABLE = "The key at %s cannot be read (%s): " + _AGAIN + "."
+
 
 class Unsealable(OSError):
-    """A value that does not open here: sealed by another key, another Windows user or PC, for another row or purpose,
-    by the other arm, or not sealed at all; or bytes DPAPI refuses to seal."""
+    """A value that does not open here: sealed by another key, for another row or purpose, by DPAPI (an older TagPup on
+    Windows), or not sealed at all."""
 
 
 class NoKey(Unavailable):
@@ -80,9 +101,8 @@ class NoKey(Unavailable):
 
 
 def refusal():
-    """Why nothing can be sealed here, a sentence naming the fix; None when it can."""
-    if not BY_KEY_FILE:
-        return None
+    """Why nothing can be sealed here, a sentence naming the fix; None when it can (on the desktop, the key made now
+    when it was not there)."""
     try:
         _key()
     except NoKey as e:
@@ -92,17 +112,14 @@ def refusal():
 
 def seal(data, purpose, identity):
     """`data` (bytes) sealed for `purpose` (one of PURPOSES) and the row `identity` (a str). NoKey when the key is not
-    there or is refused; Unsealable when DPAPI refuses."""
-    if not BY_KEY_FILE:
-        return _dpapi(True, data)
+    there or is refused."""
     nonce = os.urandom(NONCE_BYTES)
     return TAG + nonce + AESGCM(_key()).encrypt(nonce, bytes(data), _associated(purpose, identity))
 
 
 def unseal(sealed, purpose, identity):
-    """What seal() sealed for `purpose` and `identity`. Unsealable when it does not open here; NoKey as seal's."""
-    if not BY_KEY_FILE:
-        return _dpapi(False, sealed)
+    """What seal() sealed for `purpose` and `identity`. Unsealable when it does not open here (a DPAPI blob among them,
+    never given to AES); NoKey as seal's."""
     sealed = bytes(sealed)
     if not sealed.startswith(TAG) or len(sealed) < len(TAG) + NONCE_BYTES + 16:
         raise Unsealable("not sealed by a key file")
@@ -121,6 +138,29 @@ def _associated(purpose, identity):
 
 
 def _key():
+    """The key's 32 bytes, this platform's way. NoKey, with its sentence."""
+    if not WINDOWS:
+        return _posix_key()
+    path = key_file()
+    try:
+        return _windows_key(path)
+    except FileNotFoundError:
+        pass
+    # Made here, it is read as any key is; made first by another process, which may be writing it still, it is read
+    # until it holds its 32 bytes, bounded.
+    deadline = time.monotonic() + (0 if _make(path) else MAKING_SECONDS)
+    while True:
+        try:
+            return _windows_key(path)
+        except FileNotFoundError:
+            if time.monotonic() >= deadline:
+                raise NoKey(WINDOWS_NO_KEY % (path, "it was removed as it was made")) from None
+        except NoKey:
+            if time.monotonic() >= deadline:
+                raise
+        time.sleep(0.05)   # the other process's make is four calls: it ends within one look or two
+
+def _posix_key():
     """The key's 32 bytes, read through one descriptor opened without following a link. NoKey, with its sentence."""
     try:
         handle = os.open(KEY_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
@@ -157,36 +197,174 @@ def _mounted_alone(found):
     return os.stat(os.path.dirname(KEY_FILE)).st_dev != found.st_dev   # unbounded: the key file's folder, not a photo
 
 
-# --- DPAPI, Windows' arm until L8w ---
+# --- Windows: the key's file, read and made through Windows' own calls (ctypes) ---
 
-def _functions():
+def key_file():
+    """On Windows, the key's file: KEY_VARIABLE's, else the desktop's (DESKTOP_KEY under %LOCALAPPDATA%)."""
+    given = os.environ.get(KEY_VARIABLE)
+    if given:
+        return os.path.abspath(given)
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), DESKTOP_KEY)
+
+
+_OWNER, _DACL, _PROTECTED_DACL = 0x1, 0x4, 0x80000000
+_ALLOWED, _DENIED = 0, 1
+_REPARSE_POINT, _DIRECTORY = 0x400, 0x10
+#: The rights that change a file, its rights or its owner, or remove it: any one refuses a key TagPup did not make.
+_CHANGES = 0x2 | 0x4 | 0x10 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+
+
+def _windows():
+    import ctypes
     from ctypes import wintypes
-    crypt32 = ctypes.WinDLL("crypt32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi32.GetSecurityInfo.argtypes = (wintypes.HANDLE, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p,
+                                         ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    advapi32.GetSecurityInfo.restype = wintypes.DWORD
+    advapi32.GetAce.argtypes = (ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p))
+    advapi32.ConvertSidToStringSidW.argtypes = (ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR))
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p)
+    advapi32.SetFileSecurityW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_void_p)
+    advapi32.OpenProcessToken.argtypes = (wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE))
+    advapi32.GetTokenInformation.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
+                                             ctypes.POINTER(wintypes.DWORD))
+    return ctypes, wintypes, kernel32, advapi32
 
-    class Blob(ctypes.Structure):
-        _fields_ = [("cbData", wintypes.DWORD), ("pbData", ctypes.POINTER(ctypes.c_char))]
-    arguments = [ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.POINTER(Blob), ctypes.c_void_p, ctypes.c_void_p,
-                 wintypes.DWORD, ctypes.POINTER(Blob)]
-    for function in (crypt32.CryptProtectData, crypt32.CryptUnprotectData):
-        function.argtypes, function.restype = arguments, wintypes.BOOL
-    kernel32.LocalFree.argtypes, kernel32.LocalFree.restype = [ctypes.c_void_p], ctypes.c_void_p
-    return crypt32, kernel32, Blob
 
-
-def _dpapi(protect, data):
-    crypt32, kernel32, Blob = _functions()
-
-    def blob(value):
-        buffer = ctypes.create_string_buffer(bytes(value), len(value))
-        return Blob(len(value), ctypes.cast(buffer, ctypes.POINTER(ctypes.c_char))), buffer
-    given, _given_buffer = blob(data)
-    extra, _extra_buffer = blob(ENTROPY)
-    answer = Blob()
-    function = crypt32.CryptProtectData if protect else crypt32.CryptUnprotectData
-    if not function(ctypes.byref(given), None, ctypes.byref(extra), None, None, _UI_FORBIDDEN, ctypes.byref(answer)):
-        raise Unsealable("DPAPI refused (Windows error %d)" % ctypes.get_last_error())
+def _sid_text(ctypes, wintypes, kernel32, advapi32, address):
+    text = wintypes.LPWSTR()
+    if not advapi32.ConvertSidToStringSidW(address, ctypes.byref(text)):
+        raise ctypes.WinError(ctypes.get_last_error())
     try:
-        return ctypes.string_at(answer.pbData, answer.cbData)
+        return text.value
     finally:
-        kernel32.LocalFree(ctypes.cast(answer.pbData, ctypes.c_void_p))
+        kernel32.LocalFree(text)
+
+
+def _me(ctypes, wintypes, kernel32, advapi32):
+    """The SID of the account this process runs as (its token's user). OSError when Windows does not answer."""
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x8, ctypes.byref(token)):   # TOKEN_QUERY
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))   # TokenUser
+        found = ctypes.create_string_buffer(size.value)
+        if not advapi32.GetTokenInformation(token, 1, found, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return _sid_text(ctypes, wintypes, kernel32, advapi32, ctypes.c_void_p.from_buffer(found).value)
+    finally:
+        kernel32.CloseHandle(token)
+
+
+def _windows_key(path):
+    """The key's 32 bytes, read through one descriptor whose file is the one its name held when looked at without
+    following a reparse point (one swapped in between is refused), its size, owner and entries asked of that
+    descriptor. FileNotFoundError when it is not there; else NoKey, with its sentence."""
+    import msvcrt
+    try:
+        named = os.lstat(path)   # unbounded: the key's own file, not a photo
+        if named.st_file_attributes & (_REPARSE_POINT | _DIRECTORY):
+            raise NoKey(WINDOWS_NOT_A_FILE % path)
+        handle = os.open(path, os.O_RDONLY | os.O_BINARY | os.O_NOINHERIT)
+    except (FileNotFoundError, NoKey):
+        raise
+    except OSError as e:
+        raise NoKey(WINDOWS_UNREADABLE % (path, e.strerror or type(e).__name__)) from None
+    try:
+        found = os.fstat(handle)
+        if (found.st_dev, found.st_ino) != (named.st_dev, named.st_ino):
+            raise NoKey(WINDOWS_NOT_A_FILE % path)
+        if found.st_size != KEY_BYTES:
+            raise NoKey(WINDOWS_NOT_32_BYTES % path)
+        _judge(path, msvcrt.get_osfhandle(handle))
+        key = os.read(handle, KEY_BYTES + 1)
+    except OSError as e:
+        raise NoKey(WINDOWS_UNREADABLE % (path, e.strerror or type(e).__name__)) from None
+    finally:
+        os.close(handle)
+    if len(key) != KEY_BYTES:
+        raise NoKey(WINDOWS_NOT_32_BYTES % path)
+    return key
+
+
+def _judge(path, handle):
+    """NoKey when the key's owner or an entry is another account's than WINDOWS_TRUSTED and this process's, or when a
+    key TagPup did not make (another owner) grants this process's account a right to change it."""
+    ctypes, wintypes, kernel32, advapi32 = _windows()
+    owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    failed = advapi32.GetSecurityInfo(handle, 1, _OWNER | _DACL, ctypes.byref(owner), None, ctypes.byref(dacl), None,
+                                      ctypes.byref(descriptor))   # SE_FILE_OBJECT
+    if failed:
+        raise NoKey(WINDOWS_UNREADABLE % (path, ctypes.WinError(failed).strerror))
+    try:
+        me = _me(ctypes, wintypes, kernel32, advapi32)
+        trusted = set(WINDOWS_TRUSTED) | {me}
+        owned_by = _sid_text(ctypes, wintypes, kernel32, advapi32, owner.value)
+        if owned_by not in trusted:
+            raise NoKey(WINDOWS_OTHERS % (path, owned_by))
+        if not dacl.value:   # no list at all: every account may do anything with it
+            raise NoKey(WINDOWS_OTHERS % (path, "everyone"))
+        count = ctypes.c_uint16.from_address(dacl.value + 4).value   # the ACL's AceCount
+        for index in range(count):
+            ace = ctypes.c_void_p()
+            if not advapi32.GetAce(dacl, index, ctypes.byref(ace)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            kind = ctypes.c_uint8.from_address(ace.value).value
+            if kind == _DENIED:
+                continue
+            if kind != _ALLOWED:   # a kind of entry a file's list does not hold (an object's, a callback's)
+                raise NoKey(WINDOWS_OTHERS % (path, "an entry of kind %d" % kind))
+            mask = ctypes.c_uint32.from_address(ace.value + 4).value
+            sid = _sid_text(ctypes, wintypes, kernel32, advapi32, ace.value + 8)
+            if sid not in trusted:
+                raise NoKey(WINDOWS_OTHERS % (path, sid))
+            if sid == me and owned_by != me and mask & _CHANGES:
+                raise NoKey(WINDOWS_WRITABLE % path)
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
+def _make(path):
+    """The desktop's key made at `path`, a name no file may hold (O_EXCL): given to SYSTEM, Administrators and this
+    account alone (a protected list, nothing inherited), then its 32 random bytes written. True when this process made
+    it; False when another had (the caller reads that one). A make that fails part way removes what it made; one
+    stopped part way (the process killed) leaves a key that is not 32 bytes, refused, never used. NoKey when TagPup
+    may not write the folder (a server's: the installer makes its key)."""
+    ctypes, wintypes, kernel32, advapi32 = _windows()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_BINARY | os.O_NOINHERIT)
+    except FileExistsError:
+        return False
+    except OSError as e:
+        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
+    made = False
+    try:
+        descriptor = ctypes.c_void_p()
+        sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;%s)" % _me(ctypes, wintypes, kernel32, advapi32)
+        if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            if not advapi32.SetFileSecurityW(path, _DACL | _PROTECTED_DACL, descriptor):
+                raise ctypes.WinError(ctypes.get_last_error())
+        finally:
+            kernel32.LocalFree(descriptor)
+        os.write(handle, os.urandom(KEY_BYTES))
+        os.fsync(handle)
+        made = True
+    except OSError as e:
+        raise NoKey(WINDOWS_NO_KEY % (path, e.strerror or type(e).__name__)) from None
+    finally:
+        os.close(handle)
+        if not made:
+            try:
+                os.remove(path)
+            except OSError:
+                pass   # left as it is: not 32 bytes, refused, with the sentence to remove it
+    return True
