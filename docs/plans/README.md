@@ -120,9 +120,10 @@ named in the plan's own status line. This table is the one place to read what is
 | [resource-health.md](resource-health.md) | built (RH1-RH9, last RH9 5daf43235) | the main session's three hooks |
 | [six-lows-2026-12-22.md](six-lows-2026-12-22.md) | approved 2026-12-22, building | L1-L4 |
 | [workbench-cut-1-tree-lists-the-disk.md](workbench-cut-1-tree-lists-the-disk.md) | built | nothing |
-| [linux-install.md](linux-install.md) | planned 2026-12-30, re-checked and go 2027-01-01 | W1, P1, J1, W2, L8w, L1, L2, L4-L11, M1, S1, B1-B3 |
+| [linux-install.md](linux-install.md) | built 2027-01-01 (all merged, last c41c030c7) | W1, P1, J1, W2, L8w, L1, L2, L4-L11, M1, S1, B1-B3 |
 | [model-files-read-only.md](model-files-read-only.md) | built 2027-01-02 (MF 50b918476, ML 0e46c1203, MM 4f130fa47; #6858 fixed) | the owner's WSL2 harness checks; Windows with #6848; a torch past 2.15 (the detector made by torch.export) |
-| [linux-install-lows.md](linux-install-lows.md) | planned 2027-01-02, go (owner) | NB NR NW NS NU NH NA; #6848 planned apart |
+| [linux-install-lows.md](linux-install-lows.md) | built 2027-01-02 (NB 192a138b1 NR 996162a66 NW b6d3ae591 NS c0a78088b NH 32273c1d0 NA 8554a4454 NU 3cc1bdc5b; #6963 from NH open, in windows-start-check) | NB NR NW NS NU NH NA; #6848 planned apart |
+| [windows-start-check.md](windows-start-check.md) | planned 2027-01-02, go (owner) | WA RB WH WB WE WM; #6848 #6963 |
 | [server-install-and-updates.md](server-install-and-updates.md) | prep decided 2026-12-27 (owner), building on the desktop; nothing moves | D1, U1-U6; at the move: U7, U8, the MCP on its port |
 | [workbench-cut-2-every-verb.md](workbench-cut-2-every-verb.md) | built | nothing |
 | [workbench-cut-3-the-rail.md](workbench-cut-3-the-rail.md) | built | nothing |
