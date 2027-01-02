@@ -14,29 +14,40 @@ is not running, naming `sc.exe query TagPup` and WinSW's log, never a success li
 GitHub's elevated runner alone, the real service manager holds the account, the quoted program and the one privilege,
 and the service is removed.
 
+On a domain controller (owner, Q2: "A"; the domain role and the domain's answer for the gMSA are stand-ins too) the
+owner installs with the gMSA they made by the guide: the home grants it, the XML names its SID, the service is
+registered as it, and the run says the 'Log on as a service' step. Refused before anything is written: no
+-ServiceAccount, -NoService, -ServiceAccount off a domain controller, and a gMSA with a service principal name, any
+delegation, a group, or that this computer may not use, each reason with its command; run again naming another
+account, the run stops, changing nothing of the service.
+
 The installer, its release and its stand-ins are server_installer's (`Installer`): the
 service manager is its stand-in (SC), never System32's sc.exe, but on GitHub's elevated runner alone.
 """
 import ctypes
 import functools
+import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import unittest
+import zipfile
 from ctypes import wintypes
 from unittest import mock
 from xml.etree import ElementTree
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, TESTS)
-from server_installer import (Installer, junction, kernel32, owned_by_administrators, powershell,  # noqa: E402
-                              stamps, write_bytes)
+from server_installer import (COMPUTER, GMSA, Installer, junction, kernel32,  # noqa: E402
+                              owned_by_administrators, powershell, stamps, write_bytes)
 import install_app  # noqa: E402  (scripts/ is on the path once the installer's test module is imported)
 
 from tagpup import deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
+from tagpup.deploy import release  # noqa: E402
 
 #: NT SERVICE\TagPup's SID, and the rights the home and its app folder are made with, as SDDL: the service's account
 #: Modify on the folder itself without Delete, and inherit-only on what is beneath; Administrators' and SYSTEM's whole.
@@ -376,6 +387,107 @@ class TheServiceAndItsHome(Installer):
                 self.assertEqual(dict(self.registered(), **changed), self.service())
                 self.assertEqual(([], [], False), (self.logged(self.gh_log), self.logged(self.uv_log), self.ran_python()),
                                  "stopped before <Tools> was set: gh, uv and the release's code never ran")
+
+    def test_on_a_domain_controller_the_service_runs_as_the_gmsa_named_and_one_that_could_widen_is_refused(self):
+        """I88 on a domain controller: the owner installs with the gMSA made by the guide (the module's doc)."""
+        self.machine()
+        self.controller()
+        for case, args, why in (
+                ("no -ServiceAccount", (), "this machine is a domain controller, where NT SERVICE\\TagPup would reach "
+                 "the network as the controller's own computer account: name the group-managed service account"),
+                ("-NoService", ("-ServiceAccount", "tagpup-svc", "-NoService", "-To", self.app),
+                 "this machine is a domain controller, where the host never runs in a window (-NoService)")):
+            with self.subTest(case):
+                code, said = self.run_installer(*self.given(*args))
+                self.assert_refused_before_the_release_ran(code, said, why)
+        self.controller(Class="user", Spns=["HTTP/tagpup.example.test"], Unconstrained=True, Transition=True,
+                        DelegatesTo=["cifs/files.example.test"], ActedFor=True,
+                        Groups=["CN=Some Group,CN=Users,DC=example,DC=test"], PrimaryGroup=513,
+                        Retrievers=[COMPUTER, "CN=Domain Computers,CN=Users,DC=example,DC=test"], Usable=False)
+        code, said = self.run_installer(*self.given("-ServiceAccount", "tagpup-svc"))
+        self.assert_refused_before_the_release_ran(code, said, "the service account tagpup-svc (-ServiceAccount) is "
+                                                   "refused: it is a user, not a group-managed service account")
+        for fix in ("Set-ADServiceAccount -Identity tagpup-svc -Clear servicePrincipalName",
+                    "Set-ADAccountControl -Identity tagpup-svc -TrustedForDelegation $false",
+                    "Set-ADAccountControl -Identity tagpup-svc -TrustedToAuthForDelegation $false",
+                    "Set-ADServiceAccount -Identity tagpup-svc -Clear msDS-AllowedToDelegateTo",
+                    "Set-ADServiceAccount -Identity tagpup-svc -PrincipalsAllowedToDelegateToAccount $null",
+                    "Remove-ADGroupMember -Identity 'CN=Some Group,CN=Users,DC=example,DC=test' -Members '%s'"
+                    % GMSA["Sid"],
+                    "this computer may not use it (Test-ADServiceAccount): Set-ADServiceAccount -Identity tagpup-svc "
+                    "-PrincipalsAllowedToRetrieveManagedPassword",
+                    "its primary group is not Domain Computers (primaryGroupID 513): Add-ADGroupMember -Identity "
+                    "'Domain Computers' -Members '%s'; Set-ADServiceAccount -Identity tagpup-svc -Replace "
+                    "@{primaryGroupID=515}" % GMSA["Sid"],
+                    "accounts other than this computer may read its password, and so act as it (CN=Domain "
+                    "Computers,CN=Users,DC=example,DC=test): Set-ADServiceAccount -Identity tagpup-svc "
+                    "-PrincipalsAllowedToRetrieveManagedPassword"):
+            self.assertIn(fix, said)
+        self.controller(on=False)
+        code, said = self.run_installer(*self.given("-ServiceAccount", "tagpup-svc"))
+        self.assert_refused_before_the_release_ran(code, said, "-ServiceAccount names a domain controller's "
+                                                   "group-managed service account, and this machine is not one")
+        self.assertEqual([], self.logged(self.sc_log), "nothing asked of the service manager")
+
+        self.controller()
+        # A release made before a domain controller's install, given (or GitHub's latest while the one that can is a
+        # prerelease): said before it is dropped, never argparse's usage line from its install_app.py.
+        code, said = self.run_installer("-Release", self.older_release(), "-WinSW", self.winsw, "-Port",
+                                        self.given()[5], "-ServiceAccount", "tagpup-svc")
+        self.assertEqual(1, code, said)
+        self.assertIn("release %s is older than a domain controller's install: its install_app.py cannot name the "
+                      "group-managed service account in the service's XML (--account)" % self.version, said)
+        self.assertNotIn("unrecognized arguments", said)
+        self.assertFalse(os.path.exists(self.drop()), "not dropped")
+
+        code, said = self.run_installer(*self.given("-ServiceAccount", "tagpup-svc"))
+        self.assertEqual(0, code, said)
+        self.assertIn("account      %s (%s)  (the group-managed service account, on this domain controller: %s needs "
+                      "'Log on as a service' in the Default Domain Controllers Policy" % (GMSA["Name"], GMSA["Sid"],
+                                                                                           GMSA["Name"]), said)
+        self.assertIn("define it with each of them kept, NT SERVICE\\ALL SERVICES among them, and %s added, or every "
+                      "service running as one of them no longer starts" % GMSA["Name"], said,
+                      "a right the policy defines replaces the controller's own list")
+        created = [args for args in self.logged(self.sc_log) if args[0] == "create"]
+        self.assertEqual([["create", "TagPup", "binPath=", '"%s"' % self.exe(), "obj=", GMSA["Name"], "start=", "demand",
+                           "DisplayName=", "TagPup"]], created, "as the gMSA, no password: the domain keeps it")
+        self.assertEqual(dict(self.registered(), account=GMSA["Name"]), self.service())
+        rights = self.rights(self.tagpup_home)
+        for path in ("", os.sep + "app"):
+            self.assertIn("(A;;0x1201bf;;;%s)" % GMSA["Sid"], rights[path], "the gMSA granted, as the virtual account")
+            self.assertNotIn(ACCOUNT, rights[path], "the virtual account never")
+        arguments = ElementTree.parse(self.xml()).getroot().findtext("arguments")
+        self.assertIn(subprocess.list2cmdline(["--service-sid", GMSA["Sid"]]), arguments)
+
+        # Two at once, or the owner's second try: run again naming another gMSA. Stopped, the service as it was.
+        self.controller(Name="EXAMPLE\\other-svc$", Sid="S-1-5-21-1444444444-1555555555-1666666666-1106")
+        os.remove(self.sc_log)
+        code, said = self.run_installer(*self.given("-ServiceAccount", "other-svc"))
+        self.assertEqual(1, code, said)
+        self.assertIn("the service TagPup runs as %s, not EXAMPLE\\other-svc$: this run changes nothing of it"
+                      % GMSA["Name"], said)
+        self.assertEqual({"qc", "qfailure", "qprivs"}, {args[0] for args in self.logged(self.sc_log)}, "read alone")
+        self.assertEqual(dict(self.registered(), account=GMSA["Name"]), self.service())
+
+    def older_release(self):
+        """This release's zip as a release made before a domain controller's install was: its install_app.py takes no
+        --account-sid; under its version's name, its SHA256SUMS and its bundle beside it, as a release publishes them."""
+        folder = os.path.join(self.root, "older")
+        os.makedirs(folder, exist_ok=True)
+        older = os.path.join(folder, os.path.basename(self.zip))
+        with zipfile.ZipFile(self.zip) as source, zipfile.ZipFile(older, "w") as made:
+            for item in source.infolist():
+                data = source.read(item)
+                if item.filename == "scripts/install_app.py":
+                    self.assertIn(b'"--account-sid"', data)
+                    data = data.replace(b'"--account-sid"', b'"--service-account-sid"')
+                made.writestr(item, data)
+        with open(older, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        with open(os.path.join(folder, release.SUMS), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("%s  %s\n" % (digest, os.path.basename(older)))
+        shutil.copyfile(self.bundle, os.path.join(folder, os.path.basename(self.bundle)))
+        return older
 
     def test_a_service_refused_its_start_or_not_reaching_running_is_said_never_a_success(self):
         """I88 (the owner's repair run on a fresh server): the service manager refuses the start (a domain controller's

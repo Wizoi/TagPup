@@ -65,7 +65,9 @@ and the start.py the service runs, in `<tools>\\host\\` (tagpup.deploy.host.put_
 release, its SHA-256 checked; --winsw names one downloaded already) and its XML in `<tools>\\service\\`, naming the host
 as the program on --host-python (the base Python), with the installed folder (--to), the home, the port, the tools
 folder, the repository and channel (--repo, required, and --channel) and the SID of the service's own account, NT
-SERVICE\\TagPup, the one account the host runs as. --to and --home are only named there: nothing under either is read,
+SERVICE\\TagPup, the one account the host runs as; on a domain controller the group-managed service account the
+installer names instead (--account and --account-sid, its name and SID, which the installer read from the domain and
+registers the service as). --to and --home are only named there: nothing under either is read,
 locked or written, since the service's account writes both and an administrator's run never does. A tools folder a
 program is not in is refused, nothing written. It registers no service and never runs WinSW. --no-service (the
 installer's -NoService, a desktop rehearsal) also marks the tools folder so (tagpup.deploy.host.NO_SERVICE, which lets
@@ -93,6 +95,7 @@ from tagpup.services import https_json  # noqa: E402
 from tagpup.deploy import host as hosts  # noqa: E402
 from tagpup.deploy import (  # noqa: E402
     CHANNELS, ENVS, INSTALL_LOCK, MACHINE_FILE, MachineError, environments, machine, release)
+from tagpup.deploy import account as account_judge  # noqa: E402
 from tagpup.deploy import install as installs  # noqa: E402
 from tagpup.deploy.install import leave_what_is_open, remove_versions, to_remove, versions  # noqa: E402
 
@@ -567,21 +570,22 @@ def by_hand(command, tools):
     return "\r\n".join(line.replace("%", "%%") for line in lines) + "\r\n"
 
 
-def host_command(python, tools, destination, home, port, repo=None, channel=CHANNELS[0]):
+def host_command(python, tools, destination, home, port, repo=None, channel=CHANNELS[0], sid=None):
     """The host's command line: the tools folder's START (tagpup.deploy.host.bootstrap), `python` ignoring every
     PYTHON* variable and the user's site packages (-E -s), given the installed folder, the home, the port, the tools
-    folder, the SID of the service's own account, and where releases come from."""
+    folder, the SID of the service's own account (`sid`, a gMSA's on a domain controller; else its virtual account's),
+    and where releases come from."""
     return ([python, "-E", "-s", os.path.join(tools, hosts.HOST, hosts.START), "--installed", destination, "--home",
-             home, "--port", str(int(port)), "--tools", tools, "--service-sid", hosts.service_sid(SERVICE_ID)]
+             home, "--port", str(int(port)), "--tools", tools, "--service-sid", sid or hosts.service_sid(SERVICE_ID)]
             + (["--repo", repo] if repo else []) + ["--channel", channel])
 
 
-def service_xml(python, tools, destination, home, port, repo=None, channel=CHANNELS[0]):
+def service_xml(python, tools, destination, home, port, repo=None, channel=CHANNELS[0], sid=None):
     """WinSW's XML for the service: the host as its program, run in the tools folder's HOST (nothing in the installed
     folder need exist at a first start), started again when it fails, its output rolled by size into the installed
     folder's SERVICE, which WinSW writes as the service's account; a stop sends it Ctrl+C and gives it time to have its
     server finish (serving.STOP_WAIT). No account: the service manager is given it when the service is registered."""
-    command = host_command(python, tools, destination, home, port, repo, channel)
+    command = host_command(python, tools, destination, home, port, repo, channel, sid)
     service = ElementTree.Element("service")
     for tag, text in (("id", SERVICE_ID), ("name", "TagPup"),
                       ("description", "TagPup's server, started and watched by its host"),
@@ -624,11 +628,22 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
 
 
 def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
-                    get=https_json.download, tools=None, repo=None, channel=CHANNELS[0], name=None, no_service=False):
+                    get=https_json.download, tools=None, repo=None, channel=CHANNELS[0], name=None, no_service=False,
+                    account=None):
     """`install_app.py --service` (the module's doc): the exit code. It writes in the tools folder `tools` alone (the
     programs of tagpup.deploy.host.PROGRAMS there); the installed folder `destination` and the home `home` are only
-    named in the XML. `name`: the version this code is (its VERSION.txt). `no_service`: --no-service."""
+    named in the XML. `name`: the version this code is (its VERSION.txt). `no_service`: --no-service. `account`: the
+    (name, SID) of the gMSA a domain controller's service runs as (--account, --account-sid), else None: its virtual
+    account."""
     name = name or tagpup_config.code_version(REPO_ROOT)
+    if account and not account[1].startswith(account_judge.AN_ACCOUNT):
+        say("Nothing was written: --account-sid %s is not a domain account's SID (%s...), which a group-managed "
+            "service account's is." % (account[1], account_judge.AN_ACCOUNT))
+        return 1
+    if account and no_service:
+        say("Nothing was written: --account names a domain controller's service account, and a -NoService rehearsal "
+            "runs no service.")
+        return 1
     if not repo:
         say("Nothing was written: --service needs --repo, the repository the host takes releases from "
             "(Install-TagPup.ps1's -Repo).")
@@ -646,16 +661,18 @@ def install_service(destination, home, python, port, apply=False, say=print, win
         say("Nothing was written: the host's server runs its programs from the tools folder, and %s "
             "(Install-TagPup.ps1 names it: --tools)." % why)
         return 1
-    folder, sid = os.path.join(tools, SERVICE), hosts.service_sid(SERVICE_ID)
+    who, sid = account or ("NT SERVICE\\%s" % SERVICE_ID, hosts.service_sid(SERVICE_ID))
+    folder = os.path.join(tools, SERVICE)
     exe, command = os.path.join(folder, SERVICE_ID + ".exe"), host_command(python, tools, destination, home, port,
-                                                                          repo, channel)
+                                                                          repo, channel, sid)
     say("host         %s  (TagPup %s's, which the service starts first)" % (os.path.join(tools, hosts.HOST), name))
     say("tools        %s  (the server's programs, with System32 its PATH; uv's Pythons in %s)"
         % (tools, os.path.join(tools, hosts.UV_PYTHON)))
     say("uv cache     %s  (the servers')" % os.path.join(destination, hosts.UV_CACHE))
     say("service      %s, %s  (WinSW, from %s; its log in %s)" % (exe, os.path.join(folder, SERVICE_ID + ".xml"),
                                                                  winsw or WINSW_URL, os.path.join(destination, SERVICE)))
-    say("account      NT SERVICE\\%s (%s): the one account the host runs as" % (SERVICE_ID, sid))
+    say("account      %s (%s): the one account the host runs as%s" % (
+        who, sid, ", the group-managed service account of this domain controller" if account else ""))
     say("runs         %s" % subprocess.list2cmdline(command))
     if not apply:
         say("\nDry run. Nothing was changed. Re-run with --apply to write them.")
@@ -671,7 +688,7 @@ def install_service(destination, home, python, port, apply=False, say=print, win
         say("The host was not put in place, and the service's XML not written: %s." % e)
         return 1
     with open(os.path.join(folder, SERVICE_ID + ".xml"), "w", encoding="utf-8") as handle:
-        handle.write(service_xml(python, tools, destination, home, port, repo, channel))
+        handle.write(service_xml(python, tools, destination, home, port, repo, channel, sid))
     mark, cmd = os.path.join(folder, hosts.NO_SERVICE), os.path.join(folder, HOST_BY_HAND)
     if no_service:
         with open(cmd, "w", encoding="utf-8", newline="") as handle:
@@ -686,11 +703,11 @@ def install_service(destination, home, python, port, apply=False, say=print, win
                 os.remove(left)
                 say("removed      %s  (a -NoService install's: the host runs as the service's account alone)" % left)
     say("No service was registered by this command, and WinSW is never run as an administrator: it would write its log in %s, "
-        "which the service's account writes. The service is registered with Windows' service manager, its account NT "
-        "SERVICE\\%s and its program %s. A service that stops at once says why in WinSW's log there (%s). Only "
+        "which the service's account writes. The service is registered with Windows' service manager, its account "
+        "%s and its program %s. A service that stops at once says why in WinSW's log there (%s). Only "
         "administrators must be able to write %s, or whoever can runs code as the service: Install-TagPup.ps1 sets "
         "that, and this command does not check it."
-        % (os.path.join(destination, SERVICE), SERVICE_ID, exe, os.path.join(destination, SERVICE), tools))
+        % (os.path.join(destination, SERVICE), who, exe, os.path.join(destination, SERVICE), tools))
     return 0
 
 
@@ -701,9 +718,14 @@ def main_service(args, say=print):
         say("Nothing was written: --service needs --to, the folder releases are installed into, and --port, the one "
             "its server answers on.")
         return 1
+    if (args.account is None) != (args.account_sid is None):
+        say("Nothing was written: --account and --account-sid name the gMSA together (Install-TagPup.ps1 "
+            "-ServiceAccount reads both from the domain), or neither: the service's virtual account.")
+        return 1
     return install_service(os.path.abspath(args.to), os.path.abspath(args.home), args.host_python, args.port,
                            apply=args.apply, say=say, winsw=args.winsw, tools=args.tools, repo=args.repo,
-                           channel=args.channel, no_service=args.no_service)
+                           channel=args.channel, no_service=args.no_service,
+                           account=(args.account, args.account_sid) if args.account else None)
 
 
 def still_running(name, destination=None, hand_over=False):
@@ -777,6 +799,11 @@ def main(argv=None):
                              "and write %s, the host's command for a window not elevated" % HOST_BY_HAND)
     parser.add_argument("--channel", default=CHANNELS[0], choices=CHANNELS,
                         help="with --service: the channel of releases the server takes (default: %(default)s)")
+    parser.add_argument("--account", default=None, metavar="DOMAIN\\NAME$",
+                        help="with --service on a domain controller: the group-managed service account the service "
+                             "runs as, as the service manager names it (with --account-sid)")
+    parser.add_argument("--account-sid", default=None, metavar="SID",
+                        help="with --account: its SID, which the host runs as alone")
     args = parser.parse_args(argv)
     if args.release:
         return main_release(args, say=lambda line: print(line, flush=True))

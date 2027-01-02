@@ -1,5 +1,5 @@
 """The token a test installs a release as: an account of this machine, Administrators not enabled in it, as a desktop
-sandbox installs (`FACTS`, account.token_facts' shape: its user SID, whether Administrators is enabled). GitHub's runner is
+sandbox installs (`FACTS`, an account.WindowsFacts, no domain controller's). GitHub's runner is
 an elevated administrator, whom an install refuses before it opens anything (tagpup.deploy.install.refusal, I86), so a
 test that stages or installs gives these facts: in its own process by `for_test`, and to a child it starts by
 `copy_code`, the code the child runs being the test's own copy (production's code is a release's, verified)."""
@@ -11,7 +11,7 @@ from tagpup.deploy import account
 
 #: An account of a machine (its SID), and its token's facts not elevated.
 OWNER = "S-1-5-21-1111111111-2222222222-3333333333-1001"
-FACTS = (OWNER, False)
+FACTS = account.WindowsFacts(OWNER, False)
 
 
 def for_test(test):

@@ -853,6 +853,29 @@ class AServerStartWithARemoteName(unittest.TestCase):
         made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
         self.assertEqual({(None, False), (security.REMOTE_DOOR, False), (security.REMOTE_DOOR, True)}, made)
 
+    def test_on_a_domain_controller_binds_the_local_and_remote_doors_alone(self):
+        """Owner, linux-install Q14: on a domain controller only the tailnet door opens. A machine.json naming only
+        TAGPUP_REMOTE_HOSTS passes the host's check; the server started there binds the local and the remote port
+        and no public door's, and makes no public app, so a Funnel pointed at the public port finds nothing."""
+        own_home.for_test(self)
+        with mock.patch.dict(os.environ, {"TAGPUP_REMOTE_HOSTS": "photos.example.org", "TAGPUP_WEB_RELOADED": "1"}), \
+                mock.patch.object(tagpup_web.deploy, "domain_controller", return_value=True), \
+                mock.patch.object(tagpup_web.logs, "to_file", return_value="(no log file)"), \
+                mock.patch.object(tagpup_web, "tell"), \
+                mock.patch.object(tagpup_web.web, "bind_all") as bind_all, \
+                mock.patch.object(tagpup_web.launcher, "make_way", return_value=None), \
+                mock.patch.object(tagpup_web.runtimes, "retire_run_logs"), \
+                mock.patch.object(tagpup_web.runtimes, "settle_on_a_thread"), \
+                mock.patch.object(tagpup_web.library_actions, "bring_up_to_date_in_background"), \
+                mock.patch.object(tagpup_web.runtimes, "background"), \
+                mock.patch.object(tagpup_web.tagpup_config, "ffmpeg_problem", return_value=None), \
+                mock.patch.object(tagpup_web.web, "create_app") as create_app, \
+                mock.patch.object(tagpup_web.web, "serve"):
+            tagpup_web.main(["--tagpup-port", "7", "--open", "none"])
+        self.assertEqual(([7], {"remote": [tagpup_web.REMOTE_PORT]}), (bind_all.call_args.args[0], bind_all.call_args.kwargs))
+        made = {(call.kwargs.get("door"), call.kwargs.get("public", False)) for call in create_app.call_args_list}
+        self.assertEqual({(None, False), (security.REMOTE_DOOR, False)}, made)
+
 
 class WhateverTheRole(RemoteDoor):
     def test_what_is_this_pcs_alone_is_refused_at_the_remote_door(self):

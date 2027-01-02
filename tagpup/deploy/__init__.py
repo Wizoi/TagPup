@@ -18,7 +18,8 @@ writes it, no route and no job. Its keys:
     variant    the lock a version's environment is built from: "cpu" or "cu121" (locks/<variant>.txt)
     api_base   GitHub's API, https://api.github.com when left out; any other only an https address of this machine
                (a test's own server)
-    doors      {door variable: value}: the names the doors answer by, for the host to set (DOOR_VARIABLES)
+    doors      {door variable: value}: the names the doors answer by, for the host to set (DOOR_VARIABLES); on a
+               domain controller never TAGPUP_PUBLIC_HOST (PUBLIC_DOOR): only the tailnet door opens there
 
 A key it does not know is refused (a misspelt key would otherwise be a value silently left at nothing).
 """
@@ -27,6 +28,7 @@ import ipaddress
 import json
 import os
 import re
+import sys
 import urllib.parse
 from collections import namedtuple
 
@@ -62,6 +64,9 @@ STAMP = len("YYYYMMDD-HHMMSS")
 #: The doors' variables machine.json may give: tagpup.config.DOOR_VARIABLES, spelled here because the host imports no
 #: tagpup layer (tests/test_a_release_is_installed_whole.py holds the two equal).
 DOOR_VARIABLES = ("TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "TAGPUP_ALLOWED_HOSTS")
+#: The public door's variable, which `machine` refuses on a domain controller (owner, linux-install Q14: only the
+#: tailnet door there).
+PUBLIC_DOOR = DOOR_VARIABLES[1]
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 _KEYS = {"repo", "channel", "variant", "api_base", "doors"}
 
@@ -174,8 +179,22 @@ def ready(folder):
         return False
 
 
+#: sys.getwindowsversion()'s product_type of a domain controller (VER_NT_DOMAIN_CONTROLLER).
+DOMAIN_CONTROLLER = 2
+
+
+def domain_controller():
+    """Is this machine a Windows domain controller: its product type, as Windows tells Python, VER_NT_DOMAIN_CONTROLLER.
+    False off Windows. Read by the account judge (tagpup.deploy.account.token_facts), by `machine`, which refuses
+    the public door's variable there, and by the server (tagpup_web), which never binds the public door's port there."""
+    version = getattr(sys, "getwindowsversion", None)
+    return version is not None and version().product_type == DOMAIN_CONTROLLER
+
+
 def machine(home):
-    """This machine's deployment values, from `home`'s machine.json. MachineError when it is missing or wrong."""
+    """This machine's deployment values, from `home`'s machine.json. MachineError when it is missing or wrong, or
+    gives the public door (PUBLIC_DOOR) on a domain controller (`domain_controller`): the host stops on it before
+    anything is started, and an install before it writes."""
     path = os.path.join(home, MACHINE_FILE)
     try:
         with open(path, encoding="utf-8-sig") as handle:
@@ -204,4 +223,9 @@ def machine(home):
         raise MachineError("%s: api_base is %s or an https address of this machine" % (path, GITHUB_API))
     if not isinstance(doors, dict) or not all(k in DOOR_VARIABLES and isinstance(v, str) for k, v in doors.items()):
         raise MachineError("%s: doors gives only %s, each a string" % (path, ", ".join(DOOR_VARIABLES)))
+    if PUBLIC_DOOR in doors and domain_controller():
+        raise MachineError("%s gives %s, and this machine is a domain controller, which opens only the tailnet door "
+                           "(TAGPUP_REMOTE_HOSTS), never the public door: remove %s from its doors, and its name from "
+                           "TAGPUP_REMOTE_HOSTS when it is there too, and turn Funnel off for it (tailscale funnel "
+                           "reset): the public door's port is never bound here" % (path, PUBLIC_DOOR, PUBLIC_DOOR))
     return Machine(repo, channel, variant, api_base.rstrip("/"), dict(doors))

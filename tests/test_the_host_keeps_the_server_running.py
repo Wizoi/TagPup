@@ -22,8 +22,11 @@ a -NoService install, as an account's window not elevated; LocalSystem, LocalSer
 service's account and an elevated administrator are refused. The real start.py, as the installer puts it and run as
 this test runs (an account that is not the service's), is refused having started no program and opened nothing in the
 installed folder. Allowed, it runs the newer of its own host and the one a version brought, the real start.py running
-that one. A version no newer than the tools folder's host brings none: start.py would not run it. The token's facts it
-asks of Windows are what whoami says.
+that one. A version no newer than the tools folder's host brings none: start.py would not run it. On a domain
+controller (owner, Q2: "A") it runs only as the gMSA the XML names, its SID exactly: a virtual account, a -NoService
+tools folder, an account in a group that administers the domain, or one holding a privilege but
+SeChangeNotifyPrivilege is refused, the sentence naming the group or right and its command. The token's facts it asks
+of Windows (its user, groups and privileges) are what whoami says.
 
 I85: the host installs the release the installer dropped in the tools folder (`<Tools>\\drop\\<tag>`), at a start with
 nothing running. The first start installs it, by the drop's own install_app.py, isolated, on the host's Python, with
@@ -63,6 +66,7 @@ tests/test_a_release_is_installed_whole.py's.
 import ast
 import builtins
 import contextlib
+import csv
 import io
 import json
 import os
@@ -110,6 +114,12 @@ SEEN = ("TAGPUP_UNDER_HOST", "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES"
 SERVICE = "S-1-5-80-3199705602-2397356259-3658175422-271674979-2736414741"
 #: An administrator's account of a machine, and the mark of a tools folder an install made with -NoService.
 OWNER = not_elevated.OWNER
+#: A domain's SID and its forest root's (Schema and Enterprise Admins are the root's), and the facts of a gMSA's token
+#: on a domain controller as the service manager gives it: in Domain Computers, as a service, holding its one privilege.
+DOMAIN, FOREST = "S-1-5-21-1444444444-1555555555-1666666666-", "S-1-5-21-1777777777-1888888888-1999999999-"
+GMSA = account.WindowsFacts(DOMAIN + "1105", False, (
+    (DOMAIN + "515", "Domain Computers"), ("S-1-5-6", "SERVICE"), ("S-1-5-11", "Authenticated Users"),
+    ("S-1-5-5-0-412345", None)), ("SeChangeNotifyPrivilege",), True)
 #: The repository machine.json names and the XML's --repo.
 REPO = "example-owner/tagpup"
 #: A program the stand-in server runs by name, as tagpup.deploy.release runs gh: what it printed, None when not found.
@@ -639,12 +649,12 @@ class TheHost(unittest.TestCase):
                 ("an administrator not elevated (a filtered token)", OWNER, False, False, False),
                 ("an administrator not elevated, a rehearsal's tools folder", OWNER, False, True, True)):
             with self.subTest(case):
-                why = account.refusal(user, administrator, SERVICE, marked)
+                why = account.refusal((user, administrator), SERVICE, marked)
                 self.assertEqual(allowed, why is None, why)
                 if why is not None:
                     self.assertIn("runs only as the service's own account (%s)" % SERVICE, why)
-        self.assertIsNotNone(account.refusal(SERVICE, False, None, False), "an XML naming no account allows none")
-        self.assertIn("LocalSystem", account.refusal("S-1-5-18", True, "S-1-5-18", False), "nor one naming SYSTEM")
+        self.assertIsNotNone(account.refusal((SERVICE, False), None, False), "an XML naming no account allows none")
+        self.assertIn("LocalSystem", account.refusal(("S-1-5-18", True), "S-1-5-18", False), "nor one naming SYSTEM")
 
         here = os.path.join(self.tools, hosts.HOST)
         with redirect_stdout(io.StringIO()) as out:
@@ -657,6 +667,87 @@ class TheHost(unittest.TestCase):
                          "the rehearsal's window: its own host, none brought by a version")
         with redirect_stdout(io.StringIO()):
             self.assertIsNone(hosts.bootstrap(here, self.arguments(), facts=(OWNER, True)), "elevated: never")
+
+    def test_on_a_domain_controller_the_host_runs_only_as_the_gmsa_the_xml_names(self):
+        """I84 on a domain controller (owner, Q2: "A"): the owner made the gMSA by the guide and the installer named it
+        in the XML; the judge lets it run, and refuses each other token, each sentence naming the fix."""
+        self.assertIsNone(account.refusal(GMSA, GMSA.user, False), "the gMSA the XML names")
+        for case, facts, service, marked, said in (
+                ("a -NoService tools folder", GMSA, GMSA.user, True, "a -NoService install's"),
+                ("the service's virtual account", GMSA._replace(user=SERVICE), SERVICE, False,
+                 "the XML names %s, and a virtual account reaches the network as the domain controller's own computer "
+                 "account: Install-TagPup.ps1 -ServiceAccount <the gMSA>" % SERVICE),
+                ("an XML naming no account", GMSA, None, False, "the XML names no account"),
+                ("another account of the domain", GMSA._replace(user=DOMAIN + "1106"), GMSA.user, False,
+                 "it is not the account the XML names (%s)" % GMSA.user),
+                ("LocalSystem", GMSA._replace(user="S-1-5-18", administrator=True), GMSA.user, False, "LocalSystem"),
+                ("an elevated administrator", GMSA._replace(administrator=True), GMSA.user, False,
+                 "an administrator, elevated"),
+                ("a privilege granted it", GMSA._replace(privileges=GMSA.privileges + ("SeImpersonatePrivilege",)),
+                 GMSA.user, False, "it holds SeImpersonatePrivilege: the service holds SeChangeNotifyPrivilege alone "
+                 "(sc.exe privs TagPup SeChangeNotifyPrivilege"),
+                ("a disabled privilege is still held", GMSA._replace(privileges=("SeBackupPrivilege",)), GMSA.user,
+                 False, "it holds SeBackupPrivilege")):
+            with self.subTest(case):
+                why = account.refusal(facts, service, marked)
+                self.assertIsNotNone(why)
+                self.assertIn(said, why)
+                self.assertTrue(why.endswith("nothing was started"), why)
+        for sid, name in ((DOMAIN + "512", "Domain Admins"), (DOMAIN + "516", "Domain Controllers"),
+                          (FOREST + "518", "Schema Admins"), (FOREST + "519", "Enterprise Admins"),
+                          ("S-1-5-32-544", "Administrators"), ("S-1-5-32-548", "Account Operators"),
+                          ("S-1-5-32-549", "Server Operators"), ("S-1-5-32-550", "Print Operators"),
+                          ("S-1-5-32-551", "Backup Operators"), (DOMAIN + "1101", "DnsAdmins"),
+                          (DOMAIN + "526", "Key Admins"), (FOREST + "527", "Enterprise Key Admins"),
+                          (DOMAIN + "520", "Group Policy Creator Owners"), (DOMAIN + "517", "Cert Publishers"),
+                          ("S-1-5-32-578", "Hyper-V Administrators")):
+            with self.subTest(name):
+                why = account.refusal(GMSA._replace(groups=GMSA.groups + ((sid, name),)), GMSA.user, False)
+                self.assertIsNotNone(why)
+                self.assertIn("it is in %s, which administers the domain: Remove-ADGroupMember -Identity '%s' "
+                              "-Members '%s'" % (name, name, GMSA.user), why)
+        self.assertIsNotNone(account.refusal(GMSA._replace(controller=False), GMSA.user, False),
+                             "off a domain controller the XML names the virtual account alone")
+        # An administrator of the domain starts the host's command in a window not elevated (UAC filters the token):
+        # told it is not the service's account, never a command taking their own account out of Domain Admins.
+        administrator = account.WindowsFacts(DOMAIN + "1104", False, (
+            (DOMAIN + "512", "Domain Admins"), ("S-1-5-32-544", "Administrators")),
+            ("SeChangeNotifyPrivilege", "SeShutdownPrivilege"), True)
+        why = account.refusal(administrator, GMSA.user, False)
+        self.assertIn("it is not the account the XML names (%s)" % GMSA.user, why)
+        self.assertNotIn("Remove-ADGroupMember", why)
+        self.assertNotIn("SeShutdownPrivilege", why, "what it holds is said of the XML's account alone")
+
+        here = os.path.join(self.tools, hosts.HOST)
+        arguments = [GMSA.user if word == SERVICE else word for word in self.arguments()]
+        self.assertEqual(os.path.join(here, BOOTSTRAP), hosts.bootstrap(here, arguments, facts=GMSA))
+        mark = os.path.join(self.tools, hosts.SERVICE, hosts.NO_SERVICE)
+        os.makedirs(os.path.dirname(mark))
+        open(mark, "w").close()
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(hosts.bootstrap(here, arguments, facts=GMSA), "never a rehearsal's on a controller")
+        self.assertIn("a -NoService install's, which a domain controller never runs", out.getvalue())
+
+    def test_on_a_domain_controller_only_the_tailnet_door_opens(self):
+        """I84 on a domain controller (owner, Q14: "A"): machine.json giving the public door stops the host before
+        anything is started, in a sentence naming what to remove; the tailnet door alone starts as anywhere."""
+        self.version(V1)
+        serving.write_current(self.installed, V1)   # machine.json (setUp) gives TAGPUP_PUBLIC_HOST
+        with mock.patch.object(deploy, "domain_controller", return_value=True), \
+                mock.patch.object(processes, "start") as started, mock.patch.object(processes, "run") as ran:
+            self.assertEqual(0, self.host(until=lambda: False).run())
+        self.assertEqual([], started.mock_calls + ran.mock_calls, "nothing fetched, installed or started")
+        self.assertIn("%s gives TAGPUP_PUBLIC_HOST, and this machine is a domain controller, which opens only the "
+                      "tailnet door (TAGPUP_REMOTE_HOSTS), never the public door: remove TAGPUP_PUBLIC_HOST from its "
+                      "doors" % os.path.join(self.home.root, deploy.MACHINE_FILE), self.state()["stopped"])
+        self.assertIn("turn Funnel off for it (tailscale funnel reset)", self.state()["stopped"])
+        self.assertEqual({"TAGPUP_PUBLIC_HOST": "tagpup.example.invalid"},
+                         self.doors(TAGPUP_PUBLIC_HOST="tagpup.example.invalid").doors, "off a domain controller")
+        with mock.patch.object(deploy, "domain_controller", return_value=True):
+            self.assertEqual({"TAGPUP_REMOTE_HOSTS": "tagpup.tailnet.invalid"},
+                             self.doors(TAGPUP_REMOTE_HOSTS="tagpup.tailnet.invalid").doors)
+            with self.assertRaises(Enough):
+                self.host(until=lambda: self.answers(V1)).run()
 
     def run_start(self, patched):
         """start.py as the installer put it in the tools folder, run in this process with its own copy of the host
@@ -725,14 +816,25 @@ class TheHost(unittest.TestCase):
         self.assertEqual((7, "the host of %s\n" % newer), (code, said))
 
     def test_the_tokens_facts_are_what_whoami_says(self):
-        """I84: the user SID and whether Administrators is enabled, asked in-process, against Windows' whoami."""
-        user, administrator = account.token_facts()
+        """I84: the user SID, whether Administrators is enabled, the groups and the privileges, asked in-process, and
+        whether this machine is a domain controller, against Windows' whoami and its product type."""
+        facts = account.token_facts()
         whoami = os.path.join(os.environ["SYSTEMROOT"], "System32", "whoami.exe")
-        said = processes.run([whoami, "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
-        self.assertEqual(said.stdout.strip().rsplit(",", 1)[-1].strip('"'), user)
-        groups = processes.run([whoami, "/groups", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
-        line = [line for line in groups.stdout.splitlines() if '"S-1-5-32-544"' in line]
-        self.assertEqual(bool(line) and "Enabled group" in line[0], administrator, line)
+
+        def asked(*what):
+            said = processes.run([whoami, *what, "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=60)
+            return list(csv.reader(io.StringIO(said.stdout)))
+        self.assertEqual(asked("/user")[0][-1], facts.user)
+        groups = asked("/groups")
+        line = [row for row in groups if row[2] == "S-1-5-32-544"]
+        self.assertEqual(bool(line) and "Enabled group" in line[0][3], facts.administrator, line)
+        # whoami lists every group of the token but its logon session's (S-1-5-5-<x>-<y>)
+        self.assertEqual(sorted(row[2] for row in groups),
+                         sorted(sid for sid, _name in facts.groups if not sid.startswith("S-1-5-5-")))
+        self.assertEqual(sorted(row[0] for row in asked("/priv")), sorted(facts.privileges))
+        self.assertEqual(sys.getwindowsversion().product_type == 2, facts.controller)
+        if not facts.controller:
+            self.assertEqual({None}, {name for _sid, name in facts.groups}, "names are read on a controller alone")
 
     def test_a_server_runs_the_programs_the_xml_names_and_none_on_the_hosts_path_nor_an_old_record(self):
         """I81: under the service, gh (the update check's attestation), uv (a new lock's environment) and ffmpeg are
