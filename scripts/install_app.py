@@ -638,17 +638,17 @@ def winsw_exe(target, given=None, sha256=WINSW_SHA256, get=https_json.download):
     os.replace(part, target)
 
 
-#: In the tools folder's trust folder: the empty gh config folder `gh attestation trusted-root` runs with (no account's
-#: sign-in, host or alias is read).
-GH_CONFIG = "gh-config"
+#: What a trust file, or a first run's trust folder, is written as before it is renamed whole: one fixed name each, the
+#: elevated run being the folder's one writer, so a part a run cut short left is written over by the next, never gathered.
+PART = ".part"
 
 
 def _put_whole(folder, name, text):
-    """Write `text` to `folder`'s file `name`: to a file made in that folder (its rights the folder's), then renamed over
+    """Write `text` to `folder`'s file `name`: to its PART in that folder (its rights the folder's), then renamed over
     it, so a reader finds the old file or the new one whole."""
-    handle, part = tempfile.mkstemp(prefix=name + ".", suffix=".part", dir=folder)
+    part = os.path.join(folder, name + PART)
     try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+        with open(part, "w", encoding="utf-8", newline="\n") as stream:
             stream.write(text)
         os.replace(part, os.path.join(folder, name))
     except BaseException:
@@ -658,25 +658,41 @@ def _put_whole(folder, name, text):
 
 
 def put_trust(tools, repo, run=None):
-    """Write the tools folder's trust files (the module's doc): trusted_root.jsonl, from `<tools>`' gh by its full path,
-    then signer.json naming `repo`. Unavailable, the old files kept, when gh gives no trust root; OSError when one
-    cannot be written."""
+    """Write the tools folder's trust files (the module's doc): trusted_root.jsonl, from `<tools>`' gh by its full path
+    (with an empty config folder of its own, made and removed outside the tools folder: no account's sign-in, host or
+    alias is read), then signer.json naming `repo`. Nothing is made at `<tools>\\trust` until gh has given the trust
+    root: where there is no trust folder, both files are written in its PART and it is renamed whole, so the folder is
+    there with both files or not at all (attestation.trust_in: absent is the folder alone; a PART a run cut short is
+    removed first); where there is one, each file is renamed over its old one. Unavailable, the trust folder as it was,
+    when gh gives no trust root; OSError when one cannot be written."""
     folder = os.path.join(tools, deploy.TRUST)
-    config = os.path.join(folder, GH_CONFIG)
-    os.makedirs(config, exist_ok=True)
     gh = os.path.join(tools, dict(hosts.PROGRAMS)["gh"], deploy.program_file("gh"))
-    try:
-        done = (run or processes.run)([gh, "attestation", "trusted-root"], capture_output=True, text=True,
-                   timeout=attestation.GH_SECONDS, env=dict(os.environ, GH_CONFIG_DIR=config),
-                   stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError) as e:
-        raise Unavailable("%s could not be run for the trust root (%s)" % (gh, type(e).__name__)) from None
+    with tempfile.TemporaryDirectory(prefix="tagpup-gh-config.") as config:
+        try:
+            done = (run or processes.run)([gh, "attestation", "trusted-root"], capture_output=True, text=True,
+                       timeout=attestation.GH_SECONDS, env=dict(os.environ, GH_CONFIG_DIR=config),
+                       stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            raise Unavailable("%s could not be run for the trust root (%s)" % (gh, type(e).__name__)) from None
     if done.returncode or not (done.stdout or "").strip():
         said = (done.stderr or "").strip().splitlines()
         raise Unavailable("%s gave no trust root%s" % (gh, ": " + said[-1] if said else ""))
-    _put_whole(folder, attestation.TRUST_ROOT, done.stdout)
-    _put_whole(folder, attestation.SIGNER, json.dumps({"repo": repo,
-                                                       "signer": "%s/%s" % (repo, attestation.SIGNER_WORKFLOW)}))
+    files = ((attestation.TRUST_ROOT, done.stdout),
+             (attestation.SIGNER, json.dumps({"repo": repo, "signer": "%s/%s" % (repo, attestation.SIGNER_WORKFLOW)})))
+    if os.path.lexists(folder):
+        for name, text in files:
+            _put_whole(folder, name, text)
+        return
+    staged = folder + PART
+    try:
+        shutil.rmtree(staged)   # a first run's, cut short
+    except FileNotFoundError:
+        pass
+    os.mkdir(staged)
+    for name, text in files:
+        with open(os.path.join(staged, name), "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+    os.rename(staged, folder)
 
 
 def install_service(destination, home, python, port, apply=False, say=print, winsw=None, sha256=WINSW_SHA256,
@@ -742,8 +758,8 @@ def install_service(destination, home, python, port, apply=False, say=print, win
     try:
         put_trust(tools, repo, run)
     except (Unavailable, OSError) as e:
-        say("The trust root was not refreshed, the files there before kept, and the host and the service's XML not "
-            "written: %s. Run this again when gh can reach Sigstore." % e)
+        say("The trust root was not written, the trust folder left as it was (none made where there was none), and "
+            "the host and the service's XML not written: %s. Run this again when gh can reach Sigstore." % e)
         return 1
     say("trust        %s  (written)" % trust)
     try:
