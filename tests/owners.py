@@ -1259,6 +1259,11 @@ SCENARIOS = {
              "door takes its own sidecar alone and refuses any other peer in a sentence before its forged "
              "X-Forwarded-For is read, a container set on a machine without that address starts nothing, and outside a "
              "container every door is on loopback as before."),
+    "I138": ("apps", "The admin's first `docker compose up` on a NAS with no face files: the models step fills the "
+             "models volume before TagPup starts, as a uid neither root nor TagPup's, from the image's baked code with "
+             "the drop folder read-only and nothing else of TagPup's mounted; TagPup reads the volume read-only and "
+             "offline, starts with the faces said missing, and a Docker restart of it runs no fill; set-up makes the "
+             "drop folder and refuses one in, holding or equal to the photos folder TagPup writes."),
 }
 
 #: scenario id -> its scenario files; a file listed under more than one runs more than one scenario (the first is its owner's).
@@ -1512,6 +1517,7 @@ _SCENARIO_FILES = {
     "I135": "test_the_admin_tightens_a_link_or_an_alarm",
     "I136": "scenario-the-admin-tightens-a-security-value test_the_admin_reads_the_security_page_in_a_browser",
     "I137": "test_the_remote_door test_local_server_socket",
+    "I138": "test_the_container_is_defined_safely",
     "I48": "test_the_owner_runs_a_done_source_again",
     "I49": "test_a_fetch_names_who_holds_what_it_skipped scenario-a-fetch-names-who-holds-what-it-skipped",
     "I50": "test_a_onedrive_source_is_an_account_and_a_folder",

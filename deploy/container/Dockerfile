@@ -57,15 +57,21 @@ RUN "$(uv python find 3.11.9)" -I /fetch/src/deploy/container/bake.py --repo "$R
     && chmod -R a-w /opt/tagpup
 
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
-# The volumes' mount points, 0700 and the default uid's: a named volume takes them at its first mount.
+# The volumes' mount points, 0700 and the default uid's: a named volume takes them at its first mount. The models
+# volume's, the fill's uid's and 0755 (TagPup reads it, read-only), with nothing below it: a new volume is given what the
+# image holds there, and the fill refuses a folder holding entries no fill held. The drop folder's bind, root's.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /var/lib/tagpup/app /var/lib/tagpup/home /photos/Pictures \
-    && chown 568:568 /var/lib/tagpup/app /var/lib/tagpup/home && chmod 0700 /var/lib/tagpup/app /var/lib/tagpup/home
+    && mkdir -p /var/lib/tagpup/app /var/lib/tagpup/home /var/lib/tagpup/models /var/lib/tagpup/face-models \
+       /photos/Pictures \
+    && chown 568:568 /var/lib/tagpup/app /var/lib/tagpup/home && chmod 0700 /var/lib/tagpup/app /var/lib/tagpup/home \
+    && chown 569:569 /var/lib/tagpup/models && chmod 0755 /var/lib/tagpup/models
 COPY --from=fetch /opt/tagpup /opt/tagpup
-# As host.environment spells them: a CLI run by `docker exec` finds the tools (ffmpeg for an index, a sync, thumbs) and
-# writes no bytecode beside a version's files. The fetch stage's PATH does not cross FROM.
+# As host.environment spells them: a CLI run by `docker exec` finds the tools (ffmpeg for an index, a sync, thumbs),
+# writes no bytecode beside a version's files, and reads the models volume offline. The fetch stage's PATH does not
+# cross FROM.
 ENV PATH=/opt/tagpup/tools:/opt/tagpup/tools/gh:/opt/tagpup/tools/ffmpeg:/usr/bin:/bin \
-    PYTHONDONTWRITEBYTECODE=1 HOME=/tmp LANG=C.UTF-8
+    PYTHONDONTWRITEBYTECODE=1 HOME=/tmp LANG=C.UTF-8 \
+    HF_HOME=/var/lib/tagpup/models/huggingface TORCH_HOME=/var/lib/tagpup/models/torch HF_HUB_OFFLINE=1
 USER 568:568
 # The host hears SIGINT as WinSW's Ctrl+C (host.hear_the_stop); tini passes it on and reaps.
 STOPSIGNAL SIGINT

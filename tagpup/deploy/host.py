@@ -64,8 +64,9 @@ installer wrote.
   version (serving.wait_for) as long as the launcher would: serving.start_wait of what its --check took.
 - Off Windows the host runs only in TagPup's container (IN_A_CONTAINER; docs/plans/linux-install.md, "The container"),
   where its server's variables are an allow-list alike: PATH the tools folder's program folders and /usr/bin:/bin
-  (POSIX_PATH), HOME and the Hugging Face and torch caches in the installed folder (the image's root is read-only),
-  LANG and TZ (FROM_POSIX), and serving.CONTAINER, set by this host alone; never LD_* nor PYTHON*, but the two it
+  (POSIX_PATH), HOME in the installed folder (the image's root is read-only), HF_HOME and TORCH_HOME in the models
+  volume (MODELS, read-only to the servers) with HF_HUB_OFFLINE set, so a server asks the Hub nothing and writes nothing
+  there, LANG and TZ (FROM_POSIX), and serving.CONTAINER, set by this host alone; never LD_* nor PYTHON*, but the two it
   sets itself: PYTHONDONTWRITEBYTECODE (below) and PYTHONNOUSERSITE (HOME is in the app volume, so a user site there
   would run at every start, outside the check, whatever way the image's Python was made). A machine.json
   giving TAGPUP_ALLOWED_HOSTS stops it, said: the local door answers the container's own loopback alone, with no
@@ -84,7 +85,9 @@ installer wrote.
   gh offline against the image's trust root, every file that zip's member and no other, its lock the image's). A
   version refused is said in a sentence and never tried again: the version before it (`previous`) is started, itself
   checked, or with none the host stops, said. The check stops persistence across a restart through a version's
-  files only: not through the model caches in the app volume (attestation's doc).
+  files; the model files the servers load are not in the app volume but in the models volume (MODELS), which the
+  servers' uid cannot write and the compose file's models step holds to their pins at each `docker compose up`
+  (attestation's doc).
 - The tools folder is the one the XML names (--tools), which Install-TagPup.ps1 set administrators-only and unpacked
   each program's pinned zip into; nothing in the installed folder names it. A program no longer in its folder (a tool
   uninstalled) is said, and the server started all the same: what needs it says so (the update check on Admin, a
@@ -178,9 +181,13 @@ IN_A_CONTAINER = not account.WINDOWS
 FROM_POSIX = ("LANG", "TZ")
 #: The system's program folders a container's server has on PATH, after the tools folder's.
 POSIX_PATH = ("/usr/bin", "/bin")
-#: In the installed folder, in a container: the servers' HOME, and the Hugging Face and torch caches (HF_HOME,
-#: TORCH_HOME), which the models fill; the image's root is read-only.
-SERVER_HOME, HF_CACHE, TORCH_CACHE = "home", os.path.join("cache", "huggingface"), os.path.join("cache", "torch")
+#: In the installed folder, in a container: the servers' HOME; the image's root is read-only.
+SERVER_HOME = "home"
+#: In a container, the models volume's mount point (deploy/container/compose.py's MODELS), read-only to the servers and
+#: filled at each `docker compose up` by the models step (tagpup.ml.models_folder): its folders HF_HOME and TORCH_HOME,
+#: models_folder.HOMES' (deploy imports no ml: tests/test_the_container_is_defined_safely.py holds them equal).
+MODELS = "/var/lib/tagpup/models"
+MODEL_HOMES = {"HF_HOME": "huggingface", "TORCH_HOME": "torch"}
 #: The door variable a container refuses (deploy.DOOR_VARIABLES): the names the local door would answer besides its
 #: loopback's, with no sign-in.
 ALLOWED_HOSTS = "TAGPUP_ALLOWED_HOSTS"
@@ -251,9 +258,9 @@ def environment(installed, home, machine, tools, environ=None, container=IN_A_CO
     if not container:   # the server's key, the installer's (a container's is its compose secret, sealing.KEY_FILE)
         given[deploy.KEY_VARIABLE] = os.path.join(tools, deploy.KEY_FOLDER, deploy.KEY_NAME)
     if container:   # no bytecode beside a version's files: its start removes what another Python wrote
-        given.update({"HOME": os.path.join(installed, SERVER_HOME), "HF_HOME": os.path.join(installed, HF_CACHE),
-                      "TORCH_HOME": os.path.join(installed, TORCH_CACHE), serving.CONTAINER: "1",
+        given.update({"HOME": os.path.join(installed, SERVER_HOME), serving.CONTAINER: "1", "HF_HUB_OFFLINE": "1",
                       "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"})
+        given.update({name: MODELS + "/" + below for name, below in MODEL_HOMES.items()})
     given.update(machine.doors)
     return given
 

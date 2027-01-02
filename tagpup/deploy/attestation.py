@@ -26,9 +26,10 @@ version before it starts it, and before a rollback starts the version before:
 
 A check that cannot read (gh missing or past its time, the bundle, the image's files or a version's file unreadable)
 refuses, never accepts. It stops persistence across a restart through a version's files only: a process running as the
-uid while the server runs is not stopped by it, nor a file changed between the check and the server reading it, nor
-the model files the servers load from the app volume's caches (host.environment's HF_HOME and TORCH_HOME), which
-nothing checks yet: where they come from in a container is the image's unit's to decide (L9).
+uid while the server runs is not stopped by it, nor a file changed between the check and the server reading it. The
+model files the servers load are not a version's: in a container they are the models volume (host.MODELS, HF_HOME and
+TORCH_HOME), read-only to the servers, held to their pins by the compose file's models step at each `docker compose up`
+and unchanged between (tagpup.ml.models_folder; the face detectors as the admin dropped them, their SHA-256 said).
 """
 import hashlib
 import json

@@ -16,6 +16,10 @@ image (tagpup.deploy.attestation.IMAGE) and the entry the image starts (docs/pla
   repository and signer workflow: the image's, never the compose file's, the home's or a variable's.
 - The entry: `/opt/tagpup/entry`, the host's command with the repository a literal, taking one argument, the channel
   (the compose file's `command:`), so nothing outside the image gives the host a repository or a tools folder.
+- The fill's entry: compose.FILL_ENTRY, the compose file's models step (docs/plans/model-files-read-only.md): the image's
+  Python environment, isolated, running the baked release's tagpup.ml.models_folder (its code first on sys.path, as
+  host.FILES_ASK puts a version's) on the models volume and the drop folder, taking no argument: never a version of the
+  app volume, which TagPup's uid writes.
 
 What it writes is made read-only by the Dockerfile's step after it. A check that fails ends the build: nothing is
 pushed, nothing published.
@@ -43,6 +47,10 @@ ROOT = "/opt/tagpup"
 TOOLS, ENVS, ENTRY = ROOT + "/tools", ROOT + "/envs", ROOT + "/entry"
 #: The image's variant: Linux has the cpu lock alone (deploy.LINUX_VARIANTS); the sample machine.json says it.
 VARIANT = "cpu"
+#: What the fill's entry runs with `-I -c` (no PYTHON* variable, no user site, no current folder on sys.path): the
+#: models step of the release code its first argument names, on the folder and the drop folder after it.
+FILL_ASK = ("import sys; sys.path.insert(0, sys.argv[1]); from tagpup.ml import models_folder; "
+            "sys.exit(models_folder.main(sys.argv[2:]))")
 
 
 def _write(path, text, mode=0o644):
@@ -71,6 +79,14 @@ def entry(python, repo, port):
             "argument.\nexec %s -E -s %s --installed %s --home %s --port %d --tools %s --repo %s --channel \"$1\"\n"
             % (shlex.quote(python), posixpath.join(TOOLS, host.HOST, host.START), compose.APP, compose.HOME,
                port, TOOLS, shlex.quote(repo)))
+
+
+def fill_entry(python, code):
+    """The fill's entry's text: `python` (the image's environment's) isolated, the baked release's code at `code`, the
+    models volume's mount point and the drop folder's; an argument given to it is not read."""
+    return ("#!/bin/sh\n# The models step, as the compose file runs it (deploy/container/bake.py): the models volume "
+            "filled from the drop folder.\nexec %s -I -c %s %s %s %s\n"
+            % (shlex.quote(python), shlex.quote(FILL_ASK), shlex.quote(code), host.MODELS, compose.DROP))
 
 
 def bake(repo, tag, downloads):
@@ -109,6 +125,7 @@ def bake(repo, tag, downloads):
     _write(attestation.IMAGE.trust_root, done.stdout)
     _write(attestation.IMAGE.signer, json.dumps({"repo": repo, "signer": "%s/%s" % (repo, attestation.SIGNER_WORKFLOW)}))
     _write(ENTRY, entry(sys.executable, repo, local_port(code)), 0o755)
+    _write(compose.FILL_ENTRY, fill_entry(attestation.IMAGE.python, code), 0o755)
     for each in (built, os.path.join(TOOLS, host.HOST), code):   # a file that is no Python 3 is left uncompiled
         compileall.compile_dir(each, quiet=2, workers=0)
     print("Baked TagPup %s of %s, its environment %s." % (tag, repo, os.path.basename(built)))
