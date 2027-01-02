@@ -9,7 +9,9 @@ seen blocked) are listed by the reason they give.
 
 A loop that sleeps is a wait written by hand: fifteen copies of one (`until`, `wait_for`, `wait_until`), each with its own
 deadline and its own failure, some returning quietly when time ran out. tests/waiting.py holds the one; a loop that
-sleeps anywhere else says on its line, or on its sleep's, why it is not a wait for something (`# wait: ...`).
+sleeps anywhere else says on its line, or on its sleep's, why it is not a wait for something (`# wait: ...`). A browser's
+`page.wait_for_timeout(n)` in a loop's own body is that loop's sleep too: wait on a locator, a function or the request.
+Outside a loop a short one (a frame drawn again) is allowed.
 
 A browser's wait (`page.wait_for_function`) is given a function (`() => ...`), never an expression: the pages' policy
 (auth.HARDENING, at every door) refuses `eval`, which Playwright evaluates an expression with at each poll, so an
@@ -56,13 +58,14 @@ def _sleeps(source):
 
 
 def _sleeps_in(node):
-    """The sleeps of a loop's own body (not of a function defined in it): time.sleep, a bare sleep, Event().wait(n)."""
+    """The sleeps of a loop's own body (not of a function defined in it): time.sleep, a bare sleep, Event().wait(n), a
+    browser page's wait_for_timeout(n)."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
             continue
         if isinstance(child, ast.Call) and child.args:
             called = child.func
-            if ((isinstance(called, ast.Attribute) and called.attr == "sleep") or
+            if ((isinstance(called, ast.Attribute) and called.attr in ("sleep", "wait_for_timeout")) or
                     (isinstance(called, ast.Name) and called.id == "sleep") or
                     (isinstance(called, ast.Attribute) and called.attr == "wait" and isinstance(called.value, ast.Call)
                      and getattr(called.value.func, "attr", getattr(called.value.func, "id", None)) == "Event")):
@@ -166,8 +169,15 @@ class NoTestWaitsAFixedTime(unittest.TestCase):
             "        time.sleep(1)",
             "while not stop.wait(0.1):",
             "    look()",
+            "for size in sizes:",
+            "    page.wait_for_timeout(200)",
+            "for size in sizes:",
+            "    page.wait_for_timeout(200)   # wait: a frame drawn again for the screenshot",
+            "for size in sizes:",
+            "    page.locator(size).wait_for()",
+            "page.wait_for_timeout(200)",
         ])
-        self.assertEqual([2, 4], hand_written_waits(source))
+        self.assertEqual([2, 4, 16], hand_written_waits(source))
 
 
 class ABrowserWaitsWithAFunction(unittest.TestCase):

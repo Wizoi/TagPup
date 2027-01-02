@@ -29,6 +29,9 @@ from tagpup.web import app as web  # noqa: E402
 LOCAL = "http://localhost:8090"
 HINT = "No suggestions yet. Start them from Actions > Start Photo Analysis:"
 CARD = "#thumbnails-grid [data-path]"
+#: The page has taken in the analysis's answer: only that answer's suggestions, kept for the folder, say this.
+STATUS_TAKEN_IN = """() => Object.keys(localStorage).some(
+    (key) => localStorage.getItem(key).includes('raw_before_consensus'))"""
 
 
 class APhotoNeverAnalysedInABrowser(unittest.TestCase):
@@ -95,8 +98,8 @@ class APhotoNeverAnalysedInABrowser(unittest.TestCase):
             self.look(page, "never-analysed-" + name)
             button = note.locator("button.suggestions-start")
             self.assertEqual("Start Photo Analysis", button.inner_text())
-            button.dispatch_event("click")
-            page.wait_for_timeout(300)
+            with page.expect_response(lambda reply: reply.url.endswith("/api/folder/suggest-start"), timeout=SETTLED_MS):
+                button.dispatch_event("click")   # answered: the app has started what it was asked to
             self.assertEqual([self.folder.replace("\\", "/")], [f.replace("\\", "/") for f in self.started], name)
             self.assertIn(("POST", "/harbour/api/folder/suggest-start"), self.asked)
         self.assertEqual([], self.errors)
@@ -121,11 +124,7 @@ class APhotoNeverAnalysedInABrowser(unittest.TestCase):
             page.route("**/*", self.answer)
             page.goto("%s/harbour/?%spath=%s" % (LOCAL, "desktop=1&" if phone else "", look.replace("\\", "/")))
             page.locator(CARD).first.wait_for(timeout=SETTLED_MS)
-            for _ in range(50):
-                if ("GET", "/harbour/api/folder/suggest-status") in self.asked:
-                    break
-                page.wait_for_timeout(100)
-            page.wait_for_timeout(300)
+            page.wait_for_function(STATUS_TAKEN_IN, timeout=SETTLED_MS)
             self.look(page, "looked-at-all-analysed-" + name)
             self.assertIn(("GET", "/harbour/api/folder/suggest-status"), self.asked, name)
             self.assertFalse(page.locator("#btn-suggest-tags").is_disabled(),

@@ -44,6 +44,9 @@ AT = "2026-12-19T09:00:00Z"
 FOLDER_CLIP = "VID_0100.mp4"
 HeldClip = Made
 
+#: Resolves once the browser has drawn again: what follows a change or a scroll is laid out by then.
+DRAWN_AGAIN = "() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))"
+
 #: Each card's marks and its picture, as the browser lays them out.
 CARDS_LAID_OUT = """() => {
     const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; };
@@ -277,7 +280,7 @@ class AGatheringsCardsInABrowser(unittest.TestCase):
             scroller = "document.getElementById('folder-view-main')"
             page.evaluate(scroller + ".scrollTop = " + scroller + ".scrollHeight")   # the undated clip: the view's last
             page.locator('.thumbnail-card[data-name="%s"] .thumbnail-stale' % FOLDER_CLIP).wait_for(timeout=SETTLED_MS)
-            page.wait_for_timeout(200)   # the frame the grid is laid out again in
+            page.wait_for_function(DRAWN_AGAIN, timeout=SETTLED_MS)   # the grid laid out again at this size
             if size == "small":
                 self.shot(page, label + "-small")
             with self.subTest(size=size):
