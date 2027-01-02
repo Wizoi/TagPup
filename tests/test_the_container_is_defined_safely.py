@@ -5,6 +5,11 @@ public one to the internet, the local door's port is no target, nothing is publi
 down as a uid of its own with the key a mount of its own, the image bakes what the host of a container reads, and the
 workflow may write only on main. Set-up writes the Funnel profile and the public name together, or neither.
 
+I138: the model files are a volume of their own, read-only to TagPup, which a one-shot models step fills at each
+`docker compose up` before TagPup starts, as a uid that is neither root nor TagPup's, from the baked release's code, the
+drop folder of the face models read-only and nothing else of TagPup's mounted; set-up keeps that folder out of the
+photos folder TagPup writes (docs/plans/model-files-read-only.md).
+
 The image itself is built and run only on GitHub and in the owner's harness (docs/CONTAINER.md, "Proof"): nothing here
 starts a container."""
 import contextlib
@@ -19,6 +24,8 @@ import sys
 import tempfile
 import unittest
 
+from unittest import mock
+
 import yaml
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +36,7 @@ import tagpup_web  # noqa: E402
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import sealing, serving  # noqa: E402
 from tagpup.deploy import attestation, host  # noqa: E402
+from tagpup.ml import models_folder  # noqa: E402
 
 
 
@@ -85,8 +93,9 @@ class TheComposeFile(unittest.TestCase):
             self.assertNotIn("devices", service, name)
             self.assertNotIn("docker.sock", json.dumps(service), name)
             self.assertRegex(service["image"], PINNED, name)
-            self.assertEqual((True, ["ALL"], ["/tmp"], "unless-stopped"),
-                             (service["read_only"], service["cap_drop"], service["tmpfs"], service["restart"]), name)
+            self.assertEqual((True, ["ALL"], ["/tmp"], "no" if name == compose.FILL else "unless-stopped"),
+                             (service["read_only"], service["cap_drop"], service["tmpfs"], service["restart"]),
+                             "%s: a one-shot alone is never started again" % name)
             self.assertEqual(["no-new-privileges:true"], service["security_opt"],
                              "%s: the runtime's default seccomp profile kept (account.posix_refusal)" % name)
 
@@ -94,11 +103,12 @@ class TheComposeFile(unittest.TestCase):
         """B-7: a userspace sidecar forwards a tailnet connection on any port to its own loopback, where the local door
         asks no sign-in; in a namespace of its own TagPup's loopback is no sidecar's. The addresses are serving's, which
         the remote and public doors listen on and take their peer from (L9d), and an update's recreate keeps them."""
-        [(name, network)] = self.file["networks"].items()
+        self.assertEqual({compose.NETWORK, compose.FILL_NETWORK}, set(self.file["networks"]), "the fill's is I138's")
+        name, network = compose.NETWORK, self.file["networks"][compose.NETWORK]
         self.assertFalse(network.get("internal"), "the updater, phone alerts and the sidecars reach out")
         self.assertEqual("bridge", network["driver"])
         self.assertEqual([{"subnet": serving.CONTAINER_NETWORK}], network["ipam"]["config"])
-        placed = {service: each["networks"] for service, each in self.services.items()}
+        placed = {service: each["networks"] for service, each in self.services.items() if service != compose.FILL}
         self.assertEqual({"tagpup": {name: {"ipv4_address": serving.CONTAINER_ADDRESS}},
                           "tailscale": {name: {"ipv4_address": serving.TAILNET_SIDECAR}},
                           "tailscale-funnel": {name: {"ipv4_address": serving.FUNNEL_SIDECAR}}}, placed)
@@ -111,7 +121,8 @@ class TheComposeFile(unittest.TestCase):
         self.assertTrue(subnet.is_private)
         updated = yaml.safe_load(json.dumps(compose.compose(DIGEST.replace("0" * 64, "f" * 64))))
         self.assertEqual((self.file["networks"], placed),
-                         (updated["networks"], {s: each["networks"] for s, each in updated["services"].items()}))
+                         (updated["networks"], {s: each["networks"] for s, each in updated["services"].items()
+                                                if s != compose.FILL}))
         workflow = yaml.safe_load(read(".github", "workflows", "image.yml"))["jobs"]["image"]["steps"]
         [generate] = [step for step in workflow if "compose.py --image" in step.get("run", "")]
         self.assertEqual("${{ github.workspace }}", generate["env"]["PYTHONPATH"], "serving imported from the checkout")
@@ -129,9 +140,10 @@ class TheComposeFile(unittest.TestCase):
         [secret] = tagpup["secrets"]
         self.assertEqual(sealing.KEY_FILE, "/run/secrets/" + secret["target"])
         self.assertIn("file", self.file["secrets"][secret["source"]], "a file of its own, so a mount of its own")
-        self.assertEqual(["app:" + compose.APP, "home:" + compose.HOME], tagpup["volumes"][:2])
+        self.assertEqual(["app:" + compose.APP, "home:" + compose.HOME, "models:%s:ro" % compose.MODELS],
+                         tagpup["volumes"][:3])
         self.assertEqual([("bind", compose.PHOTOS, False)],
-                         [(v["type"], v["target"], v["bind"]["create_host_path"]) for v in tagpup["volumes"][2:]])
+                         [(v["type"], v["target"], v["bind"]["create_host_path"]) for v in tagpup["volumes"][3:]])
         self.assertEqual({}, self.file["volumes"]["app"], "named volumes: never a share or a folder of the host")
         self.assertEqual("2m", tagpup["stop_grace_period"])
         self.assertGreater(120, serving.STOP_WAIT, "the host's stop ends within the grace period")
@@ -195,6 +207,85 @@ class TheComposeFile(unittest.TestCase):
                 compose.compose(image)
 
 
+class TheModelsMount(unittest.TestCase):
+    """I138: TagPup reads its models from a volume it cannot write; the models step alone writes it, before TagPup."""
+
+    def setUp(self):
+        self.file = the_compose()
+        self.services = self.file["services"]
+        self.fill = self.services[compose.FILL]
+        self.final = read("deploy", "container", "Dockerfile").split("\nFROM ")[-1]
+
+    def test_tagpup_reads_the_models_volume_and_the_fill_alone_writes_it_with_nothing_else_of_tagpups(self):
+        self.assertEqual(host.MODELS, compose.MODELS, "one mount point, spelled again for set-up's standard library")
+        self.assertIn("models:%s:ro" % compose.MODELS, self.services["tagpup"]["volumes"])
+        self.assertEqual({}, self.file["volumes"]["models"], "a named volume: never a share or a folder of the host")
+        self.assertEqual(["models:" + compose.MODELS,
+                          {"type": "bind", "source": "${TAGPUP_FACE_MODELS:-./face-models}", "target": compose.DROP,
+                           "read_only": True, "bind": {"create_host_path": False}}], self.fill["volumes"],
+                         "the volume read-write and the drop read-only: no app, home, photos")
+        for field in ("secrets", "group_add", "environment", "env_file", "configs", "ports", "container_name"):
+            self.assertNotIn(field, self.fill, "no key, no photos group, no variable of the host's")
+        for name, service in self.services.items():
+            mounts = [v for v in service.get("volumes", []) if isinstance(v, str)]
+            if "models:" + compose.MODELS in mounts:
+                self.assertFalse([m for m in mounts if m.startswith("app:")],
+                                 "%s: what writes the models runs no version of the app volume" % name)
+        self.assertEqual({compose.FILL: {"condition": "service_completed_successfully"}},
+                         self.services["tagpup"]["depends_on"], "a fill that fails starts no TagPup")
+        self.assertEqual(["tagpup"], [name for name, s in self.services.items() if "depends_on" in s])
+        self.assertEqual((compose.FILL_LOCKED, "no"), (dict(compose.LOCKED, restart="no"), self.fill["restart"]))
+        self.assertEqual("%d:%d" % (compose.FILL_UID, compose.FILL_UID), self.fill["user"])
+        self.assertNotIn(compose.FILL_UID, (0, compose.UID), "neither root nor the uid the server runs as")
+        self.assertEqual(self.services["tagpup"]["image"], self.fill["image"], "the image's own baked code")
+
+    def test_the_fill_has_a_network_of_its_own_that_reaches_out_and_holds_no_address_of_tagpups(self):
+        network = self.file["networks"][compose.FILL_NETWORK]
+        self.assertEqual({"driver": "bridge"}, network, "no subnet of serving's, not internal: the Hub is reached")
+        self.assertEqual({compose.FILL_NETWORK: {}}, self.fill["networks"], "no fixed address")
+        self.assertEqual([compose.FILL], [name for name, s in self.services.items() if compose.FILL_NETWORK in s["networks"]])
+        self.assertNotIn(compose.NETWORK, self.fill["networks"])
+        self.assertNotIn(serving.CONTAINER_NETWORK.rsplit(".", 1)[0], json.dumps(self.fill))
+
+    def test_the_fill_runs_the_baked_releases_models_step_isolated_under_the_images_init(self):
+        bake = container_module("bake")
+        self.assertEqual([compose.INIT, "--", compose.FILL_ENTRY], self.fill["entrypoint"])
+        self.assertNotIn("command", self.fill, "compose gives an overridden entrypoint no image command")
+        self.assertIn('ENTRYPOINT ["%s", "--", ' % compose.INIT, self.final)
+        self.assertTrue(compose.FILL_ENTRY.startswith(bake.ROOT + "/"), "root's and read-only, as the image's entry")
+        self.assertIn("_write(compose.FILL_ENTRY, fill_entry(attestation.IMAGE.python, code), 0o755)",
+                      read("deploy", "container", "bake.py"))
+        code = "/opt/tagpup/tools/drop/20270101-000000-0123456789ab/code"
+        text = bake.fill_entry(attestation.IMAGE.python, code)
+        self.assertTrue(text.startswith("#!/bin/sh\n"))
+        [line] = [line for line in text.splitlines() if line.startswith("exec ")]
+        argv = __import__("shlex").split(line)
+        self.assertEqual(["exec", attestation.IMAGE.python, "-I", "-c", bake.FILL_ASK, code, host.MODELS, compose.DROP],
+                         argv, "isolated, the drop's code, the mount and the drop; no argument of the caller's")
+        self.assertNotIn(compose.APP, text, "never a version of the app volume, which TagPup's uid writes")
+        asked = []
+        with mock.patch.object(sys, "argv", ["-c"] + argv[5:]), mock.patch.object(sys, "path", list(sys.path)), \
+                mock.patch.object(models_folder, "fill", lambda folder, drop: asked.append((folder, drop)) or 0), \
+                self.assertRaises(SystemExit) as ended:
+            exec(compile(bake.FILL_ASK, "-c", "exec"), {"__name__": "__main__"})
+            self.fail("the ask ends by sys.exit")
+        self.assertEqual((0, [(host.MODELS, compose.DROP)]), (ended.exception.code, asked))
+
+    def test_the_image_makes_the_mount_point_the_fills_and_empty_and_gives_a_cli_the_servers_variables(self):
+        self.assertIn("chown %d:%d %s && chmod 0755 %s" % (compose.FILL_UID, compose.FILL_UID, compose.MODELS,
+                                                            compose.MODELS), self.final)
+        env = re.search(r"\nENV ((?:[^\n]*\\\n)*[^\n]*)\n", self.final).group(1)
+        self.assertNotIn(compose.MODELS + "/", self.final.replace(env, ""),
+                         "nothing below it: the fill refuses a folder holding entries no fill held")
+        image = dict(re.findall(r"(\w+)=(\S+)", env))
+        given = host.environment("/a", "/h", deploy.Machine("o/r", "latest", "cpu", "", {}), "/t", {}, container=True)
+        for name in ("HF_HOME", "TORCH_HOME", "HF_HUB_OFFLINE"):
+            self.assertEqual(given[name], image[name], "%s: a CLI by `docker exec` reads what the servers read" % name)
+        self.assertEqual({name: posixpath.join(host.MODELS, below) for name, below in models_folder.HOMES.items()},
+                         {name: given[name] for name in models_folder.HOMES}, "the folders the fill fills")
+        self.assertEqual("1", given["HF_HUB_OFFLINE"], "huggingface_hub offline writes nothing on the mount")
+
+
 class TheSetUp(unittest.TestCase):
     """The Funnel profile and TAGPUP_PUBLIC_HOST are one switch: both written, or neither."""
 
@@ -243,6 +334,31 @@ class TheSetUp(unittest.TestCase):
             with self.assertRaises(ValueError, msg=extra):
                 self.set_up(**extra)
         self.assertEqual([], os.listdir(self.folder))
+
+    def test_the_face_models_folder_is_made_beside_it_and_never_where_tagpup_writes(self):
+        """I138: the drop folder the fill copies the detectors from is kept out of TagPup's reach: not the photos
+        folder, in it or holding it, nor this folder in it; TagPup never runs as the fill's uid."""
+        written = self.set_up()
+        drop = os.path.join(self.folder, compose.FACE_MODELS)
+        self.assertIn(drop, written)
+        self.assertEqual([], os.listdir(drop))
+        self.assertNotIn("TAGPUP_FACE_MODELS", self.env(), "the compose file's default: ./face-models")
+        if os.name != "nt":
+            self.assertEqual(compose.FACE_MODELS_MODE, os.stat(drop).st_mode & 0o777)
+        self.assertEqual(0o755, compose.FACE_MODELS_MODE, "writable by no group or other: the fill refuses one that is")
+        self.assertNotIn(drop, self.set_up(), "made once; the admin's files in it stay")
+        elsewhere = tempfile.mkdtemp(dir=self.folder)
+        self.set_up(face_models=elsewhere)
+        self.assertEqual("'%s'" % os.path.realpath(elsewhere), self.env()["TAGPUP_FACE_MODELS"])
+        photos = os.path.join(self.folder, "photos")
+        for extra in ({"photos": self.folder}, {"photos": os.path.dirname(self.folder)},
+                      {"photos": photos, "face_models": photos}, {"photos": photos, "face_models": os.path.join(photos, "f")},
+                      {"photos": os.path.join(elsewhere, "Pictures"), "face_models": elsewhere},
+                      {"uid": compose.FILL_UID}):
+            before = sorted(os.listdir(self.folder))
+            with self.assertRaises(ValueError, msg=extra):
+                self.set_up(**extra)
+            self.assertEqual(before, sorted(os.listdir(self.folder)), extra)
 
     @unittest.skipIf(os.name == "nt", "a file's mode bits are POSIX's")
     def test_the_home_files_are_readable_by_tagpup_whatever_the_umask(self):

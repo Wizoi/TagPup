@@ -197,9 +197,11 @@ jobs:
   # smoke runs in a read-only job of its own): the image built on this runner from this run's own release, by the
   # Dockerfile's named context `release`, run in a network of its own shaped as the compose file's, with a probe at the
   # Tailscale sidecar's address running the image's own Python and no Tailscale. It reads only, and no token reaches
-  # docker: it runs the commit's code, so it may write nothing. A step that fails says which check it was, and the
-  # release, which needs this job, is not made: nothing is published, no image. The last step removes both containers,
-  # the network, the volumes and the key, whatever came before; every name carries the run's id.
+  # docker: it runs the commit's code, so it may write nothing. Before TagPup, the compose file's models step runs on an
+  # empty models volume and an empty drop folder with no network: it ends 0 and names the files missing (no download
+  # here), and TagPup mounts that volume read-only. A step that fails says which check it was, and the release, which
+  # needs this job, is not made: nothing is published, no image. The last step removes the containers, the network,
+  # the volumes and the key, whatever came before; every name carries the run's id.
   smoke:
     needs: [build, attest]
     runs-on: ubuntu-24.04
@@ -235,6 +237,7 @@ jobs:
           from tagpup import deploy
           from tagpup.core import serving
           from tagpup.deploy import attestation, host
+          from tagpup.ml import photo_models
 
           run, workspace = os.environ["RUN_ID"], os.environ["GITHUB_WORKSPACE"]
           smoke = os.path.join(os.environ["RUNNER_TEMP"], "smoke-" + run)
@@ -243,6 +246,7 @@ jobs:
           os.chmod(photos, 0o750)
           net, tagpup, probe = "tagpup-smoke-net-" + run, "tagpup-smoke-" + run, "tagpup-probe-" + run
           app, home = "tagpup-smoke-%s-app" % run, "tagpup-smoke-%s-home" % run
+          models, fill = "tagpup-smoke-%s-models" % run, "tagpup-fill-" + run
           image, key = "tagpup-smoke:" + run, "/dev/shm/tagpup-smoke-%s.key" % run
           compose.set_up(smoke, os.environ["REPO"], "tagpup-smoke", "smoke-tailnet.ts.net", photos,
                          os.stat(photos).st_gid, key, os.devnull)
@@ -257,6 +261,8 @@ jobs:
                   "restart": lambda policy: ["--restart", policy]}
           locked = [each for name, value in compose.LOCKED.items() for each in flag[name](value)]
           user = "%d:%d" % (compose.UID, compose.GID)
+          drop = os.path.join(smoke, compose.FACE_MODELS)   # set-up's, empty
+          missing = [f for model in photo_models.MODELS.values() for f in model["files"]] + photo_models.face_weights()
           args = {
               "network": ["--driver", "bridge", "--subnet", serving.CONTAINER_NETWORK, net],
               # compose's TagPup: its address, its flags, its user and the photos group, its stop_grace_period, its two
@@ -265,19 +271,28 @@ jobs:
                          "--user", user, "--group-add", str(os.stat(photos).st_gid), "--stop-timeout", "120",
                          "--mount", "type=volume,source=%s,target=%s" % (app, compose.APP),
                          "--mount", "type=volume,source=%s,target=%s" % (home, compose.HOME),
+                         "--mount", "type=volume,source=%s,target=%s,readonly" % (models, compose.MODELS),
                          "--mount", "type=bind,source=%s,target=%s" % (photos, compose.PHOTOS),
                          "--mount", "type=bind,source=%s,target=%s,readonly" % (key, compose.KEY_FILE),
                          image, "latest"],
               # the Tailscale sidecar's place, held by the image's own Python and no Tailscale
               "probe": ["--name", probe, "--network", net, "--ip", serving.TAILNET_SIDECAR, *locked, "--user", user,
                         "--entrypoint", "sleep", image, "infinity"],
+              # compose's models step: its flags (restart "no"), its uid, the models volume read-write and the drop
+              # read-only and nothing else, its entrypoint; no network, so nothing is downloaded
+              "models": ["--name", fill, "--network", "none",
+                         *[each for name, value in compose.FILL_LOCKED.items() for each in flag[name](value)],
+                         "--user", "%d:%d" % (compose.FILL_UID, compose.FILL_UID),
+                         "--mount", "type=volume,source=%s,target=%s" % (models, compose.MODELS),
+                         "--mount", "type=bind,source=%s,target=%s,readonly" % (drop, compose.DROP),
+                         "--entrypoint", compose.INIT, image, "--", compose.FILL_ENTRY],
           }
           for name, each in args.items():
               assert not [a for a in each if not a or any(c.isspace() for c in a)], each
               with open(os.path.join(smoke, name + ".args"), "w", encoding="utf-8", newline="\n") as handle:
                   handle.write("".join(a + "\n" for a in each))
-          values = {"SMOKE": smoke, "IMAGE": image, "NET": net, "TAGPUP": tagpup, "PROBE": probe,
-                    "VOLUMES": "%s %s" % (app, home), "KEY": key, "OWNER": user, "ADDRESS": serving.CONTAINER_ADDRESS,
+          values = {"SMOKE": smoke, "IMAGE": image, "NET": net, "TAGPUP": tagpup, "PROBE": probe, "FILL": fill,
+                    "VOLUMES": "%s %s %s" % (app, home, models), "MISSING": " ".join(missing), "KEY": key, "OWNER": user, "ADDRESS": serving.CONTAINER_ADDRESS,
                     "PRIVATE": private, "PYTHON": attestation.IMAGE.python, "LOCAL_PORT": bake.local_port(workspace),
                     "REMOTE_PORT": urllib.parse.urlparse(backend[0]).port, "HOME_AT": compose.HOME,
                     "HOME_FILES": "%s %s" % (compose.MACHINE, compose.ROOTS),
@@ -335,6 +350,13 @@ jobs:
           mapfile -t network < "$SMOKE/network.args"
           docker network create "${network[@]}"
           for volume in $VOLUMES; do docker volume create "$volume"; done
+          mapfile -t models < "$SMOKE/models.args"
+          docker run "${models[@]}" > "$SMOKE/models.log" 2>&1 || {
+            cat "$SMOKE/models.log"; echo "::error::the models step, on an empty volume with no network, did not end 0"; exit 1; }
+          cat "$SMOKE/models.log"
+          for file in $MISSING; do
+            grep -qF "$file" "$SMOKE/models.log" || { echo "::error::the models step did not name $file missing"; exit 1; }
+          done
           mapfile -t tagpup < "$SMOKE/tagpup.args"
           docker create "${tagpup[@]}"
           for file in $HOME_FILES; do docker cp "$SMOKE/home/$file" "$TAGPUP:$HOME_AT/$file"; done
@@ -449,7 +471,7 @@ jobs:
       - name: The containers, the network, the volumes and the key removed
         if: always()
         run: |
-          docker rm -f "$PROBE" "$TAGPUP" > /dev/null 2>&1 || true
+          docker rm -f "$PROBE" "$TAGPUP" "$FILL" > /dev/null 2>&1 || true
           docker network rm "$NET" > /dev/null 2>&1 || true
           for volume in $VOLUMES; do docker volume rm "$volume" > /dev/null 2>&1 || true; done
           [ -z "$KEY" ] || sudo rm -f "$KEY"

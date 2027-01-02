@@ -885,19 +885,23 @@ class TheHost(unittest.TestCase):
                      "PYTHONHOME": "/data", "PYTHONSTARTUP": "/data/planted.py", "HOME": "/root", "LANG": "C.UTF-8",
                      "TZ": "Europe/Berlin", "PATH": "/data/planted:/usr/local/bin:/usr/bin", "TAGPUP_RECYCLE_BIN": "/"}
         given = hosts.environment(self.installed, self.home.root, machine, self.tools, container, container=True)
-        self.assertEqual({"LANG", "TZ", "PATH", "HOME", "HF_HOME", "TORCH_HOME", serving.CONTAINER, "TAGPUP_HOME",
-                          "TAGPUP_SERVERS", "TAGPUP_RESOURCES", deploy.UNDER_HOST, "TEMP", "TMP", "GH_CONFIG_DIR",
-                          "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR", "TAGPUP_REMOTE_HOSTS",
-                          "TAGPUP_PUBLIC_HOST", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE"}, set(given))
-        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1", "1", "1"), (
+        self.assertEqual({"LANG", "TZ", "PATH", "HOME", "HF_HOME", "TORCH_HOME", "HF_HUB_OFFLINE", serving.CONTAINER,
+                          "TAGPUP_HOME", "TAGPUP_SERVERS", "TAGPUP_RESOURCES", deploy.UNDER_HOST, "TEMP", "TMP",
+                          "GH_CONFIG_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON_PREFERENCE", "UV_CACHE_DIR",
+                          "TAGPUP_REMOTE_HOSTS", "TAGPUP_PUBLIC_HOST", "PYTHONDONTWRITEBYTECODE", "PYTHONNOUSERSITE"},
+                         set(given))
+        self.assertEqual(("C.UTF-8", "Europe/Berlin", "1", "1", "1", "1"), (
             given["LANG"], given["TZ"], given[serving.CONTAINER], given["PYTHONDONTWRITEBYTECODE"],
-            given["PYTHONNOUSERSITE"]), "no .pyc written beside a version's files; no user site under HOME, the app "
-                                        "volume's, whatever the image's Python is")
+            given["PYTHONNOUSERSITE"], given["HF_HUB_OFFLINE"]),
+            "no .pyc written beside a version's files; no user site under HOME, the app volume's, whatever the image's "
+            "Python is; the Hub never asked, so nothing written on the read-only models mount")
         path = given["PATH"].split(os.pathsep)
         self.assertEqual(["/usr/bin", "/bin"], path[-2:], "the system's program folders last, the planted none")
         self.assertTrue(all(folder.startswith(self.tools) for folder in path[:-2]), path)
-        for name in ("HOME", "HF_HOME", "TORCH_HOME"):   # the image's root is read-only: the installed volume's
-            self.assertTrue(given[name].startswith(self.installed + os.sep), given[name])
+        self.assertTrue(given["HOME"].startswith(self.installed + os.sep), "the image's root is read-only")
+        for name in ("HF_HOME", "TORCH_HOME"):   # I138: the models volume, which the servers' uid cannot write
+            self.assertEqual(hosts.MODELS + "/" + hosts.MODEL_HOMES[name], given[name])
+            self.assertFalse(given[name].startswith(self.installed), "never the app volume, which the updater writes")
         with mock.patch.dict(os.environ, given, clear=True):
             self.assertTrue(serving.in_a_container(), "the server knows it is in a container")
         windows = hosts.environment(self.installed, self.home.root, machine, self.tools, {"SYSTEMROOT": "/windows"},

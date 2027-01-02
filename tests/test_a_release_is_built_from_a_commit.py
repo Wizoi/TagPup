@@ -55,6 +55,7 @@ import tagpup_web  # noqa: E402
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
 from tagpup.deploy import attestation, host, release  # noqa: E402
+from tagpup.ml import photo_models  # noqa: E402
 from tagpup.services import accounts  # noqa: E402
 from tagpup.web import lifecycle, security  # noqa: E402
 
@@ -443,7 +444,7 @@ class TheReleasesContainerSmoke(unittest.TestCase):
             exec(compile(step[0]["run"], "release.yml", "exec"), {"__name__": "__main__"})
         values = _env_file(github_env)
         args = {}
-        for name in ("network", "tagpup", "probe"):
+        for name in ("network", "tagpup", "probe", "models"):
             with open(os.path.join(values["SMOKE"], name + ".args"), encoding="utf-8") as handle:
                 args[name] = handle.read().splitlines()
         return values, args
@@ -554,11 +555,17 @@ class TheReleasesContainerSmoke(unittest.TestCase):
         mounts = dict(reversed(m.split(",")[1:3]) for m in flag(tagpup, "--mount"))
         self.assertEqual({"target=" + compose.APP: "source=tagpup-smoke-4242-app",
                           "target=" + compose.HOME: "source=tagpup-smoke-4242-home",
+                          "target=" + compose.MODELS: "source=tagpup-smoke-4242-models",
                           "target=" + compose.PHOTOS: "source=" + os.path.join(values["SMOKE"], "photos"),
                           "target=" + compose.KEY_FILE: "source=" + values["KEY"]}, mounts,
-                         "two empty named volumes, the photos folder bound, the key a mount of its own")
-        self.assertEqual(["type=volume", "type=volume", "type=bind", "type=bind"],
+                         "three named volumes, the photos folder bound, the key a mount of its own")
+        self.assertEqual(["type=volume", "type=volume", "type=volume", "type=bind", "type=bind"],
                          [m.split(",")[0] for m in flag(tagpup, "--mount")])
+        self.assertEqual(["models:%s:ro" % compose.MODELS],
+                         [mount for mount in service["volumes"]
+                          if isinstance(mount, str) and mount.startswith("models:")])
+        self.assertEqual([",readonly"], [m[-9:] for m in flag(tagpup, "--mount") if "target=" + compose.MODELS in m],
+                         "I138: TagPup mounts the models volume read-only, as compose's")
         self.assertTrue(flag(tagpup, "--mount")[-1].endswith(",readonly"), "the key as a secret is: read-only")
         self.assertTrue(values["KEY"].startswith("/dev/shm/"), "sealing refuses a key on a volume's device")
         self.assertEqual([values["IMAGE"], "latest"], tagpup[-2:], "compose's command: the channel, latest by default")
@@ -572,6 +579,39 @@ class TheReleasesContainerSmoke(unittest.TestCase):
                          (values["LOCAL_PORT"], values["REMOTE_PORT"], values["PYTHON"]))
         self.assertEqual((posixpath.join(compose.APP, host.HOST, host.SERVER), posixpath.join(compose.APP, deploy.VERSIONS)),
                          (values["SERVER_FILE"], values["VERSIONS"]))
+
+    def test_the_models_step_runs_as_compose_runs_it_with_no_network_on_an_empty_volume_and_drop(self):
+        """I138: compose's models step before TagPup, as its depends_on: its flags, its uid, the models volume read-write
+        and set-up's empty drop folder read-only and nothing else, its entrypoint; `--network none`, so the fill ends 0
+        and names each file missing (the shell step fails on a name it does not find), and nothing is downloaded."""
+        values, args = self.placed()
+        fill = compose.compose("ghcr.io/example-owner/tagpup@sha256:" + "0" * 64)["services"][compose.FILL]
+        models = args["models"]
+
+        def flag(name):
+            return [models[n + 1] for n, arg in enumerate(models) if arg == name]
+        self.assertEqual(["none"], flag("--network"), "no route: the smoke downloads nothing")
+        self.assertEqual((fill["read_only"], fill["cap_drop"], fill["security_opt"], fill["tmpfs"], [fill["restart"]]),
+                         ("--read-only" in models, flag("--cap-drop"), flag("--security-opt"), flag("--tmpfs"),
+                          flag("--restart")))
+        self.assertEqual(["no"], flag("--restart"))
+        self.assertEqual([fill["user"]], flag("--user"))
+        drop = os.path.join(values["SMOKE"], compose.FACE_MODELS)
+        self.assertEqual(["type=volume,source=tagpup-smoke-4242-models,target=" + compose.MODELS,
+                          "type=bind,source=%s,target=%s,readonly" % (drop, compose.DROP)], flag("--mount"),
+                         "the volume TagPup then mounts read-only, and the drop; no app, home, photos or key")
+        self.assertTrue(os.path.isdir(drop), "set-up's drop folder (set-up makes it empty: TheModelsMount)")
+        self.assertEqual([fill["entrypoint"][0]], flag("--entrypoint"))
+        self.assertEqual([values["IMAGE"]] + fill["entrypoint"][1:], models[-len(fill["entrypoint"]):])
+        self.assertTrue(all(value.endswith("4242") for value in flag("--name")), "the run's id")
+        self.assertEqual(photo_models.face_weights()[-1], values["MISSING"].split()[-1])
+        self.assertEqual(sorted([f for m in photo_models.MODELS.values() for f in m["files"]] + photo_models.face_weights()),
+                         sorted(values["MISSING"].split()), "each pinned file and face weight, said missing")
+        self.assertIn("tagpup-smoke-4242-models", values["VOLUMES"].split(), "removed by the last step")
+        run = self.step("TagPup and the probe, in a network of their own shaped as compose's")["run"]
+        self.assertLess(run.index('"$SMOKE/models.args"'), run.index("docker create"), "the fill before TagPup")
+        self.assertIn('grep -qF "$file" "$SMOKE/models.log"', run)
+        self.assertIn('docker rm -f "$PROBE" "$TAGPUP" "$FILL"', self.smoke[-1]["run"])
 
     def test_a_flag_of_the_compose_files_the_smoke_does_not_know_fails_it(self):
         with mock.patch.dict(sys.modules["compose"].LOCKED, {"pids_limit": 100}), self.assertRaises(KeyError):

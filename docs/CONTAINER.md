@@ -21,7 +21,10 @@ compose file (below) and start it; the release you run is kept, and no version o
 
 At every start the host checks the version it starts: its zip verified offline, every file of its folder that zip's,
 nothing added. That stops a file written into the app volume from running **across a restart** only: it does not stop
-a process running now, and it does not cover the model files in the app volume's caches, which nothing checks yet.
+a process running now. The model files are not in the app volume: they are the `models` volume, which TagPup mounts
+read-only, held to their pins by the compose file's one-shot models step at each `docker compose up` (below, "The model
+files"); a file changed between that step's check and the server's read is not caught, as the volume is not the
+server's to write.
 
 ## Before you start (once)
 
@@ -85,13 +88,17 @@ In that folder, with the NAS's own python3 (the standard library alone):
 python3 compose.py set-up --repo <owner>/<repo> --name <name> --tailnet <tailnet>.ts.net --photos /mnt/<pool>/Pictures --photos-gid <the group's id> --key-file $PWD/tagpup.key --authkey-file $PWD/tailscale.authkey
 ```
 
-It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json.` and the steps that take
-them into the container (below), or `Nothing was written:` and why (uid or gid 0, a name that is no tailnet machine's). `<name>` is TagPup's machine on the tailnet: a name no
+It says `Wrote <folder>/.env, <folder>/home/machine.json, <folder>/home/machine_roots.json, <folder>/face-models.`
+(the last only the first time: the empty drop folder of the face models, below) and the steps that take them into the
+container (below), or `Nothing was written:` and why (uid or gid 0, a name that is no tailnet machine's, a folder
+of set-up's in `--photos`). `<name>` is TagPup's machine on the tailnet: a name no
 machine of your tailnet holds (admin console > Machines). Tailscale gives a name already held a suffix (`<name>-1`),
 and TagPup's door refuses every request by that other name. `home/machine.json` names the repository, the channel, the
 `cpu` variant and the private address; `home/machine_roots.json` maps the photos at `/photos/Pictures`. More photo roots
 are more mounts: a `compose.override.yaml` of your own adding each under `/photos/`, and its root in
-`machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
+`machine_roots.json`. No root you add may be, be in or hold this folder or the face-models folder, which TagPup could
+then write (set-up checks `--photos` alone), and the face-models folder and its files are never owned by `--uid` (the
+models step reads who else may write them, not who owns them). Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
 start, or TagPup refuses them.
 
 Set-up run again on a running TagPup (another channel, photos folder, group or key) prints the steps that take it, the
@@ -174,6 +181,41 @@ docker compose up -d
 
 The Funnel's machine stays in the tailnet, offline, until you remove it in the admin console (Machines).
 
+## The model files
+
+The model files are the `models` volume (`tagpup_models`), which TagPup mounts read-only at `/var/lib/tagpup/models`:
+the server reads them offline and never writes them. The compose file's one-shot `models` step fills it before TagPup
+starts, at each `docker compose up`, as a uid of its own (569, never TagPup's: set-up refuses `--uid 569`), with the
+volume and the drop folder and nothing else of TagPup's. It removes what no pin names, hashes every file against its
+pin (about 4.9 GB read, offline, at each `up`), downloads a missing file of the photo model at its pinned commit, and
+copies the face models' files from the drop folder. What it did:
+
+```
+docker compose logs models
+```
+
+- **The first `up`** waits on the photo model's download, about 4.6 GB, before TagPup starts. With no route to the
+  Hub, the step says the photo model missing and TagPup starts: tags work, Suggest says the model missing, and the next
+  `up` with a route downloads it.
+- **The face models** are not downloaded: drop their three files in the `face-models/` folder set-up made beside the
+  compose file (or the folder `--face-models` named, never in the photos folder: set-up refuses one in it, holding it or
+  equal to it), then `docker compose up -d`. Until then the faces say which files are missing and how each is made. The
+  step copies nothing from a folder or a file its group or others can write: the folder 0755, each file 0644, both
+  owned by you (`chmod 0755 face-models && chmod 0644 face-models/*`). Each detector copied is said with its SHA-256.
+- **A file that is not its pin** is said, and the step ends non-zero: `docker compose up -d` says the models step did
+  not complete successfully, and TagPup is not started (the step stops none already running). `docker compose logs
+  models` says which file. One in the volume (changed, or a download that is not the pinned bytes) is removed, and the
+  next `up` downloads or copies it again. A recogniser in the drop folder that is not the pinned bytes (a cut download,
+  another AdaFace variant), or that the step cannot read (mode 0600), is left there and stops every `up`: replace or
+  remove it, the file 0644, then `docker compose up -d`.
+- **A detector you no longer want** stays in the volume after it leaves the drop folder. Forget every model file, then
+  fill the volume again from the drop folder and the Hub:
+  ```
+  docker compose down && docker volume rm tagpup_models && docker compose up -d
+  ```
+- A `docker compose restart tagpup`, or the NAS restarting the container after a reboot, runs no fill: the volume is as
+  the last `up` left it, read-only to TagPup. An update from the Update page reads the same volume.
+
 ## When a start refuses
 
 The host says why in one sentence in `docker compose logs tagpup` and stays up, idle, rather than start again and again.
@@ -236,6 +278,23 @@ docker compose down && docker network create --subnet 10.213.47.0/24 tagpup-proo
 docker compose up -d          # Docker's "Pool overlaps with other one on this address space"; nothing started
 docker network rm tagpup-proof-collide && docker compose up -d
 ```
+
+**The model files**, with `face-models/` empty at the first start: after the first start's `up`, then each step below,
+`docker compose logs models`:
+
+```
+docker compose logs models                       # after the first up: ended 0; the three face files said missing
+docker compose up -d && docker compose logs models   # a second fill, which held the folder offline
+docker compose restart tagpup && docker compose logs models   # no new fill; TagPup running
+docker exec tagpup sh -c 'touch /var/lib/tagpup/models/x'    # Read-only file system
+cp <the three face files> face-models/ && chmod 0644 face-models/* && docker compose up -d && docker compose logs models
+```
+
+Each gives: the photo model filled (or said missing, with no route to the Hub) and the three face files said missing,
+the step ended 0; a second fill saying the photo model held, so compose runs the exited step again at every `up` (if
+it does not, every `up` does not re-hash the folder, and this page and docs/plans/model-files-read-only.md are changed
+before the image is published); no fill after the restart's; `Read-only file system`; each detector's SHA-256 and the
+recogniser held, then Suggest and an index of a folder find the faces models.
 
 On the Linux server itself, only it can show: that its app runtime honours the compose file's user, read-only root,
 dropped capabilities, init and stop grace period; that the sidecar's HTTPS certificate is issued; that the real
