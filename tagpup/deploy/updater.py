@@ -13,9 +13,10 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    for among every release of the channel back to the running one (release.listed). Which opens is
    release.libraries_judged's (schema.opens) and which verdicts take a release release.refusing's, take's too: nothing
    here compares a schema number or a verdict. In a container (host.IN_A_CONTAINER) a release whose release.json names
-   for the machine's variant a lock not the image's, or none, is not taken, nothing of it downloaded, and when it is the
-   newest and none is taken the check's failure says it needs a newer image (attestation.needs_a_newer_image, the
-   install's own words: the install still asks it of the lock inside the zip, which release.json only chooses);
+   for the machine's variant a lock not the image's, or none (release.lock_named), is not taken, nothing of it
+   downloaded (attestation.needs_a_newer_image, the install's own words: the install still asks it of the lock inside
+   the zip, which release.json only chooses). Why the newest is not taken is the state's `passed_over` when an older
+   one is, the check's failure when none is: it needs a newer image, or not every library opens it;
 3. it is downloaded into `updates\\<version>.partial\\` (each file `.part` until whole: release.fetch) and installed
    as every release is (tagpup.deploy.install: room asked; checked and unpacked into `versions\\` under the install
    lock, its attestation by gh never skipped; its environment built when its lock is new; the new version's own
@@ -23,12 +24,12 @@ tagpup.deploy.UNDER_HOST), in the installed folder `app\\` the running version w
    download folder is removed whatever the end, and a `.partial` a restart left is removed by the next check.
 
 `updates\\state.json` is written by `check` and the switch (`Switch`), each under the check's lock, whole or not at all:
-when it last checked, the newest release it found, the one it is taking (a required stop, or that newest), the one
-staged, what it waits for, the last failure and how many checks in a row failed; and the switch's own record (`switch`:
+when it last checked, the newest release it found, the one it is taking (a required stop, or that newest) and why the
+newest is passed over for it (`passed_over`), the one staged, what it waits for, the last failure and how many checks in a row failed; and the switch's own record (`switch`:
 what the switch to the version staged waits for, its last failure and how many switches in a row failed, and since when
 its drain was first refused, DEFERRED), which only the switch writes and the check carries while that version stays
 staged (DEFERRED and REFUSED while any version is: a newer one staged does not start a person's day again). The switch writes the check's keys only to
-consume the version it switched to or refused (`staged`, `taking`, `waits_for`). A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
+consume the version it switched to or refused (`staged`, `taking`, `passed_over`, `waits_for`). A failure names no folder. A failure is tried again at the next check (ten minutes); after SAY_AFTER in a row the
 check's Result fails and the state says so (`said`, which Admin shows: the job is recorded in no library). A check that
 does not reach its end with nothing wrong (held, a drain asking it to stop, an install holding the lock) keeps the last
 failure and the count: only a check that ends well sets it back to 0. Two checks at once: the second finds the first's
@@ -96,6 +97,8 @@ INSTALL_WAIT = 60
 WAITS_FOR_SWITCH, WAITS_FOR_HOLD, WAITS_FOR_INSTALL = "the switch to it", "updates are held", "an install to end"
 #: ... after the host rolled back from a release (its name filled in).
 WAITS_FOR_NEWER = "a release newer than %s, which did not come up here"
+#: Why a release is not taken when a library of the home neither opens it nor is brought forward by it (release.refusing).
+NOT_OPENED = "not every library of this home opens it"
 #: How long after the server starts the switch first looks for a version staged before a restart, and how often it asks
 #: the drain again while the server is busy (seconds).
 FIRST_SWITCH_AFTER, SWITCH_EVERY = 30, 60
@@ -120,7 +123,7 @@ def installed_of(code_root=config.CODE_ROOT):
 # --- what U5c reads and asks ---------------------------------------------------------------------------------------
 
 def state(installed):
-    """What the last check found (state.json: `checked`, `running`, `found`, `taking`, `staged`, `waits_for`,
+    """What the last check found (state.json: `checked`, `running`, `found`, `taking`, `passed_over`, `staged`, `waits_for`,
     `failure`, `failures`; {} before the first), with `held` (hold's file there) and `said` (SAY_AFTER failures in a
     row). `waits_for` agrees with `held` as it is now: a check writes it, Hold and Resume do not. Read only."""
     found = launcher.read_json(os.path.join(installed, UPDATES, STATE)) or {}
@@ -212,7 +215,8 @@ def _check(installed, home, running, stopping, get, run, starts, clock):
     if staged and not os.path.isdir(os.path.join(installed, VERSIONS, staged)):   # unbounded: own; an install pruned it
         staged = None
     now = {"checked": datetime.datetime.fromtimestamp(clock()).isoformat(timespec="seconds"), "running": running,
-           "found": before.get("found"), "taking": None, "staged": staged, "waits_for": None, "failure": None,
+           "found": before.get("found"), "taking": None, "passed_over": None, "staged": staged, "waits_for": None,
+           "failure": None,
            "failures": 0}
     carried = {"failure": before.get("failure"), "failures": int(before.get("failures") or 0)}
     result = Result(attempted=1)
@@ -279,8 +283,8 @@ def _look(installed, home, running, go_on, get, run, starts, now):
     taking, why = _first_that_opens(newest, machine, home, channel, get, failed)
     if taking is None:
         now["staged"] = None   # every release of the channel was judged, the staged one among them
-        raise release.ReleaseRefused(why or "no release newer than %s opens every library of this home" % running)
-    now["taking"] = taking.tag
+        raise release.ReleaseRefused("TagPup %s is not taken: %s" % (newest.tag, why))
+    now["taking"], now["passed_over"] = taking.tag, why
     if taking.tag != now["staged"]:
         if now["staged"] and (now["staged"] > taking.tag or now["staged"] not in {each.tag for each in channel()}):
             now["staged"] = None   # judged and refused by this check (newer than what it takes), or withdrawn
@@ -292,30 +296,30 @@ def _look(installed, home, running, go_on, get, run, starts, now):
 
 def _first_that_opens(newest, machine, home, channel, get, failed=None):
     """The newest release newer than the running version, up to `newest`, that can be taken here (`_takes`: a required
-    stop when it is not `newest`), among `channel()`, but `failed` (rolled back from): (it, None); (None, why `newest`
-    is not taken when it is the image's, else None) when none can."""
-    taken, why = _takes(newest, machine, home, get)
-    if taken:
+    stop when it is not `newest`), among `channel()`, but `failed` (rolled back from), and why `newest` is not taken:
+    (it, None) for `newest`; (an older one, why); (None, why) when none can."""
+    why = _takes(newest, machine, home, get)
+    if why is None:
         return newest, None
     for each in channel():
-        if each.tag < newest.tag and each.tag != failed and _takes(each, machine, home, get)[0]:
-            return each, None
+        if each.tag < newest.tag and each.tag != failed and _takes(each, machine, home, get) is None:
+            return each, why
     return None, why
 
 
 def _takes(each, machine, home, get):
-    """(whether the release `each` can be taken here, why not when it needs a newer image: a sentence, else None), from
+    """None when the release `each` can be taken here, else why not, a clause of "it" (the state's `passed_over`), from
     its release.json beside its zip (release.beside), before anything of it is downloaded: in a container its lock of
-    the machine's variant is the image's (attestation.needs_a_newer_image, by the hash release.json names; none named
+    the machine's variant (release.lock_named) is the image's (attestation.needs_a_newer_image, by the hash; none named
     is not the image's, and an image's lock that cannot be read takes nothing), and every library of the home opens it
-    or is brought forward by it."""
+    or is brought forward by it (NOT_OPENED)."""
     manifest = release.beside(each, machine, get)
     if host.IN_A_CONTAINER:
-        why = attestation.needs_a_newer_image((manifest.get("locks") or {}).get(deploy.lock_name(machine.variant)),
-                                              attestation.IMAGE, hashed=True)
+        why = attestation.needs_a_newer_image(release.lock_named(manifest, machine.variant), attestation.IMAGE,
+                                              hashed=True)
         if why:
-            return False, "TagPup %s is not taken: %s" % (each.tag, why)
-    return not release.refusing(release.libraries_judged(manifest, home)), None
+            return why
+    return NOT_OPENED if release.refusing(release.libraries_judged(manifest, home)) else None
 
 
 def _stage(taking, machine, installed, home, go_on, get, run, starts):
@@ -467,7 +471,7 @@ class Switch:
         self.switched = staged
         logger.info("Switched to TagPup %s: current.txt names it; ending this server for the host to start it.", staged)
         try:
-            self._keep({"staged": None, "taking": None, "waits_for": None, "switch": None})
+            self._keep({"staged": None, "taking": None, "passed_over": None, "waits_for": None, "switch": None})
         except OSError:
             logger.warning("The update's state was not written; the next check writes it.", exc_info=True)
         self._end()

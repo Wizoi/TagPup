@@ -314,7 +314,7 @@ def install(installed, home, zip_path, variant, tag=None, verify=None, local_bui
     if not host.IN_A_CONTAINER:
         python = environments.python_of(environments.environment(
             envs, os.path.join(folder, LOCKS, lock_name(variant)),
-            sha256=(manifest.get("locks") or {}).get(lock_name(variant)), run=run))
+            sha256=release.lock_named(manifest, variant), run=run))
     go_on()
     why = (starts or launcher.starts)(python, folder, home)
     if why:

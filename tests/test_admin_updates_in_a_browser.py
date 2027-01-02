@@ -17,11 +17,11 @@ from urllib.parse import urlsplit
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_a_stranger_sees_the_shared_page_in_a_browser import DESKTOP, PHONE, SETTLED_MS  # noqa: E402
 from test_the_admin_at_the_private_door_opens_status_in_a_browser import ThePrivateDoorInABrowser  # noqa: E402
-from test_the_admin_holds_or_checks_for_updates import ENDS_WITHIN, V1, V2, write_state  # noqa: E402
+from test_the_admin_holds_or_checks_for_updates import ENDS_WITHIN, V1, V2, taken_first, write_state  # noqa: E402
 from test_the_remote_door import REMOTE  # noqa: E402
 
 from tagpup.core.result import Result  # noqa: E402
-from tagpup.deploy import updater  # noqa: E402
+from tagpup.deploy import attestation, updater  # noqa: E402
 from tagpup.jobs import recurring  # noqa: E402
 from tagpup.web import activity_routes  # noqa: E402
 
@@ -102,6 +102,21 @@ class UpdatesOnStatusInABrowser(ThePrivateDoorInABrowser):
         self.assertLessEqual(box["x"] + box["width"], PHONE["width"], "Hold updates is past the screen's edge")
         self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), PHONE["width"], "wider than the screen")
         self.saved(page, "updates-phone.png")
+
+    def test_in_a_container_the_newest_needing_a_newer_image_says_so_beside_the_one_taken_first(self):
+        """The check took an older release first because the newest needs a newer image: at both widths the page says
+        why, and the fix, and fits the screen."""
+        state = taken_first(self.home.root)
+        write_state(self.installed, **state)
+        for viewport, phone, name in ((DESKTOP, False, "updates-taken-first-desktop.png"),
+                                      (PHONE, True, "updates-taken-first-phone.png")):
+            page = self.status(viewport, phone=phone)
+            said = page.locator("#updates-body dd", has_text="before " + state["found"]).inner_text()
+            self.assertIn(state["taking"], said)
+            self.assertIn(attestation.NEWER_IMAGE, said)
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), viewport["width"],
+                                 "wider than the screen")
+            self.saved(page, name)
 
     def test_the_owners_installed_copy_installs_its_updates_by_hand(self):
         with mock.patch.object(activity_routes, "recurring_runner", lambda: None):

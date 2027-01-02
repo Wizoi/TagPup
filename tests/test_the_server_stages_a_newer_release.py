@@ -220,9 +220,9 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.assertEqual((True, 1), (result.ok, result.changed))
         self.assertEqual([V2], self.versions())
         state = updater.state(self.installed)
-        self.assertEqual((V2, V2, V2, updater.WAITS_FOR_SWITCH, None, 0, False),
-                         (state["found"], state["taking"], state["staged"], state["waits_for"], state["failure"],
-                          state["failures"], state["said"]))
+        self.assertEqual((V2, V2, None, V2, updater.WAITS_FOR_SWITCH, None, 0, False),
+                         (state["found"], state["taking"], state["passed_over"], state["staged"], state["waits_for"],
+                          state["failure"], state["failures"], state["said"]))
         version = os.path.join(self.installed, updater.VERSIONS, V2)
         gh = [args for args in self.stand_ins.ran if os.path.basename(args[0]) == "gh.exe"]
         self.assertEqual([release.attestation_command(os.path.join(self.installed, updater.UPDATES, V2 + deploy.PARTIAL,
@@ -329,7 +329,8 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.publish(V3, latest=schema.LATEST + 2, baseline=schema.LATEST + 1)
         self.assertEqual(1, self.check().changed)
         state = updater.state(self.installed)
-        self.assertEqual((V3, V2, V2, [V2]), (state["found"], state["taking"], state["staged"], self.versions()))
+        self.assertEqual((V3, V2, V2, [V2], updater.NOT_OPENED),
+                         (state["found"], state["taking"], state["staged"], self.versions(), state["passed_over"]))
 
     def test_on_the_latest_channel_a_stop_promoted_long_ago_is_found(self):
         """Every push publishes a prerelease: on "latest" the newest 30 held no promoted release but the newest, so a
@@ -554,6 +555,12 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.check()
         self.assertEqual(([], []), (self.zips_asked(), self.versions()), "an image's lock not read takes nothing")
         self.assertIn("could not be read", self.state("failure")[0])
+        self.contained(LOCK)
+        for lying in (["cpu.txt"], "x", {"cpu.txt": 7}):   # `locks` not an object, a hash not a string: it names none
+            self.locks_beside(V2, lying)
+            self.assertEqual(0, self.check().changed)
+            self.assertEqual([], self.zips_asked(), "a release.json naming no lock of the image's is not downloaded")
+            self.assertIn("TagPup %s is not taken: it needs a newer image" % V2, self.state("failure")[0])
         self.contained(NEWER_LOCK)
         self.locks_beside(V2, {"cpu.txt": hashlib.sha256(NEWER_LOCK.encode()).hexdigest()})   # a lying release.json
         self.check()
@@ -579,6 +586,9 @@ class TheServerStagesANewerRelease(unittest.TestCase):
         self.assertEqual(1, self.check().changed)
         self.assertEqual((V4, V2, V2, None), self.state("found", "taking", "staged", "failure"))
         self.assertEqual([V2], self.zips_asked())
+        passed_over, = self.state("passed_over")
+        for said in ("it needs a newer image", attestation.NEWER_IMAGE):
+            self.assertIn(said, passed_over, "why the newest is passed over for the one taken first")
 
     def test_outside_a_container_the_lock_release_json_names_chooses_nothing(self):
         with mock.patch.object(host, "IN_A_CONTAINER", False):
