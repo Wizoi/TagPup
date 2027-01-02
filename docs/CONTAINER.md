@@ -224,18 +224,29 @@ docker compose logs models
 ## When a start refuses
 
 The host says why in one sentence in `docker compose logs tagpup` and stays up, idle, rather than start again and again.
-"needs a newer image": pull the new image (above). A version refused at its check (a file changed in the app volume)
-is left: the version before it starts. If no version before it is kept, nothing is started, and the sentence ends with
-the way out: remove the app volume, and the next `up` installs the image's release, the home untouched.
+"needs a newer image": pull the new image (above). A version refused at its check is left: the version before it
+starts. If no version before it is kept, or that one is not started either (refused, or it does not open every library
+after an update that did not come up), nothing is started, and the sentence ends with the way out for the reason the
+last one was not started. Where the update itself was refused, its own reason gives the way out instead when it needs a
+newer image or a file could not be read, and, with the version before older than the image's release, when a file of it
+differs:
+
+| The reason | The way out |
+|---|---|
+| a file of the version differs (changed, added, missing or a link) | remove the app volume (below): the next `up` installs the image's release, the home untouched |
+| the version is older than the release the image holds | take an image of a release newer than the one that did not start; an empty app volume may install that one again |
+| "needs a newer image" | pull the new image |
+| a file could not be read, or bytecode another user wrote could not be removed (the sentence has its command) | put that right, then `docker compose restart tagpup` |
+| the version before does not open every library | take an image of a release newer than the one that did not start |
 
 ```
 docker compose down && docker volume rm tagpup_app && docker compose up -d
 ```
 
-Pulling the same image again changes nothing: only an empty app volume, or an image of a newer release, is installed
-from. A library a newer release has migrated is refused by the image's older release, and the log says so: take an image
-of a newer release. With another uid than 568, give the new app volume to it before TagPup starts, as at the first
-start. Bytecode another user wrote, which TagPup cannot remove, has its own command in the sentence.
+An image is taken as above: download its compose file, then `docker compose up -d`. Pulling the same image again
+changes nothing: only an empty app volume, or an image of a newer release, is installed from. A library a newer release
+has migrated is refused by the image's older release, and the log says so: take an image of a newer release. With
+another uid than 568, give the new app volume to it before TagPup starts, as at the first start.
 
 ## Proof (the owner's harness, Docker Engine in WSL2)
 

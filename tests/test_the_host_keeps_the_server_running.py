@@ -524,6 +524,7 @@ class TheHost(unittest.TestCase):
                 self.assertEqual(V2, serving.read_current(self.installed), "current.txt left as the update wrote it")
                 state = hosts.Host(self.installed, self.home.root, self.port).state()
                 self.assertIn(why, state["stopped"])
+                self.assertTrue(state["stopped"].endswith("Install a version that starts."), "off a container")
                 self.assertEqual(V1, state["previous"], "a restart of the machine judges it again")
                 self.assertFalse(serving.answering(self.port))
 
@@ -986,6 +987,57 @@ class TheHost(unittest.TestCase):
         self.assertEqual({"from": V2, "to": V1}, {k: self.state()["rolled_back"][k] for k in ("from", "to")})
         self.assertIn(refused, self.state()["rolled_back"]["why"])
 
+    def test_in_a_container_an_update_that_does_not_start_with_the_version_before_not_started_names_the_way_out(self):
+        """V2 does not come up and V1, before it, is not started either: what the log says ends with a way out that
+        works, for why V1 was not or, where that one is nearer, why V2 was refused; never "Install a version" (no server
+        runs to install from), and never "as new as" V2, whose own image installs nothing over it."""
+        newer = "take an image of a release newer than TagPup " + V2 + ": " + hosts.ANOTHER_IMAGE
+        restart = "restart the container: docker compose restart tagpup"
+        # V1's --check answer; V1 changed in the app volume; the image's release V2; what V2 is refused for at its start.
+        for case, libraries, change, floor, refused, ends in (
+                ("a file of V1 differs", deploy.LIBRARIES_OPEN, True, False, None, hosts.FROM_THE_IMAGE),
+                ("V1 is older than the image's release", deploy.LIBRARIES_OPEN, False, True, None, newer),
+                ("V1 does not open the libraries", NEWER, False, False, None, newer),
+                ("V1 below, a file of V2 differs", deploy.LIBRARIES_OPEN, False, True, "differs",
+                 hosts.FROM_THE_IMAGE),
+                ("V1 below, V2's zip cannot be read", deploy.LIBRARIES_OPEN, False, True, "unreadable", restart),
+                ("V1 does not open the libraries, a file of V2 differs", NEWER, False, False, "differs", newer),
+                ("V1 does not open the libraries, V2 needs a newer image", NEWER, False, False, "lock",
+                 NEWER + ".")):
+            with self.subTest(case):
+                self.setUp()
+                self.version(V1, libraries=libraries)
+                self.version(V2, ends=True)
+                if refused == "lock":
+                    with open(os.path.join(self.installed, deploy.VERSIONS, V2, deploy.LOCKS, "cpu.txt"),
+                              "wb") as handle:
+                        handle.write(b"flask==3.1.0" + bytes([10]))
+                self.released(V1)
+                self.released(V2)
+                image = self.image()
+                if floor:
+                    self.version(V2, ends=True, root=self.prepared)   # the image's V2 is the installed one's files
+                    dropped = self.baked(V2)
+                if refused == "unreadable":
+                    with open(os.path.join(dropped, deploy.ZIP % V2), "wb") as handle:
+                        handle.write(b"cut short")
+                for name, differs in ((V1, change), (V2, refused == "differs")):
+                    if differs:
+                        with open(os.path.join(self.installed, deploy.VERSIONS, name, "tagpup_web.py"), "a",
+                                  encoding="utf-8") as handle:
+                            handle.write("# changed")
+                self.updating(V1, V2)
+                self.assertEqual(0, self.host(until=lambda: False, stop=lambda: bool(self.state().get("stopped")),
+                                              container=True, image=image).run(), self.said)
+                stopped = self.state()["stopped"]
+                self.assertIn("TagPup %s did not start" % V2, stopped)
+                self.assertTrue(stopped.endswith(ends), stopped)
+                self.assertNotIn("Install a version", stopped)
+                self.assertNotIn("as new as TagPup", stopped)
+                if refused == "lock":
+                    self.assertIn("(pull the new image)", stopped)
+                    self.assertNotIn("newer than TagPup", stopped)
+
     def test_in_a_container_a_file_added_or_a_lock_not_the_images_with_no_version_before_stops_it_nothing_started(self):
         """No version before it is kept (the last update ran steady): the host stops, said, idle until the container
         stops, never trying again; a release whose lock is not the image's needs a newer image."""
@@ -995,9 +1047,11 @@ class TheHost(unittest.TestCase):
         added = os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup", "usercustomize.py")
         with open(added, "wb") as handle:
             handle.write(b"# planted\n")
-        for lock, why in ((LOCK, "tagpup/usercustomize.py is not a file of its release"),
-                          (b"flask==3.1.0\n", "it needs a newer image: its lock is not the one the image's Python "
-                                              "environment was built from (pull the new image)")):
+        from_the_image = ("so nothing was started. To start from the image's release, the home kept: docker "
+                          "compose down, docker volume rm tagpup_app, docker compose up -d")
+        for lock, why, ends in ((LOCK, "tagpup/usercustomize.py is not a file of its release", from_the_image),
+                                (b"flask==3.1.0\n", "it needs a newer image: its lock is not the one the image's Python "
+                                 "environment was built from (pull the new image)", "so nothing was started.")):
             with self.subTest(why):
                 self.said.clear()
                 self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True,
@@ -1005,9 +1059,7 @@ class TheHost(unittest.TestCase):
                 stopped = self.state()["stopped"]
                 self.assertIn("TagPup %s is refused at its start: %s. No version before it is kept" % (V1, why),
                               stopped)
-                self.assertTrue(stopped.endswith("so nothing was started. To start from the image's release, the home "
-                                                 "kept: docker compose down, docker volume rm tagpup_app, docker "
-                                                 "compose up -d"), stopped)
+                self.assertTrue(stopped.endswith(ends), stopped)
                 self.assertIn("Stopped: " + stopped, self.said)
                 self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
             if os.path.isfile(added):
@@ -1073,6 +1125,7 @@ class TheHost(unittest.TestCase):
         with mock.patch.object(attestation.shutil, "rmtree", roots):
             self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True,
                                           image=self.image()).run())
+        self.assertTrue(self.state()["stopped"].endswith("restart the container: docker compose restart tagpup"))
         self.assertIn("its tagpup/core/__pycache__ could not be removed (PermissionError): a Python run as another user "
                       "wrote it (docker exec -u root); remove it (docker exec -u root <TagPup's container> find %s "
                       "-name __pycache__ -exec rm -rf {} +), then restart the container" % code, self.state()["stopped"])
