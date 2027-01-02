@@ -191,6 +191,10 @@ MODEL_HOMES = {"HF_HOME": "huggingface", "TORCH_HOME": "torch"}
 #: The door variable a container refuses (deploy.DOOR_VARIABLES): the names the local door would answer besides its
 #: loopback's, with no sign-in.
 ALLOWED_HOSTS = "TAGPUP_ALLOWED_HOSTS"
+#: The way out a container's stop names when a version is refused with none before it (docs/CONTAINER.md, "When a start
+#: refuses"): an empty app volume installs the image's release. The same image pulled again changes nothing.
+FROM_THE_IMAGE = ("To start from the image's release, the home kept: docker compose down, docker volume rm tagpup_app, "
+                  "docker compose up -d")
 #: How long the host of a container, stopped for the owner, sleeps between looks: it only waits to be stopped.
 IDLE_LOOK = 3600
 #: Starts in a row of a new version that did not come up before it is rolled back.
@@ -812,7 +816,7 @@ class Host:
                     if isinstance(why, Refusal):   # no try again mends it: the version before, or a stop
                         if not previous:
                             return self._stop("%s. No version before it is kept to start in its place, so nothing "
-                                              "was started" % why)
+                                              "was started. %s" % (why, FROM_THE_IMAGE))
                         self.say(why + ".")
                         self._keep(running=None)
                         tries = START_TRIES

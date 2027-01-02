@@ -995,10 +995,34 @@ class TheHost(unittest.TestCase):
                 stopped = self.state()["stopped"]
                 self.assertIn("TagPup %s is refused at its start: %s. No version before it is kept" % (V1, why),
                               stopped)
+                self.assertTrue(stopped.endswith("so nothing was started. To start from the image's release, the home "
+                                                 "kept: docker compose down, docker volume rm tagpup_app, docker "
+                                                 "compose up -d"), stopped)
                 self.assertIn("Stopped: " + stopped, self.said)
                 self.assertEqual(([], False), (self.checks(), serving.answering(self.port)), "nothing was started")
             if os.path.isfile(added):
                 os.remove(added)   # the next: the version whole, its lock not the image's
+
+    def test_in_a_container_the_way_out_the_stop_names_starts_the_same_images_release(self):
+        """A file of the version changed in the app volume, no version before it: the same image restarted installs
+        nothing over it; the app volume removed, as the stop says, the image's release is installed and starts."""
+        self.version(V1)
+        self.released(V1)
+        serving.write_current(self.installed, V1)
+        image = self.image()
+        self.baked(V1)
+        with open(os.path.join(self.installed, deploy.VERSIONS, V1, "tagpup_web.py"), "a", encoding="utf-8") as handle:
+            handle.write("# a line a process running as the uid wrote\n")
+        self.assertEqual(0, self.host(until=lambda: False, stop=lambda: True, container=True, image=image).run())
+        self.assertIn("docker volume rm tagpup_app", self.state()["stopped"])
+        self.assertIsNone(self.ran(), "the same image: nothing installed, as pulling it again would")
+        shutil.rmtree(self.installed)
+        host = self.host(until=lambda: self.answers(V1), stop=lambda: bool(self.state().get("stopped")),
+                         container=True, image=image)
+        with self.assertRaises(Enough, msg=self.said):
+            host.run()
+        host.stop()
+        self.assertEqual(V1, serving.read_current(self.installed))
 
     def test_in_a_container_bytecode_a_python_not_the_hosts_wrote_is_removed_before_the_check_and_the_version_started(self):
         """The owner ran the CLI by `docker exec` (the image's environment, not the host's): Python wrote bytecode beside

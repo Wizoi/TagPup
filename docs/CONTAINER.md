@@ -225,9 +225,17 @@ docker compose logs models
 
 The host says why in one sentence in `docker compose logs tagpup` and stays up, idle, rather than start again and again.
 "needs a newer image": pull the new image (above). A version refused at its check (a file changed in the app volume)
-is left: the version before it starts. If none is left, or bytecode another user wrote cannot be removed, the sentence
-names the fix; pulling the image again, or removing the app volume (`docker compose down`, `docker volume rm
-tagpup_app`, then the first start above), starts from the image's release with the home untouched.
+is left: the version before it starts. If no version before it is kept, nothing is started, and the sentence ends with
+the way out: remove the app volume, and the next `up` installs the image's release, the home untouched.
+
+```
+docker compose down && docker volume rm tagpup_app && docker compose up -d
+```
+
+Pulling the same image again changes nothing: only an empty app volume, or an image of a newer release, is installed
+from. A library a newer release has migrated is refused by the image's older release, and the log says so: take an image
+of a newer release. With another uid than 568, give the new app volume to it before TagPup starts, as at the first
+start. Bytecode another user wrote, which TagPup cannot remove, has its own command in the sentence.
 
 ## Proof (the owner's harness, Docker Engine in WSL2)
 
