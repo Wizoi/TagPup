@@ -12,6 +12,7 @@ a fake answering by URL (no test reaches the network), and nothing is loaded (te
 Windows keeps no group or other permission bits, so the drop's are the test's own (`mode_of`).
 """
 import contextlib
+import errno
 import hashlib
 import http.client
 import io
@@ -237,6 +238,24 @@ class AModelsFolderIsFilledToItsPins(unittest.TestCase):
                 self.assertEqual([], [path for path in self.files() if path.endswith(models_folder.PART)])
         self.hub.answers = {}
         code, said = self.fill()   # the next `up`, the Hub answering
+        self.assertEqual(0, code, said)
+        self.assertFilled()
+
+    def test_a_volume_that_fills_up_part_way_is_said_as_the_folders_fault_not_the_hubs(self):
+        def full(path, mode="r", *rest):
+            handle = open(path, mode, *rest)
+            if path.endswith("tokenizer.json" + models_folder.PART):
+                handle.write = mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device"))
+            return handle
+
+        with mock.patch.object(models_folder, "open", full, create=True):
+            code, said = self.fill()
+        self.assertEqual(0, code, said)
+        self.assertIn("missing tokenizer.json, special_tokens_map.json; it could not be written to the models folder "
+                      "([Errno %d] No space left on device)" % errno.ENOSPC, said)
+        self.assertNotIn("the Hub", said)
+        self.assertEqual([], [path for path in self.files() if path.endswith(models_folder.PART)])
+        code, said = self.fill()   # the next `up`, with room
         self.assertEqual(0, code, said)
         self.assertFilled()
 

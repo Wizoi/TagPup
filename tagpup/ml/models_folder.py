@@ -17,8 +17,9 @@ refused, said, untouched, and the fill ends 1, so a wrong first argument never e
 3. each pinned file present is hashed: one that is not its pin is removed, said, and the fill ends 1;
 4. each pinned photo-model file missing is downloaded at the pinned commit (never `main`) to its PART name, stopped
    past its pinned size, hashed, and only then renamed to its pinned name; a complete answer that is not the pin (or
-   one past its size) is removed and ends the fill 1; no route to the Hub, an HTTP error or an answer cut part-way
-   leaves it and the model's files after it missing, said, and the fill ends 0;
+   one past its size) is removed and ends the fill 1; no route to the Hub, an HTTP error, an answer cut part-way or a
+   file that could not be written (a full volume) leaves it and the model's files after it missing, said with which,
+   and the fill ends 0;
 5. `refs/main` of each repository is written, through its PART name, whenever it is not the pinned commit's 40
    characters exactly;
 6. from the drop, only face_weights()' names: AdaFace's file held to its pin (not copied, and the fill ends 1, when it
@@ -67,9 +68,9 @@ LOG = "docker compose logs models"
 
 
 class Unreached(Exception):
-    """The Hub did not give the file, in words: no route, a name that does not resolve, a connection refused, an HTTP
+    """A pinned file did not arrive, in words: no route, a name that does not resolve, a connection refused, an HTTP
     error (a busy Hub's 503 or 429 included), an answer cut part-way (a reset, a read that timed out, a short chunked
-    answer). The file is only missing: the next fill asks again."""
+    answer), or the folder not taking it (a full volume). The file is only missing: the next fill asks again."""
 
 
 def homes(folder):
@@ -116,6 +117,20 @@ def _open_to_others(mode):
 
 def _said(sentence):
     print(sentence, flush=True)
+
+
+class _Answer:
+    """The Hub's answer as _write reads it: a failed read is the Hub's (Unreached), so that an OSError from _write is
+    the folder's."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def read(self, size):
+        try:
+            return self.stream.read(size)
+        except (OSError, http.client.HTTPException) as e:
+            raise Unreached("the Hub's answer was cut part-way (%s)" % (str(e) or type(e).__name__)) from e
 
 
 def _as_said(got, size):
@@ -276,7 +291,7 @@ class _Fill:
 
     def download(self, model, name, path):
         """Step 4 for one file: True once it has its pinned name; False, said, when a complete answer is not its pin;
-        Unreached when the Hub did not give it."""
+        Unreached when it did not arrive."""
         sha256, size = model["files"][name]
         url = "%s/%s/resolve/%s/%s" % (HUB, model["repository"], model["revision"], name)
         part = path + PART
@@ -289,9 +304,9 @@ class _Fill:
                 raise Unreached("the Hub could not be reached (%s)" % getattr(e, "reason", e)) from e
             try:
                 with answer:
-                    got = _write(answer, part, size)
-            except (OSError, http.client.HTTPException) as e:
-                raise Unreached("the Hub's answer was cut part-way (%s)" % (str(e) or type(e).__name__)) from e
+                    got = _write(_Answer(answer), part, size)
+            except OSError as e:
+                raise Unreached("it could not be written to the models folder (%s)" % e) from e
             if got == (sha256, size):
                 _landed(part, path)
                 return True
