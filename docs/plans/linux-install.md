@@ -41,6 +41,8 @@ Decision for L7b, M3: main session 2027-01-01 on review findings #6799 #6801 #68
 
 Decision for L9d: main session 2027-01-01, cut from L9 on the owner's answer "a" to L9's B-7/B-11 (DECISIONS 2027-01-01, TagPup a network of its own in the container): the doors' part, product code at every door, merged before the container's files
 
+Uncuttable for L9: owner, 2027-01-01, "mark it uncuttable": the compose test reads the Dockerfile, the bake, the compose file and the image's workflow together; a half leaves a test of a definition that is not there (about 1,300 added with the fix for the owner's "a")
+
 ## What holds already (read from the code, 2026-12-30)
 
 - The release is platform-neutral: one zip, release.json listing every file in `locks/`, SHA256SUMS and the
@@ -498,6 +500,7 @@ Passthrough, as Immich's NAS guide sets) keeps its group and mode. The harness a
   now, Windows later (Recommended)".
 - L9's B-7/B-11 (2027-01-01, how a tailnet device is kept off the container's local door; (a) its own network, (b) a
   secret on the local door, (c) kernel tun with NET_ADMIN, (d) the doors on 127.0.0.2): "a".
+- L9's size (2027-01-01, about 1,300 lines with the fix; Uncuttable or the test file cut): "mark it uncuttable".
 
 Taken by the rules in the planning run, for the owner to see before go: the cap is judged per kept folder (a library
 setting; no library reads another's roots); a delete of a file under no root asks "delete for good?"; the 2 GB clip
