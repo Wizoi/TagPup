@@ -204,9 +204,11 @@ STOP_WAITS = 5.0
 #: host, the hidden console of a process of the job (tagpup.core.processes gives each child one), which lives while that
 #: process does: the process is the leak, or the reaper, never its console.
 NO_LEAK = re.compile(r"own_home\.py\S*\s+--reap\s|\\conhost\.exe\b", re.I)
-#: How long what is left in a file's job once its process has ended is given to end by itself before it is a leak
-#: (seconds): a process of the file still tearing down is in its job for some milliseconds (2026-12-20).
-SETTLE = 1.0
+#: How long what is left in a file's job once its process has ended is waited for before what still runs is a leak
+#: (seconds). It bounds the wait and judges nothing sooner: what ends in that time is no leak. On a busy machine a
+#: process still tearing down can take seconds to end (2027-01-01: 8 leak records of Chromium still ending, none left
+#: at the run's end). Nothing is waited for when a file leaves nothing.
+SETTLE = 5.0
 #: The run under way's records (alone_on_this_machine's Recording), or None: a test calling run() records nothing.
 RECORDING = {"run": None}
 
