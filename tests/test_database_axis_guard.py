@@ -39,6 +39,8 @@ GUARDED = ("web", "jobs")
 HOLDS_NO_LIBRARY = {
     "tagpup/jobs/resource_watch.py": "the watch's memory of one run, and whether a thread is a watch's own: a look a "
                                      "stop left behind writes only its own run's (RH4); the watch reads no library",
+    "tagpup/jobs/watching.py": "whether the inotify read on this thread held the kernel's queue overflowing "
+                               "(_tell_overflow), asked by the same thread after its read: a flag, no library",
 }
 
 
