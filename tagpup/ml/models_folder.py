@@ -227,7 +227,8 @@ class _Fill:
         self.drop_faces(removed)
         self.settle()
         self.say("The models folder is held to its pins." if not self.failed else
-                 "A file was not its pin (said above) and was removed: TagPup is not started. %s" % how_to_fill())
+                 "A file was not its pin (said above): TagPup is not started. One in the models folder was removed; "
+                 "one in the drop folder is left there: replace or remove it first. %s" % how_to_fill())
         return 1 if self.failed else 0
 
     def sweep(self):

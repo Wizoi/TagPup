@@ -96,7 +96,9 @@ machine of your tailnet holds (admin console > Machines). Tailscale gives a name
 and TagPup's door refuses every request by that other name. `home/machine.json` names the repository, the channel, the
 `cpu` variant and the private address; `home/machine_roots.json` maps the photos at `/photos/Pictures`. More photo roots
 are more mounts: a `compose.override.yaml` of your own adding each under `/photos/`, and its root in
-`machine_roots.json`. Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
+`machine_roots.json`. No root you add may be, be in or hold this folder or the face-models folder, which TagPup could
+then write (set-up checks `--photos` alone), and the face-models folder and its files are never owned by `--uid` (the
+models step reads who else may write them, not who owns them). Another uid than 568 (`--uid`, `--gid`) needs the two volumes given to it once, before the first
 start, or TagPup refuses them.
 
 Set-up run again on a running TagPup (another channel, photos folder, group or key) prints the steps that take it, the
@@ -200,9 +202,12 @@ docker compose logs models
   equal to it), then `docker compose up -d`. Until then the faces say which files are missing and how each is made. The
   step copies nothing from a folder or a file its group or others can write: the folder 0755, each file 0644, both
   owned by you (`chmod 0755 face-models && chmod 0644 face-models/*`). Each detector copied is said with its SHA-256.
-- **A file that is not its pin** (changed, or a download that is not the pinned bytes) is removed, said, and the step
-  ends non-zero: `docker compose up -d` says the models step did not complete successfully, and TagPup is not started.
-  `docker compose logs models` says which file; the next `up` downloads it again.
+- **A file that is not its pin** is said, and the step ends non-zero: `docker compose up -d` says the models step did
+  not complete successfully, and TagPup is not started (the step stops none already running). `docker compose logs
+  models` says which file. One in the volume (changed, or a download that is not the pinned bytes) is removed, and the
+  next `up` downloads or copies it again. A recogniser in the drop folder that is not the pinned bytes (a cut download,
+  another AdaFace variant), or that the step cannot read (mode 0600), is left there and stops every `up`: replace or
+  remove it, the file 0644, then `docker compose up -d`.
 - **A detector you no longer want** stays in the volume after it leaves the drop folder. Forget every model file, then
   fill the volume again from the drop folder and the Hub:
   ```

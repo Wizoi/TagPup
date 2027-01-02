@@ -334,6 +334,8 @@ class AModelsFolderIsFilledToItsPins(unittest.TestCase):
         put(os.path.join(self.drop, photo_models.RECOGNISER_FILE), b"not adaface")
         code, said = self.fill()
         self.assertEqual(1, code, said)
+        self.assertIn("one in the drop folder is left there: replace or remove it first", said,
+                      "another `up` alone never gets past a wrong file in the drop")
         self.assertIn("The face recogniser %s in the drop folder is not its pinned file" % photo_models.RECOGNISER_FILE,
                       said)
         self.assertFalse(os.path.exists(os.path.join(self.checkpoints, photo_models.RECOGNISER_FILE)))
