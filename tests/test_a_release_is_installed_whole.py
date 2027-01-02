@@ -17,7 +17,12 @@ offline against the image's trust root for the image's repository and signer, bu
 release whose lock is not the image's ("needs a newer image") before gh is asked; the host's check at a start
 (attestation.refusal) passes a version that is its zip's unpack exactly and refuses one changed, added to or short a
 file, held to another release's zip, with no bundle, gh or signer file, or older than the image's own release, which
-is checked against the image's drop with no gh.
+is checked against the image's drop with no gh. Each refusal is a sentence with its kind (#6848): a version that differs,
+one below the floor, or a check that could not read, which is never an acceptance. A junction or link in a version is
+refused by both of the check's walks, nothing beyond it read or removed; a __pycache__ held open is a failed try, said
+with how it is removed. On Windows under a host (#6848, the owner's answers 1 and 3) an install verifies a release
+offline against the tools folder's trust folder, by the repository and signer its signer file names; with no trust
+folder yet, as the caller's verify says (online).
 """
 import base64
 import hashlib
@@ -32,6 +37,7 @@ import sys
 import tarfile
 import threading
 import unittest
+import uuid
 import zipfile
 from unittest import mock
 
@@ -692,6 +698,14 @@ CONTAINED = ("20261227-101112-0123456789ab", "20261228-101112-123456789abc", "20
              "20261230-101112-3456789abcde")
 
 
+def unlink(link):
+    """Take away the link at `link`, never what it points at: a junction is removed as a folder, a symlink as a file."""
+    if os.name == "nt":
+        os.rmdir(link)
+    else:
+        os.remove(link)
+
+
 class InAContainer(unittest.TestCase):
     """A container's installs and the host's check of a version at its start, on releases made as build_release makes
     them, the image's files made in a home of the test's own."""
@@ -778,14 +792,17 @@ class InAContainer(unittest.TestCase):
         self.assertEqual([], self.asked, "checked against the root-owned drop, with no gh")
         self.assertIsNone(self.refusal(CONTAINED[1]))
         self.assertEqual(1, len(self.asked))
-        self.assertRegex(self.refusal(CONTAINED[1], baked=CONTAINED[2]), "older than TagPup %s, the release this image "
-                                                                           "holds" % CONTAINED[2])
+        below = self.refusal(CONTAINED[1], baked=CONTAINED[2])
+        self.assertRegex(below, "older than TagPup %s, the release this image holds" % CONTAINED[2])
+        self.assertEqual(attestation.BELOW, below.kind)
         code = os.path.join(self.installed, deploy.VERSIONS, CONTAINED[1])
         kept = attestation.kept_zip(self.installed, CONTAINED[1])
 
-        def broken(how, why, put_back):
+        def broken(how, why, put_back, kind=attestation.DIFFERS):
             with self.subTest(how):
-                self.assertRegex(self.refusal(CONTAINED[1]) or "", why)
+                said = self.refusal(CONTAINED[1])
+                self.assertRegex(said or "", why)
+                self.assertEqual(kind, said.kind)
                 put_back()
                 self.assertIsNone(self.refusal(CONTAINED[1]), "whole again")
 
@@ -820,12 +837,116 @@ class InAContainer(unittest.TestCase):
         broken("no zip kept", "^no zip of its release is kept for it", lambda: os.replace(kept + ".gone", kept))
         os.replace(self.image.signer, self.image.signer + ".gone")
         broken("the image's signer file unreadable", "naming the repository releases come from, could not be read",
-               lambda: os.replace(self.image.signer + ".gone", self.image.signer))
+               lambda: os.replace(self.image.signer + ".gone", self.image.signer), attestation.UNREADABLE)
+        self.assertEqual(attestation.UNREADABLE, self.refusal(CONTAINED[1], environ={"PATH": ""}).kind)
         self.assertRegex(self.refusal(CONTAINED[1], environ={"PATH": ""}), "^gh is not installed")
-        self.assertRegex(self.refusal(CONTAINED[1], run=lambda args, **kwargs: subprocess.CompletedProcess(
-            args, 1, "", "the bundle does not verify\n")), "^gh refused the release's attestation: the bundle does not "
-                                                          "verify$")
-        self.assertRegex(attestation.refusal(self.installed, CONTAINED[1], "cpu", None, self.image), "holds no release")
+
+        def past_its_time(args, **kwargs):
+            raise subprocess.TimeoutExpired(args, attestation.GH_SECONDS)
+        self.assertEqual(attestation.UNREADABLE, self.refusal(CONTAINED[1], run=past_its_time).kind,
+                         "gh past its time: a failed try, never a refusal")
+        refused = self.refusal(CONTAINED[1], run=lambda args, **kwargs: subprocess.CompletedProcess(
+            args, 1, "", "the bundle does not verify\n"))
+        self.assertRegex(refused, "^gh refused the release's attestation: the bundle does not verify$")
+        self.assertEqual(attestation.DIFFERS, refused.kind)
+        none = attestation.refusal(self.installed, CONTAINED[1], "cpu", None, self.image)
+        self.assertRegex(none, "holds no release")
+        self.assertEqual(attestation.BELOW, none.kind)
+
+    def link(self, link, target):
+        """A junction at `link` to the folder `target` on Windows (what the service's account can make with no
+        privilege, and what os.walk and S_ISLNK do not take for a link on Python 3.11), a symlink elsewhere."""
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(target, link)
+        else:
+            os.symlink(target, link, target_is_directory=True)
+        self.addCleanup(lambda: os.path.lexists(link) and unlink(link))
+
+    def test_a_junction_in_a_version_is_refused_by_both_walks_and_nothing_beyond_it_is_read_or_removed(self):
+        """#6848: the service's account puts a junction in a kept version, to a folder of the home holding a
+        __pycache__: the bytecode walk removes nothing at all, not even the version's own bytecode, and the check
+        refuses the version as differing, never reading through it; taken away, the version is whole again."""
+        self.install(CONTAINED[0])
+        self.install(CONTAINED[1])
+        code = os.path.join(self.installed, deploy.VERSIONS, CONTAINED[1])
+        beyond = os.path.join(self.home.root, "beyond")
+        os.makedirs(os.path.join(beyond, attestation.BYTECODE))
+        open(os.path.join(beyond, attestation.BYTECODE, "planted.pyc"), "wb").close()
+        own = os.path.join(code, "tagpup", attestation.BYTECODE)
+        os.makedirs(own)
+        self.link(os.path.join(code, "tagpup", "linked"), beyond)
+        removed, why = attestation.without_bytecode(code)
+        self.assertEqual((0, "tagpup/linked is a link", attestation.DIFFERS), (removed, why, why.kind))
+        self.assertTrue(os.path.isfile(os.path.join(beyond, attestation.BYTECODE, "planted.pyc")), "nothing beyond it")
+        self.assertTrue(os.path.isdir(own), "nothing removed while a link is anywhere in the version")
+        refused = self.refusal(CONTAINED[1])
+        self.assertEqual(("tagpup/linked is a link", attestation.DIFFERS), (refused, refused.kind))
+        unlink(os.path.join(code, "tagpup", "linked"))
+        self.assertEqual((1, None), attestation.without_bytecode(code), "its own bytecode, once no link is there")
+        self.assertIsNone(self.refusal(CONTAINED[1]), "whole again")
+        self.assertTrue(os.path.isdir(os.path.join(beyond, attestation.BYTECODE)))
+        whole = os.path.join(self.installed, deploy.VERSIONS, CONTAINED[0])
+        moved = whole + ".moved"
+        os.replace(whole, moved)
+        self.link(whole, moved)
+        self.assertEqual("its folder is a link", attestation.without_bytecode(whole)[1], "the version's folder itself")
+        self.assertEqual("its folder is a link", self.refusal(CONTAINED[0]))
+
+    def test_a_pycache_held_open_is_a_failed_try_said_with_how_it_is_removed(self):
+        """A __pycache__ another account wrote, or a program holds open, cannot be removed: a failed try (UNREADABLE),
+        never an acceptance, in the words of the platform the host runs on: a container's for the image, Windows'
+        for the installer's trust folder."""
+        self.install(CONTAINED[1])
+        code = os.path.join(self.installed, deploy.VERSIONS, CONTAINED[1])
+        held = os.path.join(code, "tagpup", attestation.BYTECODE)
+        os.makedirs(held)
+        trust = attestation.Trust(self.image.trust_root, self.image.signer)
+        for image, words in ((self.image, "docker exec -u root"), (trust, "Remove-Item -LiteralPath '%s'" % held)):
+            with self.subTest(type(image).__name__), \
+                    mock.patch.object(attestation.shutil, "rmtree", side_effect=PermissionError(13, "held")):
+                removed, why = attestation.without_bytecode(code, image)
+                self.assertEqual((0, attestation.UNREADABLE), (removed, why.kind))
+                self.assertIn("its tagpup/%s could not be removed (PermissionError)" % attestation.BYTECODE, why)
+                self.assertIn(words, why)
+
+    def test_on_windows_an_install_verifies_offline_against_the_installers_trust_folder(self):
+        """#6848 (the owner's answers 1 and 3): under a host whose tools folder holds the trust folder, gh is asked
+        offline against its root, for the repository and signer its signer file names, whatever the caller would have
+        verified by; with no trust folder, the caller's verify (online), as before."""
+        tools = os.path.join(self.home.root, "host-tools")
+        trust = os.path.join(tools, deploy.TRUST)
+        os.makedirs(trust)
+        named = "example-other/TagPup"   # not the caller's: the signer file alone names it
+        with open(os.path.join(trust, attestation.TRUST_ROOT), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        with open(os.path.join(trust, attestation.SIGNER), "w", encoding="utf-8") as handle:
+            json.dump({"repo": named, "signer": named + "/" + attestation.SIGNER_WORKFLOW}, handle)
+        verified, stop = [], uuid.uuid4().hex
+
+        def go_on():   # past the unpack and the keep: no environment is built here
+            raise Unavailable(stop)
+
+        def windows(tag):
+            with mock.patch.object(hosts, "IN_A_CONTAINER", False), \
+                    mock.patch.dict(os.environ, {deploy.TOOLS_VARIABLE: tools}), self.assertRaisesRegex(Unavailable, stop):
+                install.install(self.installed, self.home.root, self.zips[tag], "cpu", say=self.said.append,
+                                run=self.gh, verify=verified.append, go_on=go_on, starts=lambda *_args: None,
+                                facts=not_elevated.FACTS._replace(user=account.VIRTUAL_ACCOUNT + "1-2-3"))
+        windows(CONTAINED[0])
+        self.assertEqual([], verified, "the caller's verify never asked")
+        self.assertEqual(1, len(self.asked))
+        args = self.asked[0]
+        self.assertEqual([named, named + "/" + attestation.SIGNER_WORKFLOW, os.path.join(trust, attestation.TRUST_ROOT)],
+                         [args[args.index("--repo") + 1], args[args.index("--signer-workflow") + 1],
+                          args[args.index("--custom-trusted-root") + 1]])
+        self.assertIn("attestation  offline, against %s  (releases of %s)" % (os.path.join(trust, attestation.TRUST_ROOT),
+                                                                                named), self.said)
+        self.asked.clear()
+        shutil.rmtree(trust)
+        windows(CONTAINED[1])
+        self.assertEqual(([os.path.basename(self.zips[CONTAINED[1]])], []),
+                         ([os.path.basename(each) for each in verified], self.asked), "no trust folder: the caller's verify")
 
     def test_the_version_file_is_spelled_once_for_the_host(self):
         self.assertEqual(config.VERSION_FILE, attestation.VERSION_FILE, "the host may not import tagpup.config")

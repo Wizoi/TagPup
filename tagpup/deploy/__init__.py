@@ -53,6 +53,13 @@ DROP, DROP_CODE = "drop", "code"
 #: its server by. tagpup.core.sealing spells the three again (this package imports the standard library alone):
 #: tests/test_the_key_file_on_windows.py holds them equal, and to the ps1's.
 KEY_FOLDER, KEY_NAME, KEY_VARIABLE = "key", "tagpup-key", "TAGPUP_KEY"
+#: In the tools folder: the trust root gh verifies a kept release against offline and the file naming the repository and
+#: signer workflow releases come from (tagpup.deploy.attestation.trust_in), which scripts/install_app.py --service
+#: writes at every run of the installer as administrator; the service's account only reads them (#6848).
+TRUST = "trust"
+#: The variable the host names the tools folder to its servers by on Windows (host.environment): where an install finds
+#: TRUST. Never read as the host's own: the host's tools folder is its --tools.
+TOOLS_VARIABLE = "TAGPUP_TOOLS"
 #: In the installed folder: held by every install while it writes the versions folder (a checkout's install,
 #: scripts/install_app.py; a release's, tagpup.deploy.install, at `release.take` and at the prune, never over an
 #: environment's build; tagpup.deploy.release.take runs only under it).
