@@ -8,20 +8,24 @@ names the commit as install_app.commit_of reads it. A commit whose zip lacks a p
 --check, and one missing a launcher by its file list, each leaving the output folder empty. Two builds of one commit are
 the same bytes. The workflow itself cannot run before it is merged; its file is read as YAML: only a run started by hand
 on main, of the commit it is given, releases, and only such a run is in the releasing group, every run value
-reaches a script through env:, the write permissions are the publish job's alone, every action is pinned by its commit,
+reaches a script through env:, the write permissions are the attest and release jobs' alone, neither of which runs
+the commit's code, every action is pinned by its commit,
 nothing is installed but by its SHA-256 (no package manager; the step's own literal, or the pin of
 locks/ffmpeg.json, the commit's, for the ffmpeg build), nothing is taken from the tests run, and no step
 marks a release latest. The attestation's bundle is put beside the assets it attests, by the name tagpup.deploy.release
 spells, after the attest step and before the release is made (I83). The prune deletes only an old prerelease named as a
-version, never the latest.
+version, never the latest. Between the attest job and the release, a read-only container smoke of the run's own
+release (TheReleasesContainerSmoke), which the release needs.
 tests.yml runs nightly and by hand only (no push, no pull_request_target), on its own commit; its tier `linux` is an
 Ubuntu job running only tests/test_on_linux_*.py, the files that hold a Linux-only skip, which tools/run_tests.py leaves
 out off Linux, counted.
 """
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
+import posixpath
 import re
 import shlex
 import shutil
@@ -42,9 +46,19 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import run_tests  # noqa: E402
 
 sys.path.insert(0, ROOT)
+import tagpup_web  # noqa: E402
 from tagpup import config, deploy  # noqa: E402
 from tagpup.core import processes  # noqa: E402
-from tagpup.deploy import release  # noqa: E402
+from tagpup.deploy import attestation, host, release  # noqa: E402
+from tagpup.services import accounts  # noqa: E402
+from tagpup.web import lifecycle, security  # noqa: E402
+
+CONTAINER = os.path.join(ROOT, "deploy", "container")
+# deploy/container/compose.py is no package's: loaded from its file, as the container's own test does, so the
+# test of third-party imports does not read it as one
+_SPEC = importlib.util.spec_from_file_location("compose", os.path.join(CONTAINER, "compose.py"))
+compose = sys.modules["compose"] = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(compose)
 
 COMMITTED = "2026-12-27T10:11:12+00:00"
 
@@ -202,17 +216,20 @@ class TheReleaseWorkflow(unittest.TestCase):
             "a feature's last stage end starts it once the whole suite is green here; no GitHub run of the suite gates it")
         condition = self.release["jobs"]["build"]["if"]
         self.assertEqual("github.ref == 'refs/heads/main'", condition)
-        self.assertEqual(["build"], [self.release["jobs"]["publish"]["needs"]])
+        self.assertEqual(["build", "build", "build"], [self.release["jobs"]["attest"]["needs"]]
+                         + [self.release["jobs"][job]["needs"][0] for job in ("smoke", "release")],
+                         "every job but the build's needs it, so a run of another branch makes nothing")
         # A run that will not release never takes the releasing group: it would cancel main's waiting release.
         self.assertEqual({"group": "${{ %s && 'release' || format('not-a-release-{0}', github.run_id) }}"
                                    % condition, "cancel-in-progress": False}, self.release["concurrency"],
                          "the group is `release` exactly when the build job's `if` holds, else the run's own")
         self.assertFalse([job for job, body in self.release["jobs"].items() if "concurrency" in body],
-                         "the whole run, build and publish, is the one group's")
-        checkout = [step for _job, step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
-        self.assertEqual(1, len(checkout))
-        self.assertEqual("${{ github.sha }}", checkout[0]["with"]["ref"])
-        self.assertIs(False, checkout[0]["with"]["persist-credentials"])
+                         "the whole run, build to release, is the one group's")
+        checkout = [(job, step) for job, step in self.steps if step.get("uses", "").startswith("actions/checkout@")]
+        self.assertEqual(["build", "smoke"], [job for job, _step in checkout], "the jobs that write check out nothing")
+        for _job, step in checkout:
+            self.assertEqual("${{ github.sha }}", step["with"]["ref"])
+            self.assertIs(False, step["with"]["persist-credentials"])
         self.assertTrue(any("merge-base --is-ancestor" in step.get("run", "") for _job, step in self.steps),
                         "the commit is refused unless main holds it")
         tested = [step for _job, step in self.steps if step.get("env", {}).get("TESTED")]
@@ -223,11 +240,12 @@ class TheReleaseWorkflow(unittest.TestCase):
                           'no release"; exit 1; }'], tested[0]["run"].splitlines()[:2],
                          "the built commit is refused, before anything else, unless it is the one the suite was green on")
 
-    def test_only_the_publish_job_writes(self):
+    def test_only_the_attest_and_release_jobs_write(self):
         self.assertEqual({}, self.release["permissions"])
-        self.assertEqual({"contents": "read"}, self.release["jobs"]["build"]["permissions"])
-        self.assertEqual({"contents": "write", "id-token": "write", "attestations": "write"},
-                         self.release["jobs"]["publish"]["permissions"])
+        self.assertEqual({"build": {"contents": "read"},
+                          "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
+                          "smoke": {"contents": "read"}, "release": {"contents": "write"}},
+                         {job: body["permissions"] for job, body in self.release["jobs"].items()})
 
     def test_run_values_reach_a_script_only_through_env_and_actions_are_pinned(self):
         for job, step in self.steps:
@@ -276,7 +294,7 @@ class TheReleaseWorkflow(unittest.TestCase):
         """I83: a server verifies a release against its bundle alone (release.attested_by --bundle), so the bundle the
         attest step wrote is an asset by the name release.BUNDLE, put in dist/ after the attestation signed what dist/
         held and before `gh release create dist/*` publishes it."""
-        publish = self.release["jobs"]["publish"]["steps"]
+        publish = self.release["jobs"]["attest"]["steps"]
 
         def where(holds):
             found = [n for n, step in enumerate(publish) if holds(step)]
@@ -284,24 +302,30 @@ class TheReleaseWorkflow(unittest.TestCase):
             return found[0]
         attest = where(lambda step: "attest-build-provenance" in step.get("uses", ""))
         bundle = where(lambda step: "bundle-path" in str(step.get("env", {})))
-        create = where(lambda step: "gh release create" in step.get("run", ""))
-        self.assertTrue(attest < bundle < create, "attested, the bundle put in dist/, then published")
+        upload = where(lambda step: "upload-artifact" in step.get("uses", ""))
+        self.assertTrue(attest < bundle < upload, "attested, the bundle put in dist/, then handed on")
+        self.assertEqual(("release-attested", "dist/"), (publish[upload]["with"]["name"], publish[upload]["with"]["path"]))
+        released = self.release["jobs"]["release"]["steps"]
+        self.assertEqual({"name": "release-attested", "path": "dist"}, released[0]["with"], "what the smoke ran")
+        create = [step for step in released if "gh release create" in step.get("run", "")]
+        self.assertEqual(1, len(create))
         self.assertEqual("attest", publish[attest].get("id"))
         self.assertEqual({"BUNDLE": "${{ steps.attest.outputs.bundle-path }}"}, publish[bundle]["env"])
         self.assertEqual(['test -s "$BUNDLE"', 'cp "$BUNDLE" dist/%s' % release.BUNDLE],
                          publish[bundle]["run"].splitlines(), "an empty or missing bundle fails the run unpublished")
-        self.assertIn("dist/*", publish[create]["run"])
+        self.assertIn("dist/*", create[0]["run"])
 
     def test_the_published_bundle_verifies_the_zip_as_a_server_verifies_it_before_it_is_published(self):
         """I83 (scenario 16): the bundle the attest step wrote is proven, by the real gh with no token and a config of
         its own, to verify the zip as release.attested_by asks it, after it is put in dist/ and before `gh release
         create`: a bundle of another shape (an upgrade of the attest action) fails the run unpublished, never a release
         every server refuses."""
-        publish = self.release["jobs"]["publish"]["steps"]
+        publish = self.release["jobs"]["attest"]["steps"]
         names = [step.get("name") for step in publish]
         verify = names.index("The bundle verifies the zip as a server verifies it, with no token")
         self.assertTrue(names.index("The attestation's bundle, beside the assets") < verify
-                        < [n for n, step in enumerate(publish) if "gh release create" in step.get("run", "")][0])
+                        < [n for n, step in enumerate(publish) if "upload-artifact" in step.get("uses", "")][0],
+                        "verified before the attested assets go on to the smoke and the release")
         step = publish[verify]
         self.assertEqual({"REPO": "${{ github.repository }}", "VERSION": "${{ needs.build.outputs.version }}"},
                          step["env"], "no GH_TOKEN: verified as a server is, never signed in")
@@ -315,7 +339,7 @@ class TheReleaseWorkflow(unittest.TestCase):
         # The step holds contents: write: a promoted release (no longer a prerelease) and the latest stay, and only a
         # tag spelled as a version is ever looked at.
         prune = [step for job, step in self.steps
-                 if job == "publish" and step.get("name") == "Delete prereleases older than 30 days"]
+                 if job == "release" and step.get("name") == "Delete prereleases older than 30 days"]
         self.assertEqual(1, len(prune))
         script = prune[0]["run"]
         selected = re.search(r"select\((.*)\)\s*\|\s*\[\.tag_name", script, re.S)
@@ -331,14 +355,183 @@ class TheReleaseWorkflow(unittest.TestCase):
         self.assertIn("releases/latest", script)
         deletes = [(job, step.get("name")) for job, step in self.steps
                    for line in step.get("run", "").splitlines() if "gh release delete" in line]
-        self.assertEqual([("publish", "Publish as a prerelease, drafted first"),
-                          ("publish", "Delete prereleases older than 30 days")], deletes,
+        self.assertEqual([("release", "Publish as a prerelease, drafted first"),
+                          ("release", "Delete prereleases older than 30 days")], deletes,
                          "a release is deleted only by the prune, or as a draft an interrupted run left")
         publish = [step["run"] for _job, step in self.steps
                    if step.get("name") == "Publish as a prerelease, drafted first"][0].splitlines()
         at = [n for n, line in enumerate(publish) if "gh release delete" in line][0]
         self.assertIn('--json isDraft --jq .isDraft 2> /dev/null)" = "true" ]', publish[at - 1],
                       "the publish step deletes only a draft")
+
+
+def _env_file(path):
+    with open(path, encoding="utf-8") as handle:
+        return dict(line.rstrip("\n").split("=", 1) for line in handle if line.strip())
+
+
+class TheReleasesContainerSmoke(unittest.TestCase):
+    """The release's container smoke (docs/plans/linux-install.md, "How it is proven"; DECISIONS 2027-01-01, the
+    release's container smoke runs in a read-only job of its own): between the attest job and the release, a job that
+    may write nothing and hands docker no token builds the image from this run's own release by the Dockerfile's named
+    context `release` (with none, the published image still downloads the release by its tag), runs it in a network of
+    its own placed as the compose file places TagPup and its Tailscale sidecar, and asks it what the plan asks, in the
+    plan's order, each check a step of its own, so a red run says which one failed and publishes nothing. It first runs
+    on GitHub, at the next release: here its definition is read, and its one Python step run, on the commit's own
+    compose.py and tagpup.core.serving."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.release = workflow("release.yml")
+        cls.jobs = cls.release["jobs"]
+        cls.smoke = cls.jobs["smoke"]["steps"]
+        with open(os.path.join(ROOT, "deploy", "container", "Dockerfile"), encoding="utf-8") as handle:
+            cls.dockerfile = handle.read()
+
+    def step(self, name):
+        found = [step for step in self.smoke if step.get("name") == name]
+        self.assertEqual(1, len(found), name)
+        return found[0]
+
+    def placed(self):
+        """The smoke's Python step, run as GitHub runs it on the commit's checkout: (its GITHUB_ENV, its .args files).
+        The photos folder's group is the runner's, never 0 there (set-up refuses 0); a folder here has none."""
+        step = [step for step in self.smoke if step.get("shell") == "python3 {0}"]
+        self.assertEqual(1, len(step), "one Python step places the smoke")
+        scratch = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, scratch, True)
+        github_env = os.path.join(scratch, "github.env")
+        environ = {"REPO": "example-owner/TagPup", "RUN_ID": "4242", "RUNNER_TEMP": scratch,
+                   "GITHUB_WORKSPACE": ROOT, "GITHUB_ENV": github_env}
+        real = os.stat
+
+        def stat(path, *args, **kwargs):
+            found = real(path, *args, **kwargs)
+            return os.stat_result(found[:5] + (1001,) + found[6:]) if os.path.basename(path) == "photos" else found
+        with mock.patch.dict(os.environ, environ), mock.patch.object(sys, "path", [CONTAINER] + sys.path), \
+                mock.patch.object(os, "stat", stat):
+            exec(compile(step[0]["run"], "release.yml", "exec"), {"__name__": "__main__"})
+        values = _env_file(github_env)
+        args = {}
+        for name in ("network", "tagpup", "probe"):
+            with open(os.path.join(values["SMOKE"], name + ".args"), encoding="utf-8") as handle:
+                args[name] = handle.read().splitlines()
+        return values, args
+
+    def test_attest_then_the_smoke_then_the_release_which_alone_writes_it(self):
+        self.assertEqual("build", self.jobs["attest"]["needs"])
+        self.assertEqual(["build", "attest"], self.jobs["smoke"]["needs"])
+        self.assertEqual(["build", "smoke"], self.jobs["release"]["needs"], "a failed smoke publishes nothing")
+        self.assertEqual({"contents": "read"}, self.jobs["smoke"]["permissions"], "the smoke runs the commit's code")
+        smoke = json.dumps(self.smoke)
+        for token in ("github.token", "secrets.", "GH_TOKEN", "docker login", "docker push"):
+            self.assertNotIn(token, smoke, "no token reaches docker, and nothing is pushed")
+        self.assertEqual({"name": "release-attested", "path": "dist"},
+                         [step["with"] for step in self.smoke if "download-artifact" in step.get("uses", "")][0])
+
+    def test_the_image_is_built_from_the_runs_release_and_else_downloads_it_by_its_tag(self):
+        assets = (deploy.ZIP % "${TAG}", release.SUMS, release.BUNDLE)
+        stage = re.search(r"^FROM scratch AS release\n(.*?)\n\n", self.dockerfile, re.M | re.S)
+        self.assertTrue(stage, "a stage named release, which a context of that name replaces")
+        self.assertLess(stage.start(), self.dockerfile.index(" AS fetch\n"), "defined before the fetch stage copies it")
+        self.assertEqual(["https://github.com/${REPO}/releases/download/${TAG}/" + name for name in assets],
+                         re.findall(r"https://\S+", stage.group(1)), "with no context: the release by its tag")
+        self.assertIn("\nCOPY --from=release %s /fetch/release/\n" % " ".join(assets), self.dockerfile)
+        self.assertNotRegex(self.dockerfile, r"curl[^\n]*/\$TAG/", "the fetch stage downloads no release itself")
+        build = self.step("The image, built from this run's release by the named context release")
+        self.assertEqual({"REPO": "${{ github.repository }}", "VERSION": "${{ needs.build.outputs.version }}"},
+                         build["env"])
+        ran = shlex.split(build["run"].replace("\\\n", " "))
+        self.assertEqual(["DOCKER_BUILDKIT=1", "docker", "build", "-f", "deploy/container/Dockerfile",
+                          "--build-context", "release=dist", "--build-arg", "REPO=$REPO", "--build-arg",
+                          "TAG=$VERSION", "-t", "$IMAGE", "."], ran)
+
+    def test_tagpup_and_its_probe_are_placed_as_the_compose_file_places_tagpup_and_its_sidecar(self):
+        values, args = self.placed()
+        defined = compose.compose("ghcr.io/example-owner/tagpup@sha256:" + "0" * 64)
+        service = defined["services"]["tagpup"]
+        net = values["NET"]
+        self.assertEqual(["--driver", "bridge", "--subnet",
+                          defined["networks"][compose.NETWORK]["ipam"]["config"][0]["subnet"], net], args["network"])
+        tagpup, probe = args["tagpup"], args["probe"]
+
+        def flag(each, name):
+            return [each[n + 1] for n, arg in enumerate(each) if arg == name]
+        self.assertEqual([net], flag(tagpup, "--network"))
+        self.assertEqual([service["networks"][compose.NETWORK]["ipv4_address"]], flag(tagpup, "--ip"))
+        self.assertEqual([defined["services"]["tailscale"]["networks"][compose.NETWORK]["ipv4_address"]],
+                         flag(probe, "--ip"), "the probe holds the Tailscale sidecar's address")
+        for each in (tagpup, probe):
+            self.assertEqual(service["read_only"], "--read-only" in each)
+            self.assertEqual(service["cap_drop"], flag(each, "--cap-drop"))
+            self.assertEqual(service["security_opt"], flag(each, "--security-opt"))
+            self.assertEqual(service["tmpfs"], flag(each, "--tmpfs"))
+            self.assertEqual([service["restart"]], flag(each, "--restart"))
+            self.assertEqual(["1001"], flag(tagpup, "--group-add"), "the photos folder's group, as compose's group_add")
+        for each in (tagpup, probe):
+            self.assertEqual(["%d:%d" % (compose.UID, compose.GID)], flag(each, "--user"),
+                             "compose's user by default: %s" % service["user"])
+            self.assertFalse({"-p", "--publish", "-P", "--publish-all", "--privileged"} & set(each), "no port published")
+            self.assertTrue(all(value.endswith("4242") for value in flag(each, "--name")), "the run's id")
+        self.assertEqual(["2m"], [service["stop_grace_period"]], "the stop's grace, as --stop-timeout spells it:")
+        self.assertEqual(["120"], flag(tagpup, "--stop-timeout"))
+        mounts = dict(reversed(m.split(",")[1:3]) for m in flag(tagpup, "--mount"))
+        self.assertEqual({"target=" + compose.APP: "source=tagpup-smoke-4242-app",
+                          "target=" + compose.HOME: "source=tagpup-smoke-4242-home",
+                          "target=" + compose.PHOTOS: "source=" + os.path.join(values["SMOKE"], "photos"),
+                          "target=" + compose.KEY_FILE: "source=" + values["KEY"]}, mounts,
+                         "two empty named volumes, the photos folder bound, the key a mount of its own")
+        self.assertEqual(["type=volume", "type=volume", "type=bind", "type=bind"],
+                         [m.split(",")[0] for m in flag(tagpup, "--mount")])
+        self.assertTrue(flag(tagpup, "--mount")[-1].endswith(",readonly"), "the key as a secret is: read-only")
+        self.assertTrue(values["KEY"].startswith("/dev/shm/"), "sealing refuses a key on a volume's device")
+        self.assertEqual([values["IMAGE"], "latest"], tagpup[-2:], "compose's command: the channel, latest by default")
+        self.assertEqual([values["IMAGE"], "infinity"], probe[-2:])
+        self.assertEqual(["sleep"], flag(probe, "--entrypoint"), "the image's own Python, and no Tailscale")
+        with open(os.path.join(values["SMOKE"], "home", compose.MACHINE), encoding="utf-8") as handle:
+            doors = json.load(handle)["doors"]
+        self.assertEqual({"TAGPUP_REMOTE_HOSTS": values["PRIVATE"]}, doors, "set-up's own home: the private door alone")
+        self.assertEqual("%s %s" % (compose.MACHINE, compose.ROOTS), values["HOME_FILES"])
+        self.assertEqual((str(tagpup_web.PORT), str(tagpup_web.REMOTE_PORT), attestation.IMAGE.python),
+                         (values["LOCAL_PORT"], values["REMOTE_PORT"], values["PYTHON"]))
+        self.assertEqual((posixpath.join(compose.APP, host.HOST, host.SERVER), posixpath.join(compose.APP, deploy.VERSIONS)),
+                         (values["SERVER_FILE"], values["VERSIONS"]))
+
+    def test_a_flag_of_the_compose_files_the_smoke_does_not_know_fails_it(self):
+        with mock.patch.dict(sys.modules["compose"].LOCKED, {"pids_limit": 100}), self.assertRaises(KeyError):
+            self.placed()
+
+    def test_the_checks_run_in_the_plans_order_and_the_last_step_removes_everything(self):
+        names = [step.get("name") for step in self.smoke]
+        checks = [name for name in names if re.match(r"\d\. ", name or "")]
+        self.assertEqual([
+            "1. The local door, on TagPup's own loopback, gives the version",
+            "2. The local door refuses the tailnet's name as Host",
+            "3. From the sidecar's address, before the first admin, the remote door answers 503",
+            "4. The log holds one setup code, and the first admin is claimed with it once",
+            "5. After the claim, the remote door asks for a session (401), and the claim is gone (404)",
+            "6. From the runner, the remote door refuses (403) and the local door's port is closed",
+            "7. The server killed, the host starts it again",
+            "8. One installed file changed, the version is refused at its start"], checks)
+        before = names.index(checks[0])
+        self.assertEqual(["The key, in /dev/shm", "TagPup and the probe, in a network of their own shaped as compose's",
+                          "TagPup's first start answers at its local door"], names[before - 3:before])
+        self.assertEqual(checks, names[before:before + len(checks)])
+        failed, last = self.smoke[-2:]
+        self.assertEqual("failure()", failed["if"])
+        self.assertEqual("always()", last["if"], "whatever came before")
+        for removed in ('docker rm -f "$PROBE" "$TAGPUP"', 'docker network rm "$NET"', 'docker volume rm "$volume"',
+                        'sudo rm -f "$KEY"'):
+            self.assertIn(removed, last["run"])
+        runs = "\n".join(step.get("run", "") for step in self.smoke)
+        self.assertIn(security.FIRST_ADMIN, runs)
+        self.assertIn("/api/server", runs)
+        self.assertEqual(lifecycle.STATUS, "/api/server")
+        said = self.step(checks[3])["env"]["SAID"]
+        self.assertIn(said + " C0DE . ", accounts.setup_code_said("C0DE", "https://tagpup.example-tailnet.ts.net"))
+        with open(os.path.join(ROOT, "tagpup", "deploy", "host.py"), encoding="utf-8") as handle:
+            self.assertIn('"TagPup %s is refused at its start: %s"', handle.read())
+        self.assertIn('grep -cF "TagPup $VERSION is refused at its start"', self.step(checks[7])["run"])
 
 
 class WhatTheTestsWorkflowRuns(unittest.TestCase):

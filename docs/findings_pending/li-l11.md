@@ -1,0 +1,8 @@
+# Findings of a branch
+
+Provisional numbers `B-n`: `tools/add_findings.py --take` gives each row its number in
+docs/findings.md when the main session merges the branch, and removes this file.
+
+| # | Found | Finding | Status |
+|---|---|---|---|
+| B-1 | 2027-01-01 linux-install L11 build | low: docs/plans/linux-install.md's container smoke ("How it is proven": `docker run` of the image built on the runner, on the default bridge, no sidecar, the remote door asked by `docker exec`) cannot run against the trunk: deploy/container/Dockerfile bakes only a release already published (its fetch stage downloads `releases/download/$TAG/...` from GitHub), so the release run's zip, before it is published, reaches no image; and since L9d a container's remote door binds only `serving.CONTAINER_ADDRESS` (`app._in_its_network` fails closed with NotInItsNetwork on the default bridge) and answers only `serving.TAILNET_SIDECAR` (`auth._remote`, 403 not_its_proxy), so the 503, the claim, the 401 and the 404 the plan names are unreachable from TagPup's own container. user action: the release run's smoke (L11 item 2), not built; asked of the main session with a design (a `release` build context in the Dockerfile; a network of serving's subnet; a probe container at the sidecar's address). | fixed: release.yml's smoke job (read-only, between attest and release) builds the image from the run's own dist/ through the Dockerfile's named context `release`, on a network of serving's subnet with TagPup at CONTAINER_ADDRESS and a probe at TAILNET_SIDECAR, as the owner answered 2027-01-01 (DECISIONS); held by tests/test_a_release_is_built_from_a_commit.py's TheReleasesContainerSmoke; first runs on GitHub at the next release |

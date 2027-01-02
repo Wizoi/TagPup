@@ -369,12 +369,12 @@ class TheImage(unittest.TestCase):
         self.bake = read("deploy", "container", "bake.py")
 
     def test_every_base_is_pinned_by_digest_and_every_download_by_its_sha256(self):
-        bases = re.findall(r"^FROM (\S+)", self.dockerfile, re.M)
+        # `FROM scratch` pulls nothing: the stage `release`, whose ADD the named context replaces (release.yml's smoke)
+        bases = [base for base in re.findall(r"^FROM (\S+)", self.dockerfile, re.M) if base != "scratch"]
         self.assertEqual(2, len(bases))
         for base in bases:
             self.assertRegex(base, PINNED)
-        downloads = [url for url in re.findall(r'curl -fsSLo \S+ "?(https://[^\s"]+)', self.dockerfile)
-                     if "/$TAG/" not in url]
+        downloads = re.findall(r'curl -fsSLo \S+ "?(https://[^\s"]+)', self.dockerfile)
         self.assertEqual(4, len(downloads), "uv, gh, tini and ffmpeg")
         self.assertEqual(len(downloads), len(re.findall(r"\| sha256sum -c -", self.dockerfile)),
                          "every tool's download is held to a SHA-256; the release's, by bake.py's release.take")
